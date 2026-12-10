@@ -1,0 +1,20 @@
+# Data model
+
+All tables are in `supabase/migrations/`. Every user-owned row has `user_id` referencing `auth.users(id)`; row-level security allows only the owner to read or write it. Triggers also check that child rows (applications, events, notes, assessments, documents) point at a parent owned by the same user.
+
+| Table | Purpose |
+|---|---|
+| `accounts` | One row per user, created at sign-up. `trial_started_at` is set once by `start_trial_if_needed()`; users cannot write it. |
+| `cv_documents` | Uploaded CV files (private `cvs` bucket, path `<user id>/<uuid>.<ext>`) and the extracted text. |
+| `profile_versions` | Draft and approved profile versions. Approved versions are immutable (trigger). Facts have ids `F1..Fn`. |
+| `jobs` | Jobs the candidate added. Private to that user. |
+| `applications` | One per job per user. Stage, closed reason, next action, employer link, confirmation state, `applied_provenance`. |
+| `application_events` | Append-only history with provenance (`candidate_reported`, `candidate_confirmed`, `manual`). |
+| `notes` | Free-text notes on an application. |
+| `assessments` | Fit check results, versioned by profile version and method. |
+| `document_versions` | Prepared CV wording and cover letters. Origin (`external_ai`, `manual`), reported provider, claim checks, `draft`/`approved`, `prepared`/`submitted`. The original CV and profile are never changed. |
+
+## Lifecycle and deletion
+
+- `confirm_submission()` moves a card to Applied once, inside a row lock, and logs one event; repeats are no-ops.
+- Account deletion: the app removes the user's CV files through the Storage API, then calls `delete_my_account()`, which deletes the auth user; every row cascades. Database backups held by the hosting provider expire on the provider's schedule; this is not instant global erasure.

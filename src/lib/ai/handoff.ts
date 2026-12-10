@@ -100,7 +100,14 @@ function norm(s: string) {
 }
 
 /** Check generated text against the facts it cites. Flags anything the facts do not support. */
-export function checkClaims(text: string, factIds: string[], facts: Fact[], skills: string[] = []): ClaimCheck[] {
+export function checkClaims(
+  text: string,
+  factIds: string[],
+  facts: Fact[],
+  skills: string[] = [],
+  /** The target job's company and title: naming them is expected, not a claim about you. */
+  allowedNames: string[] = [],
+): ClaimCheck[] {
   const checks: ClaimCheck[] = [];
   const byId = new Map(facts.map((f) => [f.id, f]));
   if (factIds.length === 0) {
@@ -126,9 +133,11 @@ export function checkClaims(text: string, factIds: string[], facts: Fact[], skil
   if (creds.length) checks.push({ severity: "warn", message: `Qualifications not in the cited facts: ${creds.join(", ")}.` });
 
   // Capitalised names (employers, tools) that the cited facts never mention.
+  const allowed = allowedNames.join(" ").toLowerCase();
   const names = [...new Set(
     (text.match(/(?<![.!?]\s|^)\b[A-Z][a-zA-Z0-9&.+#-]{2,}(?:\s+[A-Z][a-zA-Z0-9&.+#-]{2,})*/g) ?? [])
-      .filter((n) => !supportLower.includes(n.toLowerCase())),
+      .map((n) => n.replace(/[.,;:]+$/, ""))
+      .filter((n) => !supportLower.includes(n.toLowerCase()) && !allowed.includes(n.toLowerCase())),
   )];
   if (names.length) checks.push({ severity: "warn", message: `Names not in the cited facts: ${names.slice(0, 8).join(", ")}. Make sure these are true for you.` });
   return checks;

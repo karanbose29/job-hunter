@@ -78,7 +78,7 @@ export function assessFit(profile: ProfileData, prefs: Preferences, job: JobInpu
       if (profile.years_experience === null) {
         result.unknowns.push({ topic: req, note: "Your approved profile has no years of experience, so this cannot be checked." });
       } else if (profile.years_experience >= need) {
-        result.strengths.push({ requirement: req, evidence: [{ fact_id: null, text: `About ${profile.years_experience} years of experience in your approved profile` }] });
+        result.strengths.push({ requirement: req, evidence: [{ fact_id: null, text: `About ${profile.years_experience} years of total experience in your approved profile. Check how much of it matches this kind of role.` }] });
       } else {
         yearsShortBy = Math.max(yearsShortBy, need - profile.years_experience);
         result.gaps.push({ requirement: req, note: `Asks for ${need}+ years; your approved profile shows about ${profile.years_experience}.` });

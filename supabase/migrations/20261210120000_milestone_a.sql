@@ -264,8 +264,13 @@ create trigger on_auth_user_created after insert on auth.users
   for each row execute function public.handle_new_user();
 
 -- Start the 30-day trial once, at the first approved profile. Server timestamp; retries are no-ops.
+-- Users cannot write accounts directly (that would let them move their own trial date).
+drop policy owner_insert on public.accounts;
+drop policy owner_update on public.accounts;
+drop policy owner_delete on public.accounts;
+
 create function public.start_trial_if_needed() returns timestamptz
-language plpgsql security invoker set search_path = public as $$
+language plpgsql security definer set search_path = public as $$
 declare started timestamptz;
 begin
   update public.accounts set trial_started_at = now()
@@ -273,6 +278,8 @@ begin
   select trial_started_at into started from public.accounts where user_id = (select auth.uid());
   return started;
 end $$;
+revoke all on function public.start_trial_if_needed() from public, anon;
+grant execute on function public.start_trial_if_needed() to authenticated;
 
 -- Self-service account deletion. Files are removed by the app through the Storage API
 -- first; deleting the auth user cascades to every row above.

@@ -36,7 +36,9 @@ export type DocumentVersion = {
 export async function importExternalResult(ctx: Ctx, jobId: string, raw: string, provider: string, sharedFactIds: string[]) {
   const profile = await getApprovedProfile(ctx);
   if (!profile) throw new UserError("Approve your profile first.");
-  if (!(await getJobWithApplication(ctx, jobId))) throw new UserError("Job not found.");
+  const found = await getJobWithApplication(ctx, jobId);
+  if (!found) throw new UserError("Job not found.");
+  const jobNames = [found.job.company, found.job.title];
   const parsed = parseImportedResult(raw);
   if (!parsed.ok) throw new UserError(parsed.error);
   const shared = profile.data.facts.filter((f) => sharedFactIds.includes(f.id));
@@ -45,13 +47,13 @@ export async function importExternalResult(ctx: Ctx, jobId: string, raw: string,
   const rows = [];
   if (parsed.value.suggestions.length) {
     const items: DocItem[] = parsed.value.suggestions.map((s) => ({
-      ...s, checks: checkClaims(s.proposed, s.fact_ids, shared, profile.data.skills),
+      ...s, checks: checkClaims(s.proposed, s.fact_ids, shared, profile.data.skills, jobNames),
     }));
     rows.push({ ...base, kind: "cv_wording", content: { items }, claim_checks: items.flatMap((i) => i.checks) });
   }
   const cl = parsed.value.cover_letter;
   if (cl) {
-    const checks = checkClaims(cl.text, cl.fact_ids, shared, profile.data.skills);
+    const checks = checkClaims(cl.text, cl.fact_ids, shared, profile.data.skills, jobNames);
     rows.push({ ...base, kind: "cover_letter", content: { text: cl.text, fact_ids: cl.fact_ids, checks }, claim_checks: checks });
   }
   must(await ctx.supabase.from("document_versions").insert(rows).select("id"), "save drafts");
