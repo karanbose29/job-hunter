@@ -1,0 +1,22 @@
+Asha Rao
+Senior Product Manager
+Bengaluru | asha.rao@example.com | +91 90000 00000
+
+Summary
+Product manager with B2B SaaS and payments experience, working closely with engineering, design and sales.
+
+Experience
+Senior Product Manager, Lumen Payments, Bengaluru, Jan 2021 - Present
+• Owned the merchant onboarding roadmap and cut onboarding time from 9 days to 4 days
+• Ran discovery interviews with 40 merchants and turned findings into quarterly priorities
+• Worked with a team of 8 engineers and 2 designers to ship a self-serve KYC flow
+Product Analyst, Northwind Retail, Mumbai, Jul 2017 - Dec 2020
+• Built SQL dashboards in Looker for category managers
+• Ran A/B tests on checkout that increased conversion by 3%
+
+Education
+MBA, Indian Institute of Management Kozhikode, 2015 - 2017
+B.Tech, Computer Science, VIT Vellore, 2011 - 2015
+
+Skills
+Product discovery, Roadmapping, SQL, A/B testing, Stakeholder management, Payments, B2B SaaS, Jira

@@ -1,0 +1,220 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ConfirmBanner } from "@/components/ConfirmBanner";
+import { Flash } from "@/components/Flash";
+import { HandoffPanel } from "@/components/HandoffPanel";
+import { OpenEmployerSite } from "@/components/OpenEmployerSite";
+import { StageForm } from "@/components/StageForm";
+import { requireUser } from "@/lib/auth";
+import { getJobWithApplication, listTimeline } from "@/lib/services/applications";
+import { latestAssessment, listDocuments, type DocumentVersion } from "@/lib/services/documents";
+import { getApprovedProfile } from "@/lib/services/profile";
+import { STAGE_LABEL } from "@/lib/services/types";
+import { addNoteAction, nextActionAction } from "@/app/track/actions";
+import { approveDocAction, assessAction } from "./actions";
+
+const EVENT_LABEL: Record<string, string> = {
+  created: "Saved to board", stage_changed: "Moved", employer_site_opened: "Opened employer site",
+  submission_confirmed: "You confirmed you submitted", did_not_apply: "You said you didn't apply",
+  still_working: "You said you were still working on it", next_action_set: "Next action updated",
+};
+
+function Checks({ checks }: { checks: { severity: string; message: string }[] }) {
+  if (checks.length === 0) return <p className="text-ok text-sm">No problems found against your facts.</p>;
+  return (
+    <ul className="text-sm space-y-1">
+      {checks.map((c, i) => (
+        <li key={i} className={c.severity === "block" ? "text-bad" : "text-warn"}>{c.severity === "block" ? "Blocked: " : "Check: "}{c.message}</li>
+      ))}
+    </ul>
+  );
+}
+
+function DocumentCard({ doc, jobId }: { doc: DocumentVersion; jobId: string }) {
+  const c = doc.content;
+  const meta = (
+    <p className="hint">
+      {doc.kind === "cover_letter" ? "Cover letter" : "CV wording"} · from your own AI app{doc.reported_provider ? ` (${doc.reported_provider}, as you reported)` : ""} ·{" "}
+      {doc.status === "approved" ? (doc.usage_label === "submitted" ? "Used in a submitted application" : "Prepared, not yet confirmed as submitted") : "Draft, not approved"}
+    </p>
+  );
+  if (doc.status === "approved") {
+    return (
+      <div className="card space-y-2">
+        {meta}
+        <a href={`/jobs/${jobId}/documents/${doc.id}`} className="btn">Download (.txt)</a>
+      </div>
+    );
+  }
+  return (
+    <form action={approveDocAction} className="card space-y-3">
+      <input type="hidden" name="job_id" value={jobId} />
+      <input type="hidden" name="doc_id" value={doc.id} />
+      {meta}
+      {"items" in c ? (
+        <ul className="space-y-3">
+          {c.items.map((item, i) => {
+            const blocked = item.checks.some((x) => x.severity === "block");
+            return (
+              <li key={i} className="border-t border-border pt-3 space-y-1">
+                <label className="flex gap-2 items-start">
+                  <input type="checkbox" name="accept" value={i} disabled={blocked} defaultChecked={!blocked && item.checks.length === 0} className="mt-1" />
+                  <span>
+                    {item.original && <span className="block hint line-through">{item.original}</span>}
+                    <span className="block">{item.proposed}</span>
+                    <span className="block hint">Based on {item.fact_ids.join(", ") || "no facts"}{item.reason ? ` · ${item.reason}` : ""}</span>
+                  </span>
+                </label>
+                <Checks checks={item.checks} />
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <div className="space-y-2">
+          <label htmlFor={`text-${doc.id}`} className="label">Cover letter (edit before approving)</label>
+          <textarea id={`text-${doc.id}`} name="text" defaultValue={c.text} className="textarea" style={{ minHeight: "12rem" }} />
+          <Checks checks={c.checks} />
+        </div>
+      )}
+      <button className="btn btn-primary">Approve selected</button>
+    </form>
+  );
+}
+
+export default async function JobPage({ params, searchParams }: PageProps<"/jobs/[id]">) {
+  const { id } = await params;
+  const sp = await searchParams;
+  const { supabase, user } = await requireUser();
+  const ctx = { supabase, userId: user.id };
+  const found = await getJobWithApplication(ctx, id);
+  if (!found) notFound();
+  const { job, application: app } = found;
+  const [profile, assessment, docs, timeline] = await Promise.all([
+    getApprovedProfile(ctx), latestAssessment(ctx, id), listDocuments(ctx, id),
+    app ? listTimeline(ctx, app.id) : Promise.resolve({ events: [], notes: [] }),
+  ]);
+  const back = `/jobs/${id}`;
+  const outdated = assessment && profile && assessment.profile_version_id !== profile.id;
+
+  return (
+    <section className="space-y-6">
+      <div>
+        <Link href="/track" className="hint hover:underline">← Track</Link>
+        <h1>{job.title}</h1>
+        <p className="text-muted">{job.company}{job.location ? ` · ${job.location}` : ""}{job.compensation ? ` · ${job.compensation}` : ""}</p>
+      </div>
+      <Flash ok={sp.ok} err={sp.err} />
+      {app && <ConfirmBanner cards={app.awaiting_confirmation ? [{ ...app, job: { id: job.id, title: job.title, company: job.company, location: job.location } }] : []} back={back} />}
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
+        <div className="space-y-6">
+          <section className="card space-y-3" aria-labelledby="fit">
+            <div className="flex items-center gap-3">
+              <h2 id="fit" className="mr-auto">Fit check</h2>
+              {profile && (
+                <form action={assessAction}>
+                  <input type="hidden" name="job_id" value={id} />
+                  <button className="btn">{assessment ? "Check again" : "Check fit"}</button>
+                </form>
+              )}
+            </div>
+            {!profile && <p className="hint">Approve your <Link href="/profile" className="link">profile</Link> first.</p>}
+            {outdated && <p className="notice notice-warn">This check used an older version of your profile. Run it again.</p>}
+            {assessment && (
+              <div className="space-y-3 text-sm">
+                <p className="hint">Compares the wording of this description with your approved facts. It is not a prediction of whether you will be hired.</p>
+                {assessment.result.stretch.is_stretch && <p className="notice notice-warn">{assessment.result.stretch.note}</p>}
+                <div>
+                  <h3 className="font-semibold text-ok">Strengths with evidence ({assessment.result.strengths.length})</h3>
+                  <ul className="list-disc pl-5 space-y-1">
+                    {assessment.result.strengths.map((s, i) => (
+                      <li key={i}>{s.requirement}<br /><span className="hint">Evidence: {s.evidence.map((e) => `${e.fact_id ? e.fact_id + ": " : ""}${e.text}`).join(" | ")}</span></li>
+                    ))}
+                  </ul>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-warn">Gaps ({assessment.result.gaps.length})</h3>
+                  <ul className="list-disc pl-5 space-y-1">
+                    {assessment.result.gaps.map((g, i) => <li key={i}>{g.requirement}<br /><span className="hint">{g.note}</span></li>)}
+                  </ul>
+                </div>
+                {assessment.result.unknowns.length > 0 && (
+                  <div>
+                    <h3 className="font-semibold">Unknown</h3>
+                    <ul className="list-disc pl-5 space-y-1">
+                      {assessment.result.unknowns.map((u, i) => <li key={i}><strong>{u.topic}:</strong> {u.note}</li>)}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          {profile && (
+            <section className="card space-y-3" aria-labelledby="prep">
+              <h2 id="prep">Prepare with your own AI app</h2>
+              <HandoffPanel jobId={id} profile={profile.data} job={{ title: job.title, company: job.company, location: job.location, description: job.description }} />
+            </section>
+          )}
+
+          {docs.length > 0 && (
+            <section className="space-y-3" aria-labelledby="docs">
+              <h2 id="docs">Prepared documents</h2>
+              {docs.map((d) => <DocumentCard key={d.id} doc={d} jobId={id} />)}
+            </section>
+          )}
+
+          <details className="card">
+            <summary className="font-semibold cursor-pointer">Job description</summary>
+            <pre className="whitespace-pre-wrap text-sm mt-3 font-sans">{job.description || "No description added."}</pre>
+          </details>
+        </div>
+
+        {app && (
+          <aside className="space-y-4">
+            <div className="card space-y-3">
+              <h2>Application</h2>
+              <p><span className="pill">{STAGE_LABEL[app.stage]}</span>{app.closed_reason ? <span className="hint"> · {app.closed_reason}</span> : null}</p>
+              {app.applied_provenance && (
+                <p className="hint">{app.applied_provenance === "candidate_confirmed" ? "You confirmed you submitted this application." : "Moved to Applied by hand."}</p>
+              )}
+              <StageForm applicationId={app.id} stage={app.stage} back={back} />
+              <OpenEmployerSite applicationId={app.id} defaultUrl={app.employer_url ?? job.source_url ?? ""} />
+            </div>
+            <form action={nextActionAction} className="card space-y-2">
+              <input type="hidden" name="application_id" value={app.id} />
+              <input type="hidden" name="back" value={back} />
+              <label htmlFor="next_action" className="label">Next action</label>
+              <input id="next_action" name="next_action" defaultValue={app.next_action ?? ""} className="input" placeholder="Follow up with recruiter" />
+              <label htmlFor="next_action_due" className="label">Due date</label>
+              <input id="next_action_due" name="next_action_due" type="date" defaultValue={app.next_action_due ?? ""} className="input" />
+              <button className="btn">Save</button>
+            </form>
+            <form action={addNoteAction} className="card space-y-2">
+              <input type="hidden" name="application_id" value={app.id} />
+              <input type="hidden" name="back" value={back} />
+              <label htmlFor="body" className="label">Add a note</label>
+              <textarea id="body" name="body" required className="textarea" style={{ minHeight: "4rem" }} />
+              <button className="btn">Add note</button>
+            </form>
+            <div className="card space-y-2">
+              <h2>History</h2>
+              <ul className="text-sm space-y-2">
+                {[...timeline.notes.map((n) => ({ at: n.created_at as string, text: `Note: ${n.body}`, key: `n${n.id}` })),
+                  ...timeline.events.map((e) => ({
+                    at: e.created_at as string, key: `e${e.id}`,
+                    text: `${EVENT_LABEL[e.kind] ?? e.kind}${e.to_stage && e.kind === "stage_changed" ? ` to ${STAGE_LABEL[e.to_stage as keyof typeof STAGE_LABEL]}` : ""}${e.detail?.reason ? ` (${e.detail.reason})` : ""}`,
+                  }))]
+                  .sort((a, b) => b.at.localeCompare(a.at))
+                  .map((x) => (
+                    <li key={x.key}><span className="hint">{new Date(x.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</span><br />{x.text}</li>
+                  ))}
+              </ul>
+            </div>
+          </aside>
+        )}
+      </div>
+    </section>
+  );
+}

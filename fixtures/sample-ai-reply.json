@@ -1,0 +1,27 @@
+{
+  "format": "handoff_v1",
+  "suggestions": [
+    {
+      "original": "Owned the merchant onboarding roadmap and cut onboarding time from 9 days to 4 days",
+      "proposed": "Owned the merchant onboarding roadmap, cutting onboarding time from 9 days to 4 days",
+      "fact_ids": ["F3"],
+      "reason": "Matches the onboarding and activation focus"
+    },
+    {
+      "original": "Worked with a team of 8 engineers and 2 designers to ship a self-serve KYC flow",
+      "proposed": "Led a team of 12 engineers to ship a self-serve KYC flow, growing activation by 25%",
+      "fact_ids": ["F5"],
+      "reason": "Shows leadership"
+    },
+    {
+      "original": "",
+      "proposed": "Certified Kubernetes Administrator with platform experience",
+      "fact_ids": [],
+      "reason": "Job asks for Kubernetes"
+    }
+  ],
+  "cover_letter": {
+    "text": "I am excited to apply for the Product Manager role at Acme Pay. At Lumen Payments I owned the merchant onboarding roadmap and cut onboarding time from 9 days to 4 days.",
+    "fact_ids": ["F3"]
+  }
+}
