@@ -2,10 +2,11 @@
 
 Last run: 10 Dec 2026, local only (Mac, local Supabase in Docker). Nothing has been tested on a hosted deployment.
 
-## Automated (`npm test`): 45 passing
+## Automated (`npm test`): 48 passing
 
 | Check | Test |
 |---|---|
+| Word export: cover letter has sender details, date, subject and paragraphs with no provenance in the body (provenance in file properties); CV sheet lists only accepted lines with what each replaces; missing contact details are left out | `tests/unit/docx.test.ts` |
 | CV drafting, date maths, unknowns stay empty, PDF/DOCX extraction, file sniffing, corrupt files | `tests/unit/cv-parse.test.ts` |
 | Fit check: evidence-backed strengths, honest gaps, unknown years, remote eligibility, stretch, prompt-injection line ignored | `tests/unit/fit.test.ts` |
 | AI request contains only selected facts and never email or phone; tolerant import; claim checks for invented metrics, inflated responsibility, implied certifications, changed dates, new names, missing facts | `tests/unit/handoff.test.ts` |
@@ -14,7 +15,7 @@ Last run: 10 Dec 2026, local only (Mac, local Supabase in Docker). Nothing has b
 
 ## Manual, in the browser (local)
 
-Sign in as the synthetic reviewer → upload synthetic DOCX CV → review and approve → add the sample job → fit check (7 strengths with evidence, 2 gaps, injection line ignored) → copy request → paste sample AI reply → invented numbers, "Led" and a fake certification flagged or blocked → approve a faithful suggestion → download .txt → Continue on employer site → board shows Preparing and asks "Did you submit?" → Submitted → Applied, "confirmed by you".
+Sign in as the synthetic reviewer → upload synthetic DOCX CV → review and approve → add the sample job → fit check (7 strengths with evidence, 2 gaps, injection line ignored) → copy request → paste sample AI reply → invented numbers, "Led" and a fake certification flagged or blocked → approve a faithful suggestion → download Word (.docx) and open it → Continue on employer site → board shows Preparing and asks "Did you submit?" → Submitted → Applied, "confirmed by you".
 
 ## Not yet covered
 

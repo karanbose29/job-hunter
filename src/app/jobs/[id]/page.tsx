@@ -43,7 +43,10 @@ function DocumentCard({ doc, jobId }: { doc: DocumentVersion; jobId: string }) {
     return (
       <div className="card space-y-2">
         {meta}
-        <a href={`/jobs/${jobId}/documents/${doc.id}`} className="btn">Download (.txt)</a>
+        <div className="flex flex-wrap gap-2">
+          <a href={`/jobs/${jobId}/documents/${doc.id}?format=docx`} className="btn btn-primary">Download Word (.docx)</a>
+          <a href={`/jobs/${jobId}/documents/${doc.id}`} className="btn">Plain text (.txt)</a>
+        </div>
       </div>
     );
   }
