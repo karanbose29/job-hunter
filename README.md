@@ -2,6 +2,8 @@
 
 An AI job hunter that helps candidates search for jobs and apply to them.
 
+Live at **https://job-hunter.tech**.
+
 > Status: early development. Being built for the No-Excuse Fund (deadline 15 Dec 2026).
 
 ## Roadmap
