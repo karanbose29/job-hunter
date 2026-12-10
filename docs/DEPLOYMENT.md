@@ -13,16 +13,59 @@ npm run dev               # http://127.0.0.1:3000
 
 Environment variables (names only): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Test-only: `SUPABASE_TEST_SECRET_KEY`, `DEMO_REVIEWER_EMAIL`, `DEMO_REVIEWER_PASSWORD`. The app itself never uses a secret key.
 
-## Production (not done; needs the founder)
+## Production (live since 10 Dec 2026)
 
-The No Excuses Fund requires the product's primary public website to be live on a .tech domain registered to the founder when submitting (deadline 15 Dec 2026, US Pacific Time).
+The No Excuses Fund requires the product's primary public website to be live on a .tech domain registered to the founder when submitting (deadline 15 Dec 2026, US Pacific Time). That is now the case: **https://job-hunter.tech**.
 
-1. Founder creates a **new** Supabase account (not Hula's) and a project in an India-near region.
-2. Apply migrations: `npx supabase link --project-ref <ref>` then `npx supabase db push`.
-3. In Supabase Auth: turn on email confirmation, set the site URL to `https://job-hunter.tech`, and set up an email sender.
-4. Founder registers job-hunter.tech and creates a hosting account; set the two env vars; deploy this repo.
-5. Point the domain's DNS at the host. Do not change any existing Google Workspace MX records.
-6. Create the reviewer account with synthetic data only, then run the reviewer journey in ACCEPTANCE.md against the live site.
+| Piece | Service and account | Settings |
+|---|---|---|
+| Domain | job-hunter.tech, registered to the founder at GoDaddy | DNS stays at GoDaddy |
+| Web app | Vercel project `job-hunter` (team `job-hunter12`), Hobby plan for now | Framework preset **Next.js**; production branch **`main`**; `job-hunter.tech` is the primary domain, `www` redirects to it |
+| Database, auth, CV storage | Supabase project `njhninlzntxapmodcfdi` (Mumbai, ap-south-1) in its own account, not Hula's | Site URL `https://job-hunter.tech`; redirect allow-list `https://job-hunter.tech/auth/confirm` and `https://job-hunter-three-rho.vercel.app/auth/confirm`; email confirmation on |
+| Auth email | Resend, domain `job-hunter.tech` verified | Supabase custom SMTP: host `smtp.resend.com`, port 465, user `resend`, password = a Resend **sending-only** API key; sender `hello@job-hunter.tech` ("Job Hunter"); limit 30 emails/hour |
+| Inbox | Google Workspace (hello@job-hunter.tech is an alias) | Unchanged |
+
+Do not send Job Hunter mail through the Google account: it belongs to a different business, and its credentials must not live in Job Hunter's settings.
+
+### Environment variables on Vercel
+
+`NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` (the publishable key), set for **Production and Preview**. Preview builds fail without them. No secret key is set; the app never uses one.
+
+### DNS records at GoDaddy
+
+| Type | Name | Value | Purpose |
+|---|---|---|---|
+| A | `@` | `216.198.79.1` | Vercel |
+| CNAME | `www` | `6eef915f62a5b74b.vercel-dns-017.com` | Vercel |
+| TXT | `resend._domainkey` | DKIM key from Resend | Resend |
+| CNAME | `send` | `send.forge.rmta.net` | Resend |
+| CNAME | `rsend` | `rsend-apne1.forge.rmta.net` | Resend |
+| MX, TXT (`v=spf1`, `google-site-verification`) | `@` | Google Workspace | Inbox, leave alone |
+
+### Shipping a change
+
+1. Open a pull request into `main`. Vercel builds a preview (visible only to the Vercel account) and adds a check to the PR.
+2. Merge when the check passes. Vercel deploys `main` to job-hunter.tech within about a minute.
+
+### Changing the database
+
+Migrations are never applied to production without the founder's go-ahead.
+
+```bash
+npx supabase db push --remote --dry-run   # lists the migrations that would run
+npx supabase db push --remote             # after approval
+npx supabase migration list --remote      # confirm local and remote match
+```
+
+### Rotating credentials
+
+- Resend key: create a new sending-only key, paste it in Supabase → Authentication → Emails → SMTP Settings, then delete the old key in Resend.
+- Supabase publishable key: update both Vercel variables, then redeploy.
+
+### Not done yet
+
+- Vercel Hobby is non-commercial only. Move to Pro (US$20/month) before charging users or submitting, with the founder's approval.
+- The reviewer journey in ACCEPTANCE.md has been run locally; on production only sign-up, email confirmation and sign-in have been checked so far.
 
 ## Rollback and restore
 
