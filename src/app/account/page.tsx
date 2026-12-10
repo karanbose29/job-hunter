@@ -45,7 +45,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
       </div>
       <div className="card space-y-2">
         <h2>Export your data</h2>
-        <p className="hint">Download everything Job Hunter holds about you as a JSON file.</p>
+        <p className="hint">Download everything Job Hunter holds about you as a JSON file, with links to your original CV files that work for 24 hours.</p>
         <a href="/account/export" className="btn">Download export</a>
       </div>
       <form action={deleteAction} className="card space-y-2">

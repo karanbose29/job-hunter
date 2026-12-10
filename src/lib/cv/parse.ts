@@ -1,3 +1,4 @@
+import { unzipSync } from "fflate";
 import { emptyProfile, renumberFacts, type Fact, type ProfileData } from "@/lib/profile";
 
 export const MAX_CV_BYTES = 5 * 1024 * 1024;
@@ -9,6 +10,43 @@ export type ExtractResult =
   | { status: "no_text"; text: "" }
   | { status: "failed"; text: ""; reason: string };
 
+// Limits that bound how much work one upload can cause.
+export const MAX_DOCX_ENTRIES = 1000;
+export const MAX_DOCX_UNZIPPED_BYTES = 50 * 1024 * 1024;
+export const MAX_PDF_PAGES = 30;
+export const MAX_TEXT_CHARS = 200_000;
+export const PARSE_TIMEOUT_MS = 15_000;
+
+/**
+ * Inspect a .docx archive without unpacking it: it must be a real Word document, small once
+ * unpacked, and free of macros, ActiveX controls and embedded objects. Returns a reason to reject, or null.
+ */
+export function inspectDocx(bytes: Uint8Array): string | null {
+  const names: string[] = [];
+  let unzipped = 0;
+  try {
+    unzipSync(bytes, {
+      filter: (f) => {
+        names.push(f.name);
+        unzipped += f.originalSize;
+        return false; // only read the directory; never decompress here
+      },
+    });
+  } catch {
+    return "This file is not a valid Word document.";
+  }
+  if (names.length > MAX_DOCX_ENTRIES || unzipped > MAX_DOCX_UNZIPPED_BYTES) return "This Word file is too large once unpacked. Save a simpler copy and try again.";
+  if (!names.includes("[Content_Types].xml") || !names.includes("word/document.xml")) return "This file is not a Word (.docx) document.";
+  if (names.some((n) => /vbaProject|vbaData|activeX|\/embeddings\/|oleObject/i.test(n))) {
+    return "This Word file contains macros or embedded objects. Save it as a plain .docx (or PDF) and try again.";
+  }
+  return null;
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error("timed out")), ms))]);
+}
+
 /** Check type by magic bytes, not just the declared MIME type or file name. */
 export function sniffCvType(bytes: Uint8Array): typeof PDF_MIME | typeof DOCX_MIME | null {
   if (bytes.length >= 5 && String.fromCharCode(...bytes.slice(0, 5)) === "%PDF-") return PDF_MIME;
@@ -19,23 +57,26 @@ export function sniffCvType(bytes: Uint8Array): typeof PDF_MIME | typeof DOCX_MI
   return null;
 }
 
-/** Extract plain text. Never runs macros or embedded content. Scanned PDFs return no_text. */
+/** Extract plain text. Never runs macros or embedded content. Scanned PDFs return no_text. Work is bounded by the limits above. */
 export async function extractCvText(bytes: Uint8Array, mime: string): Promise<ExtractResult> {
   try {
     let text = "";
     if (mime === PDF_MIME) {
       const { extractText, getDocumentProxy } = await import("unpdf");
-      const pdf = await getDocumentProxy(new Uint8Array(bytes));
-      const out = await extractText(pdf, { mergePages: false });
+      const pdf = await withTimeout(getDocumentProxy(new Uint8Array(bytes)), PARSE_TIMEOUT_MS);
+      if (pdf.numPages > MAX_PDF_PAGES) return { status: "failed", text: "", reason: `More than ${MAX_PDF_PAGES} pages` };
+      const out = await withTimeout(extractText(pdf, { mergePages: false }), PARSE_TIMEOUT_MS);
       text = (out.text as string[]).join("\n");
     } else if (mime === DOCX_MIME) {
+      const problem = inspectDocx(bytes);
+      if (problem) return { status: "failed", text: "", reason: problem };
       const mammoth = await import("mammoth");
-      const out = await mammoth.extractRawText({ buffer: Buffer.from(bytes) });
+      const out = await withTimeout(mammoth.extractRawText({ buffer: Buffer.from(bytes) }), PARSE_TIMEOUT_MS);
       text = out.value;
     } else {
       return { status: "failed", text: "", reason: "Unsupported file type" };
     }
-    text = text.replace(/\u0000/g, "").replace(/\r\n?/g, "\n");
+    text = text.replace(/\u0000/g, "").replace(/\r\n?/g, "\n").slice(0, MAX_TEXT_CHARS);
     if (text.replace(/\s+/g, "").length < 40) return { status: "no_text", text: "" };
     return { status: "parsed", text };
   } catch (e) {

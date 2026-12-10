@@ -2,14 +2,22 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 
-// Landing page for the link in Supabase's sign-up confirmation email.
+// Landing page for the links in Supabase's emails: sign-up confirmation and password reset.
 // Handles both link styles Supabase can send: a PKCE `code`, or a `token_hash` + `type`.
-// The destination is fixed, so the link cannot be used to redirect anywhere else.
+// Destinations are fixed (profile, or the reset form), so the link cannot redirect anywhere else.
+/** The address the browser used (e.g. 127.0.0.1 in development), so cookies set here are sent on the next page. */
+function here(request: NextRequest, path: string) {
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  const proto = request.headers.get("x-forwarded-proto") ?? request.nextUrl.protocol.replace(":", "");
+  return new URL(path, host ? `${proto}://${host}` : request.url);
+}
+
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   const code = params.get("code");
   const tokenHash = params.get("token_hash");
   const type = params.get("type") as EmailOtpType | null;
+  const isReset = type === "recovery" || params.get("next") === "/reset-password";
   const supabase = await createClient();
 
   let ok = false;
@@ -19,7 +27,13 @@ export async function GET(request: NextRequest) {
     ok = !(await supabase.auth.verifyOtp({ token_hash: tokenHash, type })).error;
   }
 
-  if (ok) return NextResponse.redirect(new URL("/profile", request.url));
+  if (ok) return NextResponse.redirect(here(request, isReset ? "/reset-password" : "/profile"));
+
+  if (isReset) {
+    // Reset links are single-use, expire after an hour, and must be opened in the browser that asked for them.
+    const err = "This reset link has expired, was already used, or was opened in a different browser. Request a new one below, and open it in this browser.";
+    return NextResponse.redirect(here(request, `/forgot-password?err=${encodeURIComponent(err)}`));
+  }
 
   // Supabase sends `error_code` when the link itself was rejected, e.g. it expired or a newer
   // email replaced it. A `code` that fails to exchange means the email was confirmed, but in a
@@ -29,5 +43,5 @@ export async function GET(request: NextRequest) {
       ? { err: "This link has expired or was replaced by a newer email. Use the link in the newest email, or create the account again." }
       : { ok: "Your email is confirmed. Please sign in." };
   const [key, text] = Object.entries(message)[0];
-  return NextResponse.redirect(new URL(`/login?${key}=${encodeURIComponent(text)}`, request.url));
+  return NextResponse.redirect(here(request, `/login?${key}=${encodeURIComponent(text)}`));
 }
