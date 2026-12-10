@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
+import { deleteAccount, exportAll } from "@/lib/services/account";
 import { addJob, addNote, answerConfirmation, deleteJob, recordExternalOpen, moveStage, updateJob } from "@/lib/services/applications";
 import { runAssessment } from "@/lib/services/documents";
 import { approveDraft, saveDraft, startManualDraft } from "@/lib/services/profile";
@@ -23,6 +24,8 @@ function env() {
 const E = env();
 const URL_ = E.NEXT_PUBLIC_SUPABASE_URL;
 if (!URL_?.startsWith("http://127.0.0.1")) throw new Error("Integration tests only run against local Supabase.");
+
+const adminClient = () => createClient(URL_, E.SUPABASE_TEST_SECRET_KEY, { auth: { persistSession: false } });
 
 async function makeUser(): Promise<{ client: SupabaseClient; userId: string }> {
   const admin = createClient(URL_, E.SUPABASE_TEST_SECRET_KEY, { auth: { persistSession: false } });
@@ -216,5 +219,48 @@ describe("editing and deleting jobs", () => {
       expect((await U.client.from(table).select("id").eq(col, id)).data, table).toEqual([]);
     }
     await expect(deleteJob(ctx, job.id)).rejects.toThrow("not found");
+  });
+});
+
+describe("audit fixes: export, deletion and upload limits", () => {
+  const pdf = (n: number) => new TextEncoder().encode(`%PDF-1.4 test file ${n}`);
+
+  it("JH-08: export includes every row past the 1,000-row cap, and links to original CV files", async () => {
+    const U = await makeUser();
+    const ctx = { supabase: U.client, userId: U.userId };
+    const { application } = await addJob(ctx, { title: "PM", company: "Acme" });
+    for (let i = 0; i < 1100; i += 275) {
+      const rows = Array.from({ length: 275 }, (_, k) => ({ user_id: U.userId, application_id: application.id, body: `note ${i + k}` }));
+      expect((await U.client.from("notes").insert(rows)).error).toBeNull();
+    }
+    expect((await U.client.storage.from("cvs").upload(`${U.userId}/cv.pdf`, pdf(1), { contentType: "application/pdf" })).error).toBeNull();
+    const out = await exportAll(ctx) as { notes: unknown[]; cv_files: { path: string; download_url: string }[] };
+    expect(out.notes).toHaveLength(1100);
+    expect(out.cv_files).toHaveLength(1);
+    const res = await fetch(out.cv_files[0].download_url);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("%PDF-1.4 test file 1");
+  });
+
+  it("JH-09: the database refuses to delete an account while files remain; the app removes files first", async () => {
+    const U = await makeUser();
+    expect((await U.client.storage.from("cvs").upload(`${U.userId}/a.pdf`, pdf(2), { contentType: "application/pdf" })).error).toBeNull();
+    const direct = await U.client.rpc("delete_my_account");
+    expect(direct.error?.message).toMatch(/remove CV files/);
+    expect((await adminClient().auth.admin.getUserById(U.userId)).data.user).toBeTruthy();
+    await deleteAccount({ supabase: U.client, userId: U.userId });
+    expect((await adminClient().auth.admin.getUserById(U.userId)).data.user).toBeNull();
+    expect((await adminClient().storage.from("cvs").list(U.userId)).data).toEqual([]);
+  });
+
+  it("JH-11: storage caps files per user and the database caps uploads per hour", async () => {
+    const U = await makeUser();
+    for (let i = 0; i < 30; i++) {
+      expect((await U.client.storage.from("cvs").upload(`${U.userId}/f${i}.pdf`, pdf(i), { contentType: "application/pdf" })).error).toBeNull();
+    }
+    expect((await U.client.storage.from("cvs").upload(`${U.userId}/f30.pdf`, pdf(30), { contentType: "application/pdf" })).error).toBeTruthy();
+    const row = (i: number) => ({ user_id: U.userId, storage_path: `${U.userId}/f${i}.pdf`, filename: "cv.pdf", mime_type: "application/pdf", size_bytes: 10, parse_status: "parsed" });
+    for (let i = 0; i < 10; i++) expect((await U.client.from("cv_documents").insert(row(i))).error).toBeNull();
+    expect((await U.client.from("cv_documents").insert(row(10))).error?.message).toMatch(/too many uploads/);
   });
 });

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -63,6 +64,8 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           <SubmitButton formAction={signUp}>Create account</SubmitButton>
         </div>
       </form>
+      <p className="hint"><Link href="/forgot-password" className="link">Forgot your password?</Link></p>
+      <p className="hint">By creating an account you agree to the <Link href="/terms" className="link">terms</Link> and our <Link href="/privacy" className="link">privacy notice</Link>.</p>
     </section>
   );
 }

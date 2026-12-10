@@ -34,7 +34,12 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         </header>
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">{children}</main>
         <footer className="mx-auto w-full max-w-6xl px-4 py-6 hint">
-          Job Hunter helps you organise your search. It does not apply for you or promise interviews.
+          <p>Job Hunter helps you organise your search. It does not apply for you or promise interviews.</p>
+          <p className="mt-2 flex flex-wrap gap-4">
+            <Link href="/privacy" className="hover:underline">Privacy</Link>
+            <Link href="/terms" className="hover:underline">Terms</Link>
+            <a href="mailto:hello@job-hunter.tech" className="hover:underline">Support: hello@job-hunter.tech</a>
+          </p>
         </footer>
       </body>
     </html>
