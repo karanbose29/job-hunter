@@ -7,21 +7,23 @@ import { OpenEmployerSite } from "@/components/OpenEmployerSite";
 import { StageForm } from "@/components/StageForm";
 import { requireUser } from "@/lib/auth";
 import { getJobWithApplication, listTimeline } from "@/lib/services/applications";
-import { latestAssessment, listDocuments, type DocumentVersion } from "@/lib/services/documents";
+import { jobFingerprint, latestAssessment, listDocuments, type DocumentVersion, type SourceFact } from "@/lib/services/documents";
 import { getApprovedProfile } from "@/lib/services/profile";
 import { STAGE_LABEL } from "@/lib/services/types";
+import { ASSESSMENT_METHOD } from "@/lib/fit/assess";
 import { addNoteAction, nextActionAction } from "@/app/track/actions";
-import { approveDocAction, assessAction } from "./actions";
+import { approveDocAction, assessAction, documentUseAction } from "./actions";
 
 const EVENT_LABEL: Record<string, string> = {
   created: "Saved to board", stage_changed: "Moved", employer_site_opened: "Opened employer site",
   submission_confirmed: "You confirmed you submitted", did_not_apply: "You said you didn't apply",
   still_working: "You said you were still working on it", next_action_set: "Next action updated",
-  job_edited: "Job details edited",
+  job_edited: "Job details edited", document_marked_used: "You marked a document as used",
+  document_unmarked: "You unmarked a document as used",
 };
 
 function Checks({ checks }: { checks: { severity: string; message: string }[] }) {
-  if (checks.length === 0) return <p className="text-ok text-sm">No problems found against your facts.</p>;
+  if (checks.length === 0) return <p className="hint">Our checks raised nothing here. They look for common problems and can miss others, so compare it with your facts.</p>;
   return (
     <ul className="text-sm space-y-1">
       {checks.map((c, i) => (
@@ -31,21 +33,42 @@ function Checks({ checks }: { checks: { severity: string; message: string }[] })
   );
 }
 
-function DocumentCard({ doc, jobId }: { doc: DocumentVersion; jobId: string }) {
+function Sources({ sources }: { sources?: SourceFact[] }) {
+  if (!sources?.length) return null;
+  return (
+    <ul className="hint list-none space-y-0.5">
+      {sources.map((f) => <li key={f.id}>Your fact {f.id}: {f.text}</li>)}
+    </ul>
+  );
+}
+
+function DocumentCard({ doc, jobId, currentJob }: { doc: DocumentVersion; jobId: string; currentJob: { title: string; company: string; location: string | null } }) {
   const c = doc.content;
+  const snap = c.job;
+  const jobChanged = snap && (snap.title !== currentJob.title || snap.company !== currentJob.company || (snap.location ?? null) !== (currentJob.location ?? null));
   const meta = (
     <p className="hint">
       {doc.kind === "cover_letter" ? "Cover letter" : "CV wording"} · from your own AI app{doc.reported_provider ? ` (${doc.reported_provider}, as you reported)` : ""} ·{" "}
-      {doc.status === "approved" ? (doc.usage_label === "submitted" ? "Used in a submitted application" : "Prepared, not yet confirmed as submitted") : "Draft, not approved"}
+      {doc.status === "approved" ? (doc.usage_label === "submitted" ? "You marked this as used in your application" : "Prepared, not marked as used") : "Draft, not approved"}
     </p>
   );
+  const changedNote = jobChanged ? (
+    <p className="notice notice-warn">Prepared for this job as it was then: {snap.title} at {snap.company}{snap.location ? `, ${snap.location}` : ""}. The job has been edited since.</p>
+  ) : null;
   if (doc.status === "approved") {
     return (
       <div className="card space-y-2">
         {meta}
+        {changedNote}
         <div className="flex flex-wrap gap-2">
           <a href={`/jobs/${jobId}/documents/${doc.id}?format=docx`} className="btn btn-primary">Download Word (.docx)</a>
           <a href={`/jobs/${jobId}/documents/${doc.id}`} className="btn">Plain text (.txt)</a>
+          <form action={documentUseAction}>
+            <input type="hidden" name="job_id" value={jobId} />
+            <input type="hidden" name="doc_id" value={doc.id} />
+            <input type="hidden" name="used" value={doc.usage_label === "submitted" ? "no" : "yes"} />
+            <button className="btn">{doc.usage_label === "submitted" ? "Unmark as used" : "I used this in my application"}</button>
+          </form>
         </div>
       </div>
     );
@@ -55,6 +78,7 @@ function DocumentCard({ doc, jobId }: { doc: DocumentVersion; jobId: string }) {
       <input type="hidden" name="job_id" value={jobId} />
       <input type="hidden" name="doc_id" value={doc.id} />
       {meta}
+      {changedNote}
       {"items" in c ? (
         <ul className="space-y-3">
           {c.items.map((item, i) => {
@@ -62,13 +86,14 @@ function DocumentCard({ doc, jobId }: { doc: DocumentVersion; jobId: string }) {
             return (
               <li key={i} className="border-t border-border pt-3 space-y-1">
                 <label className="flex gap-2 items-start">
-                  <input type="checkbox" name="accept" value={i} disabled={blocked} defaultChecked={!blocked && item.checks.length === 0} className="mt-1" />
+                  <input type="checkbox" name="accept" value={i} disabled={blocked} className="mt-1" />
                   <span>
                     {item.original && <span className="block hint line-through">{item.original}</span>}
                     <span className="block">{item.proposed}</span>
                     <span className="block hint">Based on {item.fact_ids.join(", ") || "no facts"}{item.reason ? ` · ${item.reason}` : ""}</span>
                   </span>
                 </label>
+                <Sources sources={item.sources} />
                 <Checks checks={item.checks} />
               </li>
             );
@@ -78,10 +103,12 @@ function DocumentCard({ doc, jobId }: { doc: DocumentVersion; jobId: string }) {
         <div className="space-y-2">
           <label htmlFor={`text-${doc.id}`} className="label">Cover letter (edit before approving)</label>
           <textarea id={`text-${doc.id}`} name="text" defaultValue={c.text} className="textarea" style={{ minHeight: "12rem" }} />
+          <Sources sources={c.sources} />
           <Checks checks={c.checks} />
         </div>
       )}
-      <button className="btn btn-primary">Approve selected</button>
+      {"items" in c && <p className="hint">Nothing is ticked for you. Tick only the lines that are true for you, after comparing each with your facts.</p>}
+      <button className="btn btn-primary">{"items" in c ? "Approve ticked lines" : "Approve"}</button>
     </form>
   );
 }
@@ -100,6 +127,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   ]);
   const back = `/jobs/${id}`;
   const outdated = assessment && profile && assessment.profile_version_id !== profile.id;
+  const oldMethod = assessment && assessment.result.method !== ASSESSMENT_METHOD;
 
   return (
     <section className="space-y-6">
@@ -128,6 +156,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
             </div>
             {!profile && <p className="hint">Approve your <Link href="/profile" className="link">profile</Link> first.</p>}
             {outdated && <p className="notice notice-warn">This check used an older version of your profile. Run it again.</p>}
+            {!outdated && oldMethod && <p className="notice notice-warn">This check was made with an earlier, less careful version of the fit check. Run it again.</p>}
             {assessment && (
               <div className="space-y-3 text-sm">
                 <p className="hint">Compares the wording of this description with your approved facts. It is not a prediction of whether you will be hired.</p>
@@ -161,14 +190,14 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
           {profile && (
             <section className="card space-y-3" aria-labelledby="prep">
               <h2 id="prep">Prepare with your own AI app</h2>
-              <HandoffPanel jobId={id} profile={profile.data} job={{ title: job.title, company: job.company, location: job.location, description: job.description }} />
+              <HandoffPanel jobId={id} profile={profile.data} profileVersionId={profile.id} jobFingerprint={jobFingerprint(job)} job={{ title: job.title, company: job.company, location: job.location, description: job.description }} />
             </section>
           )}
 
           {docs.length > 0 && (
             <section className="space-y-3" aria-labelledby="docs">
               <h2 id="docs">Prepared documents</h2>
-              {docs.map((d) => <DocumentCard key={d.id} doc={d} jobId={id} />)}
+              {docs.map((d) => <DocumentCard key={d.id} doc={d} jobId={id} currentJob={job} />)}
             </section>
           )}
 

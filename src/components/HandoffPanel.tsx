@@ -6,7 +6,9 @@ import type { ProfileData } from "@/lib/profile";
 import { importAction } from "@/app/jobs/[id]/actions";
 
 /** Route A: the candidate copies a package into their own AI app and pastes the answer back. */
-export function HandoffPanel({ jobId, profile, job }: { jobId: string; profile: ProfileData; job: JobInput }) {
+export function HandoffPanel({ jobId, profile, profileVersionId, jobFingerprint, job }: {
+  jobId: string; profile: ProfileData; profileVersionId: string; jobFingerprint: string; job: JobInput;
+}) {
   const [selected, setSelected] = useState<string[]>(profile.facts.map((f) => f.id));
   const [includeContact, setIncludeContact] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -59,6 +61,8 @@ export function HandoffPanel({ jobId, profile, job }: { jobId: string; profile: 
       <form action={importAction} className="card space-y-3">
         <input type="hidden" name="job_id" value={jobId} />
         <input type="hidden" name="fact_ids" value={selected.join(",")} />
+        <input type="hidden" name="profile_version_id" value={profileVersionId} />
+        <input type="hidden" name="job_fingerprint" value={jobFingerprint} />
         <div>
           <label htmlFor="provider" className="label">Which app did you use? (optional)</label>
           <select id="provider" name="provider" className="select" defaultValue="">

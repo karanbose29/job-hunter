@@ -66,7 +66,10 @@ function cvWording(doc: DocumentVersion & { content: { items: { original: string
  * the CV wording sheet (a working note for the candidate) also shows it as a last line.
  * The cover letter body is left clean because it is sent to employers.
  */
-export async function renderDocumentDocx(doc: DocumentVersion, jobTitle: string, company: string, sender: Sender): Promise<Buffer> {
+export async function renderDocumentDocx(doc: DocumentVersion, currentTitle: string, currentCompany: string, sender: Sender): Promise<Buffer> {
+  // Use the job as it was when the document was prepared, so later edits to the job never change an approved file.
+  const jobTitle = doc.content.job?.title ?? currentTitle;
+  const company = doc.content.job?.company ?? currentCompany;
   const body = "text" in doc.content
     ? coverLetter(doc as DocumentVersion & { content: { text: string } }, jobTitle, company, sender)
     : cvWording(doc as DocumentVersion & { content: { items: { original: string; proposed: string }[]; accepted?: number[] } }, jobTitle, company);
