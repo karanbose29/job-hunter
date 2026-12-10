@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { Flash } from "@/components/Flash";
@@ -23,7 +24,12 @@ async function signUp(formData: FormData) {
   const parsed = creds.safeParse({ email: formData.get("email"), password: formData.get("password") });
   if (!parsed.success) redirect(`/login?err=${encodeURIComponent(parsed.error.issues[0].message)}`);
   const supabase = await createClient();
-  const { data, error } = await supabase.auth.signUp(parsed.data);
+  // Send the confirmation link back to this site; Supabase only accepts URLs on its redirect allow-list.
+  const origin = (await headers()).get("origin");
+  const { data, error } = await supabase.auth.signUp({
+    ...parsed.data,
+    options: origin ? { emailRedirectTo: `${origin}/auth/confirm` } : undefined,
+  });
   if (error) redirect(`/login?err=${encodeURIComponent(error.message)}`);
   if (!data.session) redirect(`/login?ok=${encodeURIComponent("Check your email to confirm your account, then sign in.")}`);
   redirect("/profile");
