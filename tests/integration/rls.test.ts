@@ -7,7 +7,8 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
-import { addJob, answerConfirmation, recordExternalOpen, moveStage } from "@/lib/services/applications";
+import { addJob, addNote, answerConfirmation, deleteJob, recordExternalOpen, moveStage, updateJob } from "@/lib/services/applications";
+import { runAssessment } from "@/lib/services/documents";
 import { approveDraft, saveDraft, startManualDraft } from "@/lib/services/profile";
 import { preferencesSchema, profileDataSchema } from "@/lib/profile";
 
@@ -164,5 +165,56 @@ describe("profile and trial", () => {
     expect(reset.data ?? []).toEqual([]);
     const after = (await U.client.from("accounts").select("trial_started_at").single()).data!.trial_started_at;
     expect(after).toBe(first);
+  });
+});
+
+describe("editing and deleting jobs", () => {
+  async function userWithProfile() {
+    const U = await makeUser();
+    const ctx = { supabase: U.client, userId: U.userId };
+    await startManualDraft(ctx);
+    await saveDraft(ctx, profileDataSchema.parse({ full_name: "Test Person", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "Analyst using SQL" }] }), preferencesSchema.parse({}));
+    await approveDraft(ctx);
+    return { U, ctx };
+  }
+
+  it("updates the job, follows the link, logs the edit and clears a stale fit check", async () => {
+    const { U, ctx } = await userWithProfile();
+    const { job, application } = await addJob(ctx, { title: "PM", company: "Acme", description: "Needs SQL", source_url: "https://example.com/a" });
+    await runAssessment(ctx, job.id);
+    expect((await U.client.from("assessments").select("id").eq("job_id", job.id)).data).toHaveLength(1);
+
+    const same = await updateJob(ctx, job.id, { title: "PM", company: "Acme", description: "Needs SQL", source_url: "https://example.com/a" });
+    expect(same.changed).toEqual([]);
+
+    const res = await updateJob(ctx, job.id, { title: "Senior PM", company: "Acme", description: "Needs SQL and Python", source_url: "https://example.com/b" });
+    expect(res.changed.sort()).toEqual(["description", "source_url", "title"]);
+    expect(res.job.title).toBe("Senior PM");
+    expect((await U.client.from("applications").select("employer_url").eq("id", application.id).single()).data!.employer_url).toBe("https://example.com/b");
+    expect((await U.client.from("assessments").select("id").eq("job_id", job.id)).data).toEqual([]);
+    const events = (await U.client.from("application_events").select("kind, detail").eq("application_id", application.id)).data!;
+    expect(events.find((e) => e.kind === "job_edited")?.detail).toEqual({ fields: ["title", "source_url", "description"] });
+  });
+
+  it("rejects bad input and other users' jobs", async () => {
+    const { job } = await addJob(ctxA(), { title: "PM", company: "Acme", description: "x" });
+    await expect(updateJob(ctxA(), job.id, { title: "", company: "Acme" })).rejects.toThrow("Add the job title.");
+    await expect(updateJob(ctxA(), job.id, { title: "PM", company: "Acme", source_url: "javascript:alert(1)" })).rejects.toThrow();
+    const ctxB = { supabase: B.client, userId: B.userId };
+    await expect(updateJob(ctxB, job.id, { title: "Hacked", company: "Acme" })).rejects.toThrow("not found");
+    await expect(deleteJob(ctxB, job.id)).rejects.toThrow("not found");
+    expect((await A.client.from("jobs").select("title").eq("id", job.id).single()).data!.title).toBe("PM");
+  });
+
+  it("deleting a job removes its card, timeline, notes and fit check", async () => {
+    const { U, ctx } = await userWithProfile();
+    const { job, application } = await addJob(ctx, { title: "PM", company: "Acme", description: "Needs SQL" });
+    await addNote(ctx, application.id, "Spoke to recruiter");
+    await runAssessment(ctx, job.id);
+    await deleteJob(ctx, job.id);
+    for (const [table, col, id] of [["jobs", "id", job.id], ["applications", "id", application.id], ["application_events", "application_id", application.id], ["notes", "application_id", application.id], ["assessments", "job_id", job.id]] as const) {
+      expect((await U.client.from(table).select("id").eq(col, id)).data, table).toEqual([]);
+    }
+    await expect(deleteJob(ctx, job.id)).rejects.toThrow("not found");
   });
 });

@@ -17,7 +17,7 @@ function withParam(path: string, key: string, value: string) {
  */
 export async function runAction(
   back: string,
-  okMessage: string,
+  okMessage: string | (() => string),
   fn: () => Promise<unknown>,
   next?: string,
   nextFn?: () => string,
@@ -29,5 +29,5 @@ export async function runAction(
     console.error("[action failed]", back.split("?")[0], e instanceof Error ? e.message : "unknown");
     redirect(withParam(back, "err", "Something went wrong. Please try again."));
   }
-  redirect(withParam(nextFn?.() ?? next ?? back, "ok", okMessage));
+  redirect(withParam(nextFn?.() ?? next ?? back, "ok", typeof okMessage === "function" ? okMessage() : okMessage));
 }
