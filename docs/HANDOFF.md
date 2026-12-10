@@ -4,7 +4,7 @@ Branch `feat/milestone-a`. See ACCEPTANCE.md for what was tested and how.
 
 ## Done
 
-All four Milestone A capabilities, auth, RLS, private CV storage, export and deletion, trial clock, 48 automated tests, synthetic fixtures and reviewer account.
+All four Milestone A capabilities, auth, RLS, private CV storage, export and deletion, trial clock, 48 automated tests plus 3 Playwright browser tests, synthetic fixtures and reviewer account.
 
 ## Known gaps
 
@@ -17,5 +17,5 @@ All four Milestone A capabilities, auth, RLS, private CV storage, export and del
 
 1. Founder: new Supabase account, hosting account, register job-hunter.tech.
 2. Deploy, enable email confirmation, run the reviewer journey on the live site.
-3. Playwright test of the core journey. (Edit/delete job and Word export are done.)
+3. Full reviewer run on the live site. (Edit/delete job, Word export and Playwright browser tests are done.)
 4. Then Milestone B.

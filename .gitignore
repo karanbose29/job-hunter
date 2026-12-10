@@ -197,5 +197,10 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# Playwright output
+/test-results/
+/playwright-report/
+/playwright/.cache/
+
 # Keep the env template (names only, no values)
 !.env.example

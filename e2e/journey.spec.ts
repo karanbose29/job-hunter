@@ -1,0 +1,123 @@
+import { readFileSync } from "node:fs";
+import { expect, test } from "@playwright/test";
+import { newUser, signIn } from "./helpers";
+
+const JOB_DESCRIPTION = readFileSync("fixtures/sample-job.txt", "utf8");
+const AI_REPLY = readFileSync("fixtures/sample-ai-reply.json", "utf8");
+const EMPLOYER_URL = "https://careers.example.com/jobs/123";
+
+test.describe.configure({ mode: "serial" });
+
+let jobUrl = "";
+let owner: { email: string; password: string };
+
+test("a candidate goes from CV to a confirmed application", async ({ page, context }) => {
+  // The employer site is stubbed so the test never leaves this machine.
+  await context.route("https://careers.example.com/**", (r) => r.fulfill({ contentType: "text/html", body: "<h1>Employer site (stub)</h1>" }));
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  owner = await newUser();
+
+  await test.step("sign in", () => signIn(page, owner));
+
+  await test.step("upload the CV, review and approve the profile", async () => {
+    await page.goto("/profile");
+    await page.getByLabel(/CV file/).setInputFiles("fixtures/synthetic-cv.docx");
+    await page.getByRole("button", { name: "Upload and read CV" }).click();
+    await expect(page.getByRole("button", { name: "Approve profile" })).toBeVisible();
+    await page.getByRole("button", { name: "Approve profile" }).click();
+    await expect(page).toHaveURL(/\/track/);
+    await expect(page.getByText("Profile approved. Your 30-day free period has started.")).toBeVisible();
+  });
+
+  await test.step("add the job", async () => {
+    await page.goto("/jobs/new");
+    await page.getByLabel("Job title *").fill("Product Manager - Merchant Growth");
+    await page.getByLabel("Company *").fill("Acme Pay");
+    await page.getByLabel("Location").fill("Bengaluru (Hybrid)");
+    await page.getByLabel(/Link to the job/).fill(EMPLOYER_URL);
+    await page.getByLabel("Job description").fill(JOB_DESCRIPTION);
+    await page.getByRole("button", { name: "Save to board" }).click();
+    await expect(page.getByText("Job saved to your board.")).toBeVisible();
+    jobUrl = new URL(page.url()).pathname;
+  });
+
+  await test.step("run the fit check", async () => {
+    await page.getByRole("button", { name: "Check fit" }).click();
+    await expect(page.getByRole("heading", { name: /Strengths with evidence \(\d+\)/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Gaps \(\d+\)/ })).toBeVisible();
+  });
+
+  await test.step("copy the request for the candidate's own AI app", async () => {
+    await page.getByRole("button", { name: "Copy request" }).click();
+    await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toContain("Product Manager - Merchant Growth");
+  });
+
+  await test.step("paste the reply back; invented claims are flagged", async () => {
+    await page.getByLabel(/Which app did you use/).selectOption("claude");
+    await page.getByLabel("Paste the reply").fill(AI_REPLY);
+    await page.getByRole("button", { name: "Check and import" }).click();
+    await expect(page.getByRole("heading", { name: "Prepared documents" })).toBeVisible();
+    // The sample reply turns "worked with 8 engineers" into "Led a team of 12": that line must not be pre-ticked.
+    const inflated = page.getByRole("checkbox", { name: /Led a team of 12 engineers/ });
+    await expect(inflated).not.toBeChecked();
+  });
+
+  await test.step("approve the faithful CV lines and download them as Word", async () => {
+    await page.getByRole("button", { name: "Approve selected" }).first().click();
+    const wordLink = page.getByRole("link", { name: "Download Word (.docx)" }).first();
+    await expect(wordLink).toBeVisible();
+    const [download] = await Promise.all([page.waitForEvent("download"), wordLink.click()]);
+    expect(download.suggestedFilename()).toMatch(/\.docx$/);
+    const bytes = readFileSync(await download.path());
+    expect(bytes.subarray(0, 2).toString()).toBe("PK"); // a real Word (zip) file
+  });
+
+  await test.step("continue on the employer site; the card stays Preparing", async () => {
+    await page.goto(jobUrl);
+    const [employer] = await Promise.all([
+      context.waitForEvent("page"),
+      page.getByRole("button", { name: "Continue on employer site" }).click(),
+    ]);
+    await employer.waitForURL(EMPLOYER_URL);
+    await employer.close();
+    await page.reload();
+    await expect(page.locator(".pill", { hasText: "Preparing" })).toBeVisible();
+  });
+
+  await test.step("confirm submission; the card moves to Applied", async () => {
+    await expect(page.getByText(/Did you submit your application for/)).toBeVisible();
+    await page.getByRole("button", { name: "Submitted" }).click();
+    await expect(page.locator(".pill", { hasText: "Applied" })).toBeVisible();
+    await expect(page.getByText("You confirmed you submitted this application.")).toBeVisible();
+  });
+});
+
+test("another candidate cannot open that job", async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await signIn(page, await newUser());
+  const res = await page.goto(jobUrl);
+  expect(res?.status()).toBe(404);
+  const docs = await page.request.get(`${jobUrl}/edit`);
+  expect(docs.status()).toBe(404);
+  await context.close();
+});
+
+test("the owner can edit and then delete the job", async ({ page }) => {
+  await signIn(page, owner);
+  await page.goto(jobUrl);
+  await page.getByRole("link", { name: "Edit or delete" }).click();
+  await page.getByLabel("Job title *").fill("Senior Product Manager - Merchant Growth");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Job updated.")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Senior Product Manager - Merchant Growth");
+
+  await page.getByRole("link", { name: "Edit or delete" }).click();
+  await page.getByRole("checkbox", { name: /Yes, delete/ }).check();
+  await page.getByRole("button", { name: "Delete job" }).click();
+  await expect(page).toHaveURL(/\/track/);
+  await expect(page.getByText("Job deleted.")).toBeVisible();
+  await expect(page.getByText("Senior Product Manager - Merchant Growth")).toHaveCount(0);
+});

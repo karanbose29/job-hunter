@@ -22,4 +22,6 @@ See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Needs Node 20+ and Docker.
 npm install && npx supabase start && npx supabase db reset
 npm run dev
 npm test
+npx playwright install chromium   # once
+npm run test:e2e                  # browser tests, local only
 ```
