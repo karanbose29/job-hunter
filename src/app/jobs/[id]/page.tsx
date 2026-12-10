@@ -17,6 +17,7 @@ const EVENT_LABEL: Record<string, string> = {
   created: "Saved to board", stage_changed: "Moved", employer_site_opened: "Opened employer site",
   submission_confirmed: "You confirmed you submitted", did_not_apply: "You said you didn't apply",
   still_working: "You said you were still working on it", next_action_set: "Next action updated",
+  job_edited: "Job details edited",
 };
 
 function Checks({ checks }: { checks: { severity: string; message: string }[] }) {
@@ -101,7 +102,10 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
     <section className="space-y-6">
       <div>
         <Link href="/track" className="hint hover:underline">← Track</Link>
-        <h1>{job.title}</h1>
+        <div className="flex items-start gap-3">
+          <h1 className="mr-auto">{job.title}</h1>
+          <Link href={`/jobs/${id}/edit`} className="btn">Edit or delete</Link>
+        </div>
         <p className="text-muted">{job.company}{job.location ? ` · ${job.location}` : ""}{job.compensation ? ` · ${job.compensation}` : ""}</p>
       </div>
       <Flash ok={sp.ok} err={sp.err} />

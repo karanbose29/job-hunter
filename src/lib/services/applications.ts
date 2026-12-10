@@ -61,6 +61,61 @@ export async function addJob(ctx: Ctx, input: z.input<typeof jobInput>) {
   return { job, application: app };
 }
 
+/**
+ * Change a saved job's details. The employer link on the card follows the job link,
+ * and the timeline records which fields changed (names only, not the text).
+ */
+export async function updateJob(ctx: Ctx, jobId: string, input: z.input<typeof jobInput>) {
+  const parsed = jobInput.safeParse(input);
+  if (!parsed.success) throw new UserError(parsed.error.issues[0].message);
+  const v = parsed.data;
+  let sourceUrl: string | null = null;
+  if (v.source_url) {
+    const check = safeEmployerUrl(v.source_url);
+    if (!check.ok) throw new UserError(check.error);
+    sourceUrl = check.url;
+  }
+  const found = await getJobWithApplication(ctx, jobId);
+  if (!found) throw new UserError("That job was not found.");
+  const next = {
+    title: v.title, company: v.company, location: v.location || null,
+    source_url: sourceUrl, compensation: v.compensation || null, description: v.description,
+  };
+  const changed = (Object.keys(next) as (keyof typeof next)[]).filter((k) => (found.job[k] ?? null) !== next[k]);
+  if (changed.length === 0) return { job: found.job, changed };
+  const job = must(
+    await ctx.supabase.from("jobs").update(next).eq("id", jobId).eq("user_id", ctx.userId).select("*").single(),
+    "update job",
+  ) as Job;
+  if (changed.includes("description")) {
+    // A fit check compares the old description; it would now be misleading.
+    const del = await ctx.supabase.from("assessments").delete().eq("job_id", jobId).eq("user_id", ctx.userId);
+    if (del.error) throw new Error("clear fit check: " + del.error.message);
+  }
+  if (found.application) {
+    if (changed.includes("source_url")) {
+      must(
+        await ctx.supabase.from("applications").update({ employer_url: sourceUrl, updated_at: new Date().toISOString() })
+          .eq("id", found.application.id).select("id").single(),
+        "update card link",
+      );
+    }
+    await logEvent(ctx, found.application.id, "job_edited", { detail: { fields: changed } });
+  }
+  return { job, changed };
+}
+
+/**
+ * Delete a saved job. The database removes its card, timeline, notes, fit checks
+ * and documents with it (foreign keys cascade). Row-level security limits this
+ * to the signed-in user's own job.
+ */
+export async function deleteJob(ctx: Ctx, jobId: string) {
+  const res = await ctx.supabase.from("jobs").delete().eq("id", jobId).eq("user_id", ctx.userId).select("id");
+  if (res.error) throw new Error("delete job: " + res.error.message);
+  if (!res.data || res.data.length === 0) throw new UserError("That job was not found.");
+}
+
 export async function getJobWithApplication(ctx: Ctx, jobId: string) {
   const job = (await ctx.supabase.from("jobs").select("*").eq("id", jobId).eq("user_id", ctx.userId).maybeSingle()).data as Job | null;
   if (!job) return null;
