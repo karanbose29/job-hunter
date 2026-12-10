@@ -1,0 +1,73 @@
+"use server";
+import { requireUser } from "@/lib/auth";
+import { runAction } from "@/lib/action";
+import { FACT_KINDS, preferencesSchema, profileDataSchema, renumberFacts, type Fact } from "@/lib/profile";
+import { approveDraft, saveDraft, startManualDraft, uploadCv } from "@/lib/services/profile";
+import { UserError } from "@/lib/services/types";
+
+async function ctx() {
+  const { supabase, user } = await requireUser();
+  return { supabase, userId: user.id };
+}
+
+export async function uploadCvAction(formData: FormData) {
+  const c = await ctx();
+  await runAction("/profile", "We read your CV and drafted a profile. Check every field before approving.", async () => {
+    const file = formData.get("cv");
+    if (!(file instanceof File)) throw new UserError("Choose a CV file to upload.");
+    const outcome = await uploadCv(c, file);
+    if (outcome.status !== "parsed") throw new UserError(outcome.message);
+  });
+}
+
+export async function manualDraftAction() {
+  const c = await ctx();
+  await runAction("/profile", "Fill in your profile below, then approve it.", () => startManualDraft(c));
+}
+
+function readForm(formData: FormData) {
+  const get = (k: string) => String(formData.get(k) ?? "");
+  const facts: Omit<Fact, "id">[] = [];
+  const count = Number(get("fact_count")) || 0;
+  for (let i = 0; i < Math.min(count, 200); i++) {
+    if (formData.get(`fact_remove_${i}`)) continue;
+    const text = get(`fact_text_${i}`).trim();
+    const kind = get(`fact_kind_${i}`);
+    if (text && (FACT_KINDS as readonly string[]).includes(kind)) facts.push({ kind: kind as Fact["kind"], text });
+  }
+  const newKind = get("new_fact_kind");
+  for (const line of get("new_facts").split("\n")) {
+    const text = line.replace(/^\s*[-•*]\s*/, "").trim();
+    if (text && (FACT_KINDS as readonly string[]).includes(newKind)) facts.push({ kind: newKind as Fact["kind"], text });
+  }
+  const years = get("years_experience").trim();
+  const data = profileDataSchema.safeParse({
+    full_name: get("full_name"), email: get("email"), phone: get("phone"), headline: get("headline"),
+    location: get("location"),
+    years_experience: years === "" ? null : Number(years),
+    skills: [...new Set(get("skills").split(/[\n,]/).map((s) => s.trim()).filter(Boolean))],
+    facts: renumberFacts(facts),
+  });
+  if (!data.success) throw new UserError("Check your profile: " + data.error.issues[0].path.join(".") + " " + data.error.issues[0].message);
+  const prefs = preferencesSchema.safeParse({
+    desired_roles: get("desired_roles"), locations: get("locations"), work_arrangement: get("work_arrangement"),
+    salary_preference: get("salary_preference"), notice_period: get("notice_period"),
+  });
+  if (!prefs.success) throw new UserError("Check your preferences: " + prefs.error.issues[0].message);
+  return { data: data.data, prefs: prefs.data };
+}
+
+export async function saveDraftAction(formData: FormData) {
+  const c = await ctx();
+  const intent = String(formData.get("intent") ?? "save");
+  await runAction(
+    "/profile",
+    intent === "approve" ? "Profile approved. Your 30-day free period has started." : "Draft saved.",
+    async () => {
+      const { data, prefs } = readForm(formData);
+      await saveDraft(c, data, prefs);
+      if (intent === "approve") await approveDraft(c);
+    },
+    intent === "approve" ? "/track" : undefined,
+  );
+}
