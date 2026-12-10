@@ -333,3 +333,94 @@ describe("audit fixes: export, deletion and upload limits", () => {
     expect((await U.client.from("cv_documents").insert(row(10))).error?.message).toMatch(/too many uploads/);
   });
 });
+
+describe("audit fixes: integrity (JH-12 to JH-14)", () => {
+  async function user() {
+    const U = await makeUser();
+    return { U, ctx: { supabase: U.client, userId: U.userId } };
+  }
+  async function withProfile() {
+    const { U, ctx } = await user();
+    await startManualDraft(ctx);
+    await saveDraft(ctx, profileDataSchema.parse({ full_name: "T", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "SQL reports" }] }), preferencesSchema.parse({}));
+    await approveDraft(ctx);
+    return { U, ctx };
+  }
+
+  it("JH-12: a retried add-job with the same request id adds one job, one card and one event", async () => {
+    const { U, ctx } = await user();
+    const rid = randomUUID();
+    const results = await Promise.all([1, 2, 3].map(() => addJob(ctx, { title: "PM", company: "Acme" }, rid)));
+    expect(new Set(results.map((r) => r.job.id)).size).toBe(1);
+    expect(results.filter((r) => r.created)).toHaveLength(1);
+    expect((await U.client.from("jobs").select("id")).data).toHaveLength(1);
+    expect((await U.client.from("application_events").select("id")).data).toHaveLength(1);
+    // A different posting with the same title and company is still its own job.
+    await addJob(ctx, { title: "PM", company: "Acme" }, randomUUID());
+    expect((await U.client.from("jobs").select("id")).data).toHaveLength(2);
+  });
+
+  it("JH-12: concurrent employer-site opens log the first visit once; concurrent drafts leave one draft", async () => {
+    const { U, ctx } = await user();
+    const { application } = await addJob(ctx, { title: "PM", company: "Acme" });
+    await Promise.all([1, 2, 3, 4, 5].map(() => recordExternalOpen(ctx, application.id, "https://example.com/a")));
+    expect((await U.client.from("application_events").select("id").eq("kind", "employer_site_opened")).data).toHaveLength(1);
+    await Promise.all([1, 2, 3].map(() => startManualDraft(ctx).catch(() => null)));
+    await Promise.all([1, 2, 3].map(() => U.client.rpc("replace_profile_draft", { p_data: {}, p_preferences: {}, p_warnings: [], p_source_cv_id: null })));
+    expect((await U.client.from("profile_versions").select("id").eq("status", "draft")).data).toHaveLength(1);
+  });
+
+  it("JH-13: moving an applied card back clears the evidence, so a later confirmation counts", async () => {
+    const { U, ctx } = await user();
+    const { application } = await addJob(ctx, { title: "PM", company: "Acme" });
+    await moveStage(ctx, application.id, "applied");
+    const card = async () => (await U.client.from("applications").select("*").eq("id", application.id).single()).data!;
+    expect((await card()).applied_provenance).toBe("manual_move");
+    // A manual "Applied" is upgraded when the candidate later confirms.
+    await answerConfirmation(ctx, application.id, "submitted");
+    expect((await card()).applied_provenance).toBe("candidate_confirmed");
+    // Moving back is a correction.
+    await moveStage(ctx, application.id, "preparing");
+    expect((await card()).applied_at).toBeNull();
+    expect((await U.client.from("application_events").select("kind").eq("kind", "submission_retracted")).data).toHaveLength(1);
+    await recordExternalOpen(ctx, application.id, "https://example.com/a");
+    expect((await card()).awaiting_confirmation).toBe(true);
+    await answerConfirmation(ctx, application.id, "still_working");
+    expect((await card()).awaiting_confirmation).toBe(false);
+    await recordExternalOpen(ctx, application.id, "https://example.com/a");
+    await answerConfirmation(ctx, application.id, "submitted");
+    const c = await card();
+    expect([c.stage, c.applied_provenance]).toEqual(["applied", "candidate_confirmed"]);
+  });
+
+  it("JH-14: approved documents are frozen except their use label; history is append-only; approved profiles stay", async () => {
+    const { U, ctx } = await withProfile();
+    const pv = (await U.client.from("profile_versions").select("id").eq("status", "approved").single()).data!.id as string;
+    const { job, application } = await addJob(ctx, { title: "PM", company: "Acme", description: "SQL" });
+    const reply = JSON.stringify({ cover_letter: { text: "I wrote SQL reports.", fact_ids: ["F1"] } });
+    await importExternalResult(ctx, job.id, reply, "", ["F1"], { profileVersionId: pv, jobFingerprint: jobFingerprint(job) });
+    const doc = (await U.client.from("document_versions").select("id").single()).data!;
+    await approveDocument(ctx, doc.id, []);
+    expect((await U.client.from("document_versions").update({ content: { text: "Changed", fact_ids: [], checks: [] } }).eq("id", doc.id)).error?.message).toMatch(/cannot be changed/);
+    expect((await U.client.from("document_versions").update({ usage_label: "submitted" }).eq("id", doc.id)).error).toBeNull();
+
+    const ev = (await U.client.from("application_events").select("id, kind").eq("application_id", application.id).single()).data!;
+    await U.client.from("application_events").update({ kind: "submission_confirmed" }).eq("id", ev.id);
+    await U.client.from("application_events").delete().eq("id", ev.id);
+    expect((await U.client.from("application_events").select("kind").eq("id", ev.id).single()).data!.kind).toBe("created");
+
+    await U.client.from("profile_versions").delete().eq("id", pv);
+    expect((await U.client.from("profile_versions").select("id").eq("id", pv)).data).toHaveLength(1);
+    // Deleting the whole account still removes everything.
+    await deleteAccount(ctx);
+    expect((await adminClient().from("profile_versions").select("id").eq("user_id", U.userId)).data).toEqual([]);
+  });
+
+  it("JH-14: a profile cannot point at another user's CV", async () => {
+    const other = await user();
+    const cv = (await other.U.client.from("cv_documents").insert({ user_id: other.U.userId, storage_path: `${other.U.userId}/x.pdf`, filename: "x.pdf", mime_type: "application/pdf", size_bytes: 1, parse_status: "parsed" }).select("id").single()).data!;
+    const { U } = await user();
+    const res = await U.client.rpc("replace_profile_draft", { p_data: {}, p_preferences: {}, p_warnings: [], p_source_cv_id: cv.id });
+    expect(res.error?.message).toMatch(/not owned/);
+  });
+});

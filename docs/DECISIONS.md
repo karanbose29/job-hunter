@@ -13,14 +13,21 @@
 
 - Stack: Next.js 16 (App Router, Server Actions), Supabase (Postgres, Auth, Storage), Tailwind 4, Vitest.
 - Trial starts at the first approved profile, set once by a server function.
-- CV drafting and the fit check are deterministic rules (`keyword_evidence_v1`), not AI. They are explainable and free, and less clever than a model.
+- CV drafting and the fit check are deterministic rules (`keyword_evidence_v2` since 11 Dec), not AI. They are explainable and free, and less clever than a model. Total years never count as years in a named field.
 - Jobs are added by the candidate (pasted). The app never fetches a job URL.
-- Moving a card to Applied by hand is recorded as `manual_move`; only the "Submitted" answer records `candidate_confirmed`.
+- Moving a card to Applied by hand is recorded as `manual_move`; only the "Submitted" answer records `candidate_confirmed`, and it upgrades a manual move. Moving a card back to Saved or Preparing clears the submission record (logged).
+- "Submitted" never marks documents as used; the candidate marks each one.
+- Nothing in prepared wording is pre-ticked; the candidate ticks each line.
 - Opening the employer site uses a new tab; if the browser blocks it, the same tab navigates instead.
+
+## Resolved (10 Dec 2026)
+
+- Domain: job-hunter.tech, registered to the founder; DNS at GoDaddy.
+- Hosting: Vercel (own team), Hobby for now; Supabase in its own account; auth email via Resend. See DEPLOYMENT.md.
+- Vercel Pro: the founder will upgrade when the app is ready, with explicit approval.
 
 ## Unresolved inputs
 
-- Hosting provider and plan (commercial use allowed), and who owns the accounts.
-- job-hunter.tech registration (must be registered to the founder) and DNS.
-- Transactional email sender for sign-up confirmation in production.
+- Hosting plan for commercial use (see above), and a separate database for preview deployments.
+- Price, payment provider, billing entity and cancellation terms (needed before any checkout; the terms page says no payment is taken).
 - Whether any employer could claim rights in the project (the fund requires disclosure).

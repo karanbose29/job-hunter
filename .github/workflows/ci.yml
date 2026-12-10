@@ -1,0 +1,73 @@
+name: CI
+
+# Runs on every pull request and on main. Uses only local, throwaway services:
+# no secrets, and nothing here touches the live Supabase project or Vercel.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Lint, types, unit tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:unit
+      - run: npm run build
+        env:
+          # Placeholders: the build only needs the names to exist.
+          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
+
+  database-and-browser:
+    name: Database and browser tests (local Supabase)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Start local Supabase (applies every migration)
+        run: npx supabase start
+      - name: Write .env.local from the local stack
+        run: |
+          npx supabase status -o json > /tmp/sb.json
+          node -e '
+            const s = JSON.parse(require("fs").readFileSync("/tmp/sb.json", "utf8"));
+            const lines = [
+              "NEXT_PUBLIC_SUPABASE_URL=" + s.API_URL,
+              "NEXT_PUBLIC_SUPABASE_ANON_KEY=" + (s.PUBLISHABLE_KEY || s.ANON_KEY),
+              "SUPABASE_TEST_SECRET_KEY=" + (s.SECRET_KEY || s.SERVICE_ROLE_KEY),
+            ];
+            require("fs").writeFileSync(".env.local", lines.join("\n") + "\n");
+          '
+      - name: Integration tests (row-level security, database functions)
+        run: npx vitest run tests/integration
+      - run: npx playwright install --with-deps chromium
+      - name: Browser tests
+        run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7

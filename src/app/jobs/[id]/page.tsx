@@ -18,7 +18,7 @@ const EVENT_LABEL: Record<string, string> = {
   created: "Saved to board", stage_changed: "Moved", employer_site_opened: "Opened employer site",
   submission_confirmed: "You confirmed you submitted", did_not_apply: "You said you didn't apply",
   still_working: "You said you were still working on it", next_action_set: "Next action updated",
-  job_edited: "Job details edited", document_marked_used: "You marked a document as used",
+  job_edited: "Job details edited", submission_retracted: "Moved back, so the earlier submission record was cleared", document_marked_used: "You marked a document as used",
   document_unmarked: "You unmarked a document as used",
 };
 
@@ -123,7 +123,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   const { job, application: app } = found;
   const [profile, assessment, docs, timeline] = await Promise.all([
     getApprovedProfile(ctx), latestAssessment(ctx, id), listDocuments(ctx, id),
-    app ? listTimeline(ctx, app.id) : Promise.resolve({ events: [], notes: [] }),
+    app ? listTimeline(ctx, app.id) : Promise.resolve({ events: [], notes: [], truncated: false }),
   ]);
   const back = `/jobs/${id}`;
   const outdated = assessment && profile && assessment.profile_version_id !== profile.id;
@@ -236,6 +236,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
             </form>
             <div className="card space-y-2">
               <h2>History</h2>
+              {timeline.truncated && <p className="hint">Showing the 200 most recent entries. Download everything from the Account page.</p>}
               <ul className="text-sm space-y-2">
                 {[...timeline.notes.map((n) => ({ at: n.created_at as string, text: `Note: ${n.body}`, key: `n${n.id}` })),
                   ...timeline.events.map((e) => ({
