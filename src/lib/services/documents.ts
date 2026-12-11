@@ -4,7 +4,8 @@ import { buildHandoffPackage, checkClaims, checkOriginal, PACKAGE_VERSION, parse
 import { profileDataSchema } from "@/lib/profile";
 import { getApprovedProfile } from "./profile";
 import { getJobWithApplication } from "./applications";
-import { must, UserError, type Ctx } from "./types";
+import { keysetPage, type Page } from "./paging";
+import { isUuid, maybe, must, UserError, type Ctx } from "./types";
 
 export async function runAssessment(ctx: Ctx, jobId: string) {
   const profile = await getApprovedProfile(ctx);
@@ -19,8 +20,8 @@ export async function runAssessment(ctx: Ctx, jobId: string) {
 }
 
 export async function latestAssessment(ctx: Ctx, jobId: string) {
-  const { data } = await ctx.supabase.from("assessments").select("result, created_at, profile_version_id")
-    .eq("job_id", jobId).eq("user_id", ctx.userId).order("created_at", { ascending: false }).limit(1);
+  const data = maybe(await ctx.supabase.from("assessments").select("result, created_at, profile_version_id")
+    .eq("job_id", jobId).eq("user_id", ctx.userId).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1), "load fit check");
   const row = data?.[0];
   return row ? { result: row.result as Assessment, created_at: row.created_at as string, profile_version_id: row.profile_version_id as string } : null;
 }
@@ -45,14 +46,13 @@ export function jobFingerprint(job: { title: string; company: string; location: 
   return createHash("sha256").update(JSON.stringify([job.title, job.company, job.location ?? "", job.description])).digest("hex").slice(0, 16);
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Save a request before the candidate copies it: the database records the approved profile version,
  * the job as it is now, and the chosen facts word for word. Returns the request and the exact text to copy.
  */
 export async function createHandoffRequest(ctx: Ctx, jobId: string, factIds: string[], includeContact: boolean) {
-  if (!UUID.test(jobId)) throw new UserError("Job not found.");
+  if (!isUuid(jobId)) throw new UserError("Job not found.");
   const ids = [...new Set(factIds.filter((id) => /^F\d+$/.test(id)))];
   if (ids.length === 0) throw new UserError("Choose at least one fact to share.");
   const res = await ctx.supabase.rpc("create_handoff_request", {
@@ -146,9 +146,15 @@ export async function importExternalResult(ctx: Ctx, jobId: string, raw: string,
   return "imported";
 }
 
-export async function listDocuments(ctx: Ctx, jobId: string) {
-  return must(await ctx.supabase.from("document_versions").select("*").eq("job_id", jobId).eq("user_id", ctx.userId)
-    .order("created_at", { ascending: false }), "load documents") as DocumentVersion[];
+export const DOCUMENT_PAGE = 20;
+
+/** A job's prepared documents, a page at a time, newest first. */
+export async function listDocuments(ctx: Ctx, jobId: string, cursor?: unknown, dir?: unknown): Promise<Page<DocumentVersion>> {
+  return keysetPage<DocumentVersion>("created_at", DOCUMENT_PAGE, cursor, dir, ({ or, ascending, limit }) => {
+    let q = ctx.supabase.from("document_versions").select("*").eq("job_id", jobId).eq("user_id", ctx.userId);
+    if (or) q = q.or(or);
+    return q.order("created_at", { ascending }).order("id", { ascending }).limit(limit);
+  }, "load documents");
 }
 
 /** Re-check a cover letter's final text against the profile version and facts it was prepared from. */
@@ -169,7 +175,8 @@ export type ApproveOutcome = "approved" | "needs_review";
  * candidate has not seen, the edit is kept as the draft and they are asked to review it before approving.
  */
 export async function approveDocument(ctx: Ctx, docId: string, acceptedIdx: number[], editedText?: string): Promise<ApproveOutcome> {
-  const doc = (await ctx.supabase.from("document_versions").select("*").eq("id", docId).eq("user_id", ctx.userId).maybeSingle()).data as DocumentVersion | null;
+  if (!isUuid(docId)) throw new UserError("Document not found.");
+  const doc = maybe(await ctx.supabase.from("document_versions").select("*").eq("id", docId).eq("user_id", ctx.userId).maybeSingle(), "load document") as DocumentVersion | null;
   if (!doc) throw new UserError("Document not found.");
   if (doc.status !== "draft") throw new UserError("This version is already approved.");
   let content: DocContent = doc.content;
@@ -212,12 +219,13 @@ export async function approveDocument(ctx: Ctx, docId: string, acceptedIdx: numb
  * Only that one version changes; nothing is inferred from "Submitted".
  */
 export async function setDocumentUsed(ctx: Ctx, docId: string, used: boolean) {
-  const doc = (await ctx.supabase.from("document_versions").select("id, job_id, status").eq("id", docId).eq("user_id", ctx.userId).maybeSingle()).data as Pick<DocumentVersion, "id" | "job_id" | "status"> | null;
+  if (!isUuid(docId)) throw new UserError("Document not found.");
+  const doc = maybe(await ctx.supabase.from("document_versions").select("id, job_id, status").eq("id", docId).eq("user_id", ctx.userId).maybeSingle(), "load document") as Pick<DocumentVersion, "id" | "job_id" | "status"> | null;
   if (!doc) throw new UserError("Document not found.");
   if (doc.status !== "approved") throw new UserError("Approve this document first.");
   must(await ctx.supabase.from("document_versions").update({ usage_label: used ? "submitted" : "prepared" })
     .eq("id", docId).eq("user_id", ctx.userId).eq("status", "approved").select("id").single(), "update document use");
-  const app = (await ctx.supabase.from("applications").select("id").eq("job_id", doc.job_id).eq("user_id", ctx.userId).maybeSingle()).data as { id: string } | null;
+  const app = maybe(await ctx.supabase.from("applications").select("id").eq("job_id", doc.job_id).eq("user_id", ctx.userId).maybeSingle(), "load application") as { id: string } | null;
   if (app) {
     const ev = await ctx.supabase.from("application_events").insert({
       user_id: ctx.userId, application_id: app.id, kind: used ? "document_marked_used" : "document_unmarked",

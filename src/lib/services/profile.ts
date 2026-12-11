@@ -1,7 +1,7 @@
 import { CV_FORMATS, CV_FORMATS_LABEL, draftProfileFromText, extractCvText, inspectCv, MAX_CV_BYTES, sniffCvType } from "@/lib/cv/parse";
 import { emptyProfile, preferencesSchema, profileDataSchema, type Preferences, type ProfileData } from "@/lib/profile";
 import { listCvFiles } from "./account";
-import { must, UserError, type Ctx } from "./types";
+import { maybe, must, UserError, type Ctx } from "./types";
 
 export type ProfileVersion = {
   id: string; version: number; status: "draft" | "approved"; data: ProfileData; preferences: Preferences;
@@ -176,7 +176,7 @@ export async function approveDraft(ctx: Ctx) {
 }
 
 export async function getAccount(ctx: Ctx) {
-  const { data } = await ctx.supabase.from("accounts").select("trial_started_at, created_at").eq("user_id", ctx.userId).maybeSingle();
+  const data = maybe(await ctx.supabase.from("accounts").select("trial_started_at, created_at").eq("user_id", ctx.userId).maybeSingle(), "load account");
   return data as { trial_started_at: string | null; created_at: string } | null;
 }
 
