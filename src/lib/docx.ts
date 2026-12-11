@@ -1,5 +1,6 @@
 import "server-only";
-import { Document, Packer, Paragraph, TextRun } from "docx";
+import { BorderStyle, Document, Packer, Paragraph, TabStopType, TextRun } from "docx";
+import type { CvDocument } from "@/lib/cv/assemble";
 import type { DocumentVersion } from "@/lib/services/documents";
 
 export type Sender = { full_name: string; email: string; phone: string; location: string };
@@ -83,6 +84,61 @@ export async function renderDocumentDocx(doc: DocumentVersion, currentTitle: str
       properties: { page: { margin: { top: 1134, bottom: 1134, left: 1134, right: 1134 } } },
       children: body,
     }],
+  });
+  return Packer.toBuffer(file);
+}
+
+// A4 with 2 cm margins: 11906 twips wide, 1134 each side.
+const CV_RIGHT_TAB = 11906 - 2 * 1134;
+
+function cvHeading(text: string) {
+  return new Paragraph({
+    spacing: { before: 240, after: 100 },
+    border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: "999999", space: 2 } },
+    children: [new TextRun({ text: text.toUpperCase(), bold: true, size: 22, characterSpacing: 20 })],
+  });
+}
+const bullet = (text: string) => new Paragraph({ bullet: { level: 0 }, spacing: { after: 60 }, children: [new TextRun(text)] });
+/** Left text and dates on one line, dates against the right margin. */
+const withDates = (left: TextRun[], dates: string, spacingBefore = 0) => new Paragraph({
+  spacing: { before: spacingBefore, after: 40 },
+  tabStops: [{ type: TabStopType.RIGHT, position: CV_RIGHT_TAB }],
+  children: [...left, ...(dates ? [new TextRun({ text: `\t${dates}`, color: "555555" })] : [])],
+});
+
+/**
+ * Render an assembled CV as a Word file: real text throughout (editable and selectable), one
+ * column, standard headings, no tables or images, so it reads in order when text is extracted.
+ */
+export async function renderCvDocx(cv: CvDocument, meta: { title: string; description: string }): Promise<Buffer> {
+  const body: Paragraph[] = [];
+  if (cv.name) body.push(new Paragraph({ spacing: { after: 40 }, children: [new TextRun({ text: cv.name, bold: true, size: 36 })] }));
+  if (cv.headline) body.push(new Paragraph({ spacing: { after: 40 }, children: [new TextRun({ text: cv.headline, size: 24 })] }));
+  if (cv.contact.length) body.push(new Paragraph({ spacing: { after: 120 }, children: [new TextRun({ text: cv.contact.join("  ·  "), color: "555555" })] }));
+  if (cv.summary.length) {
+    body.push(cvHeading("Summary"), ...cv.summary.map((l) => new Paragraph({ spacing: { after: 80 }, children: [new TextRun(l.text)] })));
+  }
+  if (cv.experience.length) {
+    body.push(cvHeading("Experience"));
+    cv.experience.forEach((r, i) => {
+      if (r.role) {
+        body.push(withDates([new TextRun({ text: r.role.title, bold: true }), ...(r.role.where ? [new TextRun(`, ${r.role.where}`)] : [])], r.role.dates, i > 0 ? 160 : 0));
+      }
+      body.push(...r.lines.map((l) => bullet(l.text)));
+    });
+  }
+  if (cv.education.length) {
+    body.push(cvHeading("Education"), ...cv.education.map((e) => withDates([new TextRun({ text: e.text, bold: true }), ...(e.sub ? [new TextRun(`, ${e.sub}`)] : [])], e.dates)));
+  }
+  if (cv.certifications.length) body.push(cvHeading("Certifications"), ...cv.certifications.map((l) => bullet(l.text)));
+  if (cv.skills.length) body.push(cvHeading("Skills"), new Paragraph({ children: [new TextRun(cv.skills.join(", "))] }));
+
+  const file = new Document({
+    creator: cv.name || "Job Hunter",
+    title: meta.title,
+    description: meta.description,
+    styles: { default: { document: { run: { font: FONT, size: 21 } } } },
+    sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1134, bottom: 1134, left: 1134, right: 1134 } } }, children: body }],
   });
   return Packer.toBuffer(file);
 }

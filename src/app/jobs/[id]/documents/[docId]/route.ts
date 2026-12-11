@@ -1,14 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { renderDocumentDocx } from "@/lib/docx";
+import { renderCvDocx, renderDocumentDocx } from "@/lib/docx";
+import { cvText } from "@/lib/cv/assemble";
 import { profileDataSchema } from "@/lib/profile";
 import { getJobWithApplication } from "@/lib/services/applications";
-import { renderDocumentText, type DocumentVersion } from "@/lib/services/documents";
+import { cvForDocument, renderDocumentText, type DocumentVersion } from "@/lib/services/documents";
 import { isUuid, maybe } from "@/lib/services/types";
 
 const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
-/** Download an approved document as plain text (default) or Word (?format=docx). */
+/**
+ * Download an approved document as plain text (default) or Word (?format=docx). For a CV wording
+ * sheet, ?format=cv (Word) or cv-txt gives the complete CV with its accepted lines applied.
+ */
 export async function GET(req: NextRequest, ctx: RouteContext<"/jobs/[id]/documents/[docId]">) {
   const { id, docId } = await ctx.params;
   const supabase = await createClient();
@@ -23,7 +27,23 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/jobs/[id]/docume
   const name = `${doc.kind}-${found.job.company}`.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase();
   const headers = { "cache-control": "no-store" };
 
-  if (req.nextUrl.searchParams.get("format") === "docx") {
+  const format = req.nextUrl.searchParams.get("format");
+  if (format === "cv" || format === "cv-txt") {
+    if (doc.kind !== "cv_wording") return new NextResponse("Not found", { status: 404 });
+    const { cv, profileVersion } = await cvForDocument(c, doc);
+    const job = doc.content.job ?? { title: found.job.title, company: found.job.company };
+    const file = `cv-${cv.name || "candidate"}-${job.company}`.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase();
+    if (format === "cv-txt") {
+      return new NextResponse(cvText(cv), { headers: { ...headers, "content-type": "text/plain; charset=utf-8", "content-disposition": `attachment; filename="${file}.txt"` } });
+    }
+    const out = await renderCvDocx(cv, {
+      title: `CV: ${cv.name}`.trim(),
+      description: `Assembled in Job Hunter from approved profile version ${profileVersion} and ${cv.applied} approved wording change(s) for ${job.title}, ${job.company}.`,
+    });
+    return new NextResponse(new Uint8Array(out), { headers: { ...headers, "content-type": DOCX_TYPE, "content-disposition": `attachment; filename="${file}.docx"` } });
+  }
+
+  if (format === "docx") {
     // The letter is signed with the details from the profile version it was written from.
     const pv = maybe(await supabase.from("profile_versions").select("data").eq("id", doc.profile_version_id).eq("user_id", auth.user.id).maybeSingle(), "load profile version") as { data: unknown } | null;
     const profile = profileDataSchema.parse(pv?.data ?? {});
