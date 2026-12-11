@@ -105,3 +105,7 @@ that same account (Supabase links verified emails).
 
 Local development has both providers on with placeholder ids (`supabase/config.jsonc`) so the
 browser tests can check the redirect; they cannot complete a real sign-in.
+
+## CV parsing worker
+
+CV text is extracted in a worker thread (`src/lib/cv/parse-worker.mjs`, which loads `extract-core.mjs`) with a 256 MB heap cap; it is terminated after 15 seconds. The worker is started from a file path, so `next.config.ts` lists both files in `outputFileTracingIncludes` and keeps the parser packages in `serverExternalPackages`. After a build, `.next/server/app/profile/page.js.nft.json` must list both files and `unpdf`, `mammoth`, `word-extractor` and `fflate`.

@@ -5,6 +5,7 @@ All tables are in `supabase/migrations/`. Every user-owned row has `user_id` ref
 | Table | Purpose |
 |---|---|
 | `accounts` | One row per user, created at sign-up. `trial_started_at` is set once by `start_trial_if_needed()`; users cannot write it. |
+| `cv_upload_attempts` | Server-owned upload ledger: every attempt, its reserved storage path, size and outcome (`reserved`, `stored`, `rejected`, `failed`). Written only by `admit_cv_upload()`, `end_cv_upload()` and `complete_cv_upload()`; users can read their own. Storage accepts a CV file only into an open reservation. |
 | `cv_documents` | Uploaded CV files (private `cvs` bucket, path `<user id>/<uuid>.<ext>`) and the extracted text. |
 | `profile_versions` | Draft and approved profile versions. Approved versions are immutable (trigger). Facts have ids `F1..Fn`. |
 | `jobs` | Jobs the candidate added. Private to that user. |

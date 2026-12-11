@@ -1,0 +1,121 @@
+// CV text extraction. Plain JavaScript on purpose: the app imports it, and the parse worker
+// (parse-worker.mjs) loads this same file straight from disk, so a slow or hostile file can be
+// stopped by terminating the worker. Callers check a file's type and safety (inspectCv) first.
+import { unzipSync } from "fflate";
+
+/** @typedef {{ status: "parsed"; text: string } | { status: "no_text"; text: "" } | { status: "failed"; text: ""; reason: string }} ExtractResult */
+/** @typedef {"pdf" | "docx" | "doc" | "odt" | "rtf" | "txt"} CvExt */
+
+/** Text of an .odt: paragraphs and headings become lines; tabs, spaces and line breaks are kept. */
+/** @param {Uint8Array} bytes @returns {string} */
+function odtText(bytes) {
+  const files = unzipSync(bytes, { filter: (f) => f.name === "content.xml" });
+  const xml = new TextDecoder().decode(files["content.xml"]);
+  const body = xml.replace(/^[\s\S]*?<office:body>/, "");
+  return decodeXml(
+    body
+      .replace(/<text:s(?: text:c="(\d+)")?\s*\/>/g, (_, /** @type {string | undefined} */ n) => " ".repeat(Math.min(Number(n ?? 1), 100)))
+      .replace(/<text:tab\s*\/>/g, "\t")
+      .replace(/<text:line-break\s*\/>/g, "\n")
+      .replace(/<\/text:(p|h)>/g, "\n")
+      .replace(/<[^>]+>/g, ""),
+  );
+}
+
+/** @param {string} s @returns {string} */
+function decodeXml(s) {
+  return s
+    .replace(/&#x([0-9a-f]+);/gi, (_, /** @type {string} */ h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, /** @type {string} */ d) => String.fromCodePoint(Number(d)))
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+}
+
+// RTF groups whose content is formatting or metadata, not document text.
+const RTF_SKIP = new Set(["fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "footer", "headerl", "headerr", "footerl", "footerr", "listtable", "listoverridetable", "rsidtbl", "generator", "themedata", "colorschememapping", "datastore", "latentstyles", "xmlnstbl", "mmathPr", "fldinst"]);
+
+/** Plain text of an RTF document. Embedded objects and pictures are skipped, never decoded. */
+/** @param {string} rtf @returns {string} */
+export function rtfText(rtf) {
+  let out = "";
+  /** @type {{ skip: boolean; uc: number }[]} */
+  const stack = [];
+  let skip = false;
+  let uc = 1; // characters that follow a \u escape as its fallback
+  let pendingSkip = 0;
+  let i = 0;
+  const emit = (/** @type {string} */ t) => {
+    if (skip) return;
+    if (pendingSkip > 0) { const drop = Math.min(pendingSkip, t.length); pendingSkip -= drop; t = t.slice(drop); }
+    out += t;
+  };
+  while (i < rtf.length) {
+    const c = rtf[i];
+    if (c === "{") { stack.push({ skip, uc }); i++; continue; }
+    if (c === "}") { const top = stack.pop(); if (top) { skip = top.skip; uc = top.uc; } i++; continue; }
+    if (c === "\\") {
+      const next = rtf[i + 1];
+      if (next === "\\" || next === "{" || next === "}") { emit(next); i += 2; continue; }
+      if (next === "'") { emit(String.fromCharCode(parseInt(rtf.slice(i + 2, i + 4), 16))); i += 4; continue; }
+      if (next === "*") { skip = true; i += 2; continue; }
+      if (next === "~") { emit("\u00a0"); i += 2; continue; }
+      if (next === "-" || next === "_") { i += 2; continue; }
+      if (next === "\n" || next === "\r") { emit("\n"); i += 2; continue; }
+      const m = /^([a-zA-Z]+)(-?\d+)? ?/.exec(rtf.slice(i + 1, i + 40));
+      if (!m) { i += 2; continue; }
+      const [all, word, num] = m;
+      i += 1 + all.length;
+      if (RTF_SKIP.has(word)) skip = true;
+      else if (word === "par" || word === "line" || word === "row" || word === "sect" || word === "page") emit("\n");
+      else if (word === "tab" || word === "cell") emit("\t");
+      else if (word === "uc") uc = Number(num ?? 1);
+      else if (word === "u") { let n = Number(num ?? 0); if (n < 0) n += 65536; emit(String.fromCharCode(n)); pendingSkip = uc; }
+      else if (word === "bin") { i += Math.max(0, Number(num ?? 0)); }
+      continue;
+    }
+    if (c === "\n" || c === "\r") { i++; continue; }
+    emit(c);
+    i++;
+  }
+  return out;
+}
+
+/**
+ * Extract plain text. Never runs macros or embedded content. Scanned PDFs return no_text.
+ * @param {Uint8Array} bytes
+ * @param {CvExt} ext
+ * @param {{ maxPdfPages: number; maxTextChars: number }} limits
+ * @returns {Promise<ExtractResult>}
+ */
+export async function extractText(bytes, ext, limits) {
+  try {
+    let text = "";
+    if (ext === "pdf") {
+      const { extractText: pdfText, getDocumentProxy } = await import("unpdf");
+      const pdf = await getDocumentProxy(new Uint8Array(bytes));
+      if (pdf.numPages > limits.maxPdfPages) return { status: "failed", text: "", reason: `More than ${limits.maxPdfPages} pages` };
+      const out = await pdfText(pdf, { mergePages: false });
+      text = /** @type {string[]} */ (out.text).join("\n");
+    } else if (ext === "docx") {
+      const mammoth = await import("mammoth");
+      const out = await mammoth.extractRawText({ buffer: Buffer.from(bytes) });
+      text = out.value;
+    } else if (ext === "doc") {
+      const { default: WordExtractor } = await import("word-extractor");
+      const doc = await new WordExtractor().extract(Buffer.from(bytes));
+      text = doc.getBody();
+    } else if (ext === "odt") {
+      text = odtText(bytes);
+    } else if (ext === "rtf") {
+      text = rtfText(new TextDecoder("latin1").decode(bytes));
+    } else if (ext === "txt") {
+      text = new TextDecoder("utf-8").decode(bytes).replace(/^\uFEFF/, "");
+    } else {
+      return { status: "failed", text: "", reason: "Unsupported file type" };
+    }
+    text = text.replace(/\u0000/g, "").replace(/\r\n?/g, "\n").slice(0, limits.maxTextChars);
+    if (text.replace(/\s+/g, "").length < 40) return { status: "no_text", text: "" };
+    return { status: "parsed", text };
+  } catch (e) {
+    return { status: "failed", text: "", reason: e instanceof Error ? e.message : "Could not read file" };
+  }
+}
