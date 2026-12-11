@@ -51,3 +51,16 @@ describe("CV files", () => {
     expect(out.status).not.toBe("parsed");
   });
 });
+
+describe("Word file inspection (JH-11)", () => {
+  it("accepts a plain .docx and rejects macros, embedded objects and non-Word archives", async () => {
+    const { zipSync, strToU8 } = await import("fflate");
+    const { inspectDocx } = await import("@/lib/cv/parse");
+    expect(inspectDocx(new Uint8Array(readFileSync("fixtures/synthetic-cv.docx")))).toBeNull();
+    const base = { "[Content_Types].xml": strToU8("<Types/>"), "word/document.xml": strToU8("<w:document/>") };
+    expect(inspectDocx(zipSync({ ...base, "word/vbaProject.bin": strToU8("x") }))).toMatch(/macros/);
+    expect(inspectDocx(zipSync({ ...base, "word/embeddings/oleObject1.bin": strToU8("x") }))).toMatch(/embedded/);
+    expect(inspectDocx(zipSync({ "hello.txt": strToU8("hi") }))).toMatch(/not a Word/);
+    expect(inspectDocx(new TextEncoder().encode("PK\u0003\u0004 broken"))).toMatch(/not a valid/);
+  });
+});

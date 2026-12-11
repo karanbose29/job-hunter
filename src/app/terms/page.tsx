@@ -1,0 +1,43 @@
+import Link from "next/link";
+
+export const metadata = { title: "Terms · Job Hunter" };
+
+export default function TermsPage() {
+  return (
+    <article className="max-w-3xl space-y-4 text-sm leading-relaxed">
+      <h1>Terms of use</h1>
+      <p className="hint">Last updated 11 December 2026</p>
+
+      <h2>What Job Hunter is</h2>
+      <p>
+        Job Hunter helps you organise your job search: keep your profile, track applications, compare a job description with your own facts,
+        and prepare wording with your own AI app. It does not apply for you, contact employers, or promise interviews or offers.
+      </p>
+
+      <h2>Price</h2>
+      <p>
+        Your first 30 days start when you first approve your profile, and are free. No payment details are collected and nothing is charged.
+        If we introduce a paid plan, we will tell you the price and terms before asking you to pay, and you will be able to export or delete your data whether or not you pay.
+      </p>
+
+      <h2>Your responsibilities</h2>
+      <ul className="list-disc pl-5 space-y-1">
+        <li>Keep what you send to employers true. Our checks flag common problems in prepared wording but can miss others; you decide what to approve and use.</li>
+        <li>Only upload your own CV and information you have the right to use.</li>
+        <li>Keep your password private, and do not misuse or overload the service.</li>
+      </ul>
+
+      <h2>The service</h2>
+      <p>
+        Job Hunter is provided as it is, and may change as we improve it. We work to keep your data safe and available, but cannot guarantee
+        the service will always be available or error-free, so keep your own copy of anything important (you can download everything from the Account page).
+      </p>
+
+      <h2>Ending</h2>
+      <p>You can delete your account at any time from the <Link href="/account" className="link">Account</Link> page. See the <Link href="/privacy" className="link">privacy notice</Link> for what happens to your data.</p>
+
+      <h2>Contact</h2>
+      <p><a href="mailto:hello@job-hunter.tech" className="link">hello@job-hunter.tech</a></p>
+    </article>
+  );
+}
