@@ -3,12 +3,17 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 /** A Supabase client acting as the signed-in user, plus that user's id. RLS enforces ownership. */
 export type Ctx = { supabase: SupabaseClient; userId: string };
 
-export const STAGES = ["saved", "preparing", "applied", "interviewing", "offer", "closed"] as const;
+export const STAGES = ["saved", "preparing", "applied", "interviewing", "offer", "on_hold", "closed"] as const;
 export type Stage = (typeof STAGES)[number];
 export const STAGE_LABEL: Record<Stage, string> = {
-  saved: "Saved", preparing: "Preparing", applied: "Applied",
-  interviewing: "Interviewing", offer: "Offer", closed: "Closed",
+  saved: "Saved", preparing: "Ready", applied: "Applied",
+  interviewing: "Interviewing", offer: "Offer", on_hold: "Ghosted", closed: "Closed",
 };
+
+/** How a closed application ended. Cards closed before outcomes existed may have none, only a note. */
+export const OUTCOMES = ["accepted", "rejected", "withdrawn"] as const;
+export type Outcome = (typeof OUTCOMES)[number];
+export const OUTCOME_LABEL: Record<Outcome, string> = { accepted: "Offer accepted", rejected: "Rejected", withdrawn: "Withdrew" };
 
 export class UserError extends Error {}
 

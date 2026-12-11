@@ -83,7 +83,7 @@ test("a candidate goes from CV to a confirmed application", async ({ page, conte
     expect(bytes.subarray(0, 2).toString()).toBe("PK"); // a real Word (zip) file
   });
 
-  await test.step("continue on the employer site; the card stays Preparing", async () => {
+  await test.step("continue on the employer site; the card stays in Ready", async () => {
     await page.goto(jobUrl);
     const [employer] = await Promise.all([
       context.waitForEvent("page"),
@@ -92,7 +92,7 @@ test("a candidate goes from CV to a confirmed application", async ({ page, conte
     await employer.waitForURL(EMPLOYER_URL);
     await employer.close();
     await page.reload();
-    await expect(page.locator(".pill", { hasText: "Preparing" })).toBeVisible();
+    await expect(page.locator(".pill", { hasText: "Ready" })).toBeVisible();
   });
 
   await test.step("confirm submission; the card moves to Applied", async () => {

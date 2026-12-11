@@ -1,28 +1,59 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ConfirmBanner, ConfirmSubmitted } from "@/components/ConfirmBanner";
+import { ConfirmBanner } from "@/components/ConfirmBanner";
 import { Flash } from "@/components/Flash";
-import { StageForm } from "@/components/StageForm";
-import { requireUser } from "@/lib/auth";
 import { Pager } from "@/components/Pager";
-import { bannerDue, listAwaitingConfirmation, listBoard, listStage, needsConfirmation, type BoardCard } from "@/lib/services/applications";
+import { SortSelect } from "@/components/track/SortSelect";
+import { TrackBoard, type CardData, type ColumnData } from "@/components/track/TrackBoard";
+import { requireUser } from "@/lib/auth";
+import {
+  bannerDue, columnOf, COLUMN_LABEL, COLUMNS, isQuiet, listActive, listAwaitingConfirmation, listBoard, listStage, needsConfirmation,
+  SORTS, type BoardCard, type Column, type Sort,
+} from "@/lib/services/applications";
 import { getAccount, getProfileState, trialEndsAt } from "@/lib/services/profile";
-import { STAGE_LABEL, STAGES, type Stage } from "@/lib/services/types";
+import { OUTCOME_LABEL } from "@/lib/services/types";
+import { reopenAction } from "./actions";
 
-function Card({ c, today, back }: { c: BoardCard; today: string; back: string }) {
-  const overdue = c.next_action_due && c.next_action_due < today;
+const HINT: Record<Column, string> = {
+  saved: "Jobs you added and have not started",
+  preparing: "Getting your CV and cover letter ready to send",
+  applied: "Waiting for a reply",
+  followup: "No reply 7 days after applying. Cards arrive here by themselves",
+  interviewing: "Screens, assignments and rounds",
+  offer: "Offers and negotiation",
+  on_hold: "No reply for a long time. Suggested after 30 quiet days",
+};
+const DAY = 864e5;
+const fmt = (d: string) => new Date(d.length === 10 ? `${d}T12:00:00` : d).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+
+/** What the board needs to show a card, worked out on the server. */
+function toCard(c: BoardCard, now: Date): CardData {
+  const column = columnOf(c, now) as Column;
+  const today = now.toISOString().slice(0, 10);
+  const latest = [...(c.job.assessments ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  return {
+    id: c.id, jobId: c.job.id, title: c.job.title, company: c.job.company, location: c.job.location,
+    stage: c.stage as CardData["stage"], column,
+    nextAction: c.next_action, nextDue: c.next_action_due, overdue: !!c.next_action_due && c.next_action_due < today,
+    round: c.interview_round, appliedAt: c.applied_at, followedUpAt: c.followed_up_at,
+    daysSinceFollowUpClock: column === "followup" ? Math.floor((now.getTime() - new Date(c.follow_up_from).getTime()) / DAY) : null,
+    quietDays: isQuiet(c, now) ? Math.floor((now.getTime() - new Date(c.updated_at).getTime()) / DAY) : null,
+    fit: latest && latest.result.requirements_found > 0 ? { have: latest.result.strengths.length, of: latest.result.requirements_found } : null,
+    docsToReview: (c.job.document_versions ?? []).filter((d) => d.status === "draft").length,
+    needsConfirm: needsConfirmation(c) && !bannerDue(c),
+    confirmed: c.applied_provenance === "candidate_confirmed",
+  };
+}
+
+function ViewSwitch({ view, sort }: { view: string; sort: Sort }) {
+  const views = [["board", "Board"], ["list", "List"], ["archive", "Archive"]] as const;
   return (
-    <article className="card p-3 space-y-2 text-sm">
-      <Link href={`/jobs/${c.job.id}`} className="font-semibold hover:underline block">{c.job.title}</Link>
-      <p className="hint">{c.job.company}{c.job.location ? ` · ${c.job.location}` : ""}</p>
-      {c.closed_reason && <p className="hint">Closed: {c.closed_reason}</p>}
-      {c.applied_provenance === "candidate_confirmed" && <span className="pill">Submission confirmed by you</span>}
-      {needsConfirmation(c) && !bannerDue(c) && <ConfirmSubmitted applicationId={c.id} back={back} compact />}
-      {c.next_action && (
-        <p className={overdue ? "text-bad" : ""}>Next: {c.next_action}{c.next_action_due ? ` (by ${c.next_action_due})` : ""}</p>
-      )}
-      <StageForm applicationId={c.id} stage={c.stage} back={back} />
-    </article>
+    <nav aria-label="Track views" className="inline-flex border border-border rounded-lg p-0.5 bg-surface">
+      {views.map(([v, label]) => (
+        <Link key={v} href={`/track?view=${v}${sort !== "due" ? `&sort=${sort}` : ""}`} aria-current={view === v ? "page" : undefined}
+          className={`px-3 py-1.5 rounded-md text-sm min-h-8 ${view === v ? "bg-soft font-semibold" : "text-muted hover:text-foreground"}`}>{label}</Link>
+      ))}
+    </nav>
   );
 }
 
@@ -30,41 +61,47 @@ export default async function TrackPage({ searchParams }: PageProps<"/track">) {
   const sp = await searchParams;
   const { supabase, user } = await requireUser();
   const ctx = { supabase, userId: user.id };
-  const today = new Date().toISOString().slice(0, 10);
-  const stage = typeof sp.stage === "string" && (STAGES as readonly string[]).includes(sp.stage) ? (sp.stage as Stage) : null;
+  const now = new Date();
+  const sort: Sort = typeof sp.sort === "string" && sp.sort in SORTS ? (sp.sort as Sort) : "due";
+  const view = sp.view === "list" || sp.view === "archive" ? sp.view : "board";
+  const stageParam = typeof sp.stage === "string" ? sp.stage : null;
 
-  if (stage) {
-    const list = await listStage(ctx, stage, sp.page, sp.page_dir);
-    const back = `/track?stage=${stage}`;
+  // "See all" for one column: every card in it, a page at a time.
+  if (stageParam && (COLUMNS as readonly string[]).includes(stageParam)) {
+    const col = stageParam as Column;
+    const list = await listStage(ctx, col, sp.page, sp.page_dir, now);
     return (
       <section className="space-y-4">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="mr-auto">{STAGE_LABEL[stage]} <span className="hint">({list.total})</span></h1>
+          <h1 className="mr-auto">{COLUMN_LABEL[col]} <span className="hint">({list.total})</span></h1>
           <Link href="/track" className="btn">Back to board</Link>
         </div>
         <Flash ok={sp.ok} err={sp.err} />
-        <p className="hint">Most recently updated first.</p>
-        {list.rows.length === 0 ? <p className="card">Nothing here.</p> : (
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {list.rows.map((c) => <Card key={c.id} c={c} today={today} back={back} />)}
-          </div>
-        )}
-        <Pager path="/track" param="page" older={list.older} newer={list.newer} current={sp} label={STAGE_LABEL[stage]} />
+        <p className="hint">Most recently updated first. Open a job to move it or change its details.</p>
+        <Rows rows={list.rows} now={now} />
+        <Pager path="/track" param="page" older={list.older} newer={list.newer} current={sp} label={COLUMN_LABEL[col]} />
       </section>
     );
   }
 
-  const [{ approved, draft }, board, pending, account] = await Promise.all([getProfileState(ctx), listBoard(ctx), listAwaitingConfirmation(ctx), getAccount(ctx)]);
-  const totalCards = board.columns.reduce((n, c) => n + c.total, 0) + board.closedTotal;
-  if (!approved && !draft && totalCards === 0) redirect("/profile");
+  const [{ approved, draft }, board, pending, account] = await Promise.all([
+    getProfileState(ctx), listBoard(ctx, sort, now), listAwaitingConfirmation(ctx), getAccount(ctx),
+  ]);
+  const active = board.columns.reduce((n, c) => n + c.total, 0);
+  if (!approved && !draft && active + board.closedTotal === 0) redirect("/profile");
   const ends = trialEndsAt(account?.trial_started_at ?? null);
 
   return (
     <section>
-      <div className="flex flex-wrap items-center gap-3 mb-4">
-        <h1 className="mr-auto">Track</h1>
-        {ends && <span className="hint">Free period ends {ends.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}</span>}
-        <Link href="/jobs/new" className="btn btn-primary">Add a job</Link>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 mb-3">
+        <h1 className="mr-1">Track</h1>
+        <ViewSwitch view={view} sort={sort} />
+        <span className="text-sm text-muted">{view === "archive" ? `${board.closedTotal} closed` : `${active} active`}</span>
+        <div className="flex flex-wrap items-center gap-3 ml-auto">
+          {ends && <span className="hint">Free period ends {ends.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}</span>}
+          {view !== "archive" && <SortSelect value={sort} options={SORTS} />}
+          <Link href="/jobs/new" className="btn btn-primary">Add a job</Link>
+        </div>
       </div>
       <Flash ok={sp.ok} err={sp.err} />
       {!approved && (
@@ -72,30 +109,90 @@ export default async function TrackPage({ searchParams }: PageProps<"/track">) {
           Approve your <Link href="/profile" className="link">profile</Link> to check fit and prepare applications. Tracking works without it.
         </p>
       )}
-      <ConfirmBanner cards={pending} back="/track" />
-      {totalCards === 0 ? (
+      <ConfirmBanner cards={pending} back={`/track${view !== "board" ? `?view=${view}` : ""}`} />
+      {active + board.closedTotal === 0 ? (
         <div className="card text-center py-10 space-y-3">
           <p>No applications yet.</p>
           <Link href="/jobs/new" className="btn btn-primary">Add your first job</Link>
         </div>
+      ) : view === "board" ? (
+        <TrackBoard columns={board.columns.map((c): ColumnData => ({
+          column: c.column, label: COLUMN_LABEL[c.column], hint: HINT[c.column], total: c.total, cards: c.cards.map((x) => toCard(x, now)),
+        }))} />
+      ) : view === "list" ? (
+        <ListView ctx={ctx} sort={sort} now={now} />
       ) : (
-        <>
-          <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-5">
-            {board.columns.map((col) => (
-              <section key={col.stage} aria-labelledby={`col-${col.stage}`} className="bg-soft rounded-lg p-2 space-y-2 min-h-24">
-                <h2 id={`col-${col.stage}`} className="text-sm px-1">
-                  <Link href={`/track?stage=${col.stage}`} className="hover:underline">{STAGE_LABEL[col.stage]}</Link> <span className="hint">({col.total})</span>
-                </h2>
-                {col.cards.map((c) => <Card key={c.id} c={c} today={today} back="/track" />)}
-                {col.total > col.cards.length && (
-                  <Link href={`/track?stage=${col.stage}`} className="btn w-full text-sm">See all {col.total}</Link>
-                )}
-              </section>
-            ))}
-          </div>
-          <p className="mt-4"><Link href="/track?stage=closed" className="link">Closed applications ({board.closedTotal})</Link></p>
-        </>
+        <Archive ctx={ctx} sp={sp} />
       )}
     </section>
+  );
+}
+
+function Rows({ rows, now }: { rows: BoardCard[]; now: Date }) {
+  if (rows.length === 0) return <p className="card">Nothing here.</p>;
+  const today = now.toISOString().slice(0, 10);
+  return (
+    <table className="track-table">
+      <caption className="sr-only">Applications</caption>
+      <thead><tr><th scope="col">Role</th><th scope="col">Stage</th><th scope="col">Next action</th><th scope="col">Last change</th></tr></thead>
+      <tbody>
+        {rows.map((c) => {
+          const col = columnOf(c, now) as Column;
+          const overdue = !!c.next_action_due && c.next_action_due < today;
+          return (
+            <tr key={c.id}>
+              <td><Link href={`/jobs/${c.job.id}`} className="font-semibold hover:underline">{c.job.title}</Link><br /><span className="hint">{c.job.company}{c.job.location ? ` · ${c.job.location}` : ""}</span></td>
+              <td data-l="Stage" data-col={col}><span className="tone-dot mr-1.5" aria-hidden="true" />{COLUMN_LABEL[col]}{c.stage === "interviewing" && c.interview_round ? ` · ${c.interview_round}` : ""}</td>
+              <td data-l="Next" className={overdue ? "text-bad" : ""}>{c.next_action ? `${c.next_action}${c.next_action_due ? `, ${overdue ? "overdue since" : "by"} ${fmt(c.next_action_due)}` : ""}` : <span className="hint">None</span>}</td>
+              <td data-l="Last change">{fmt(c.updated_at)}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+async function ListView({ ctx, sort, now }: { ctx: Parameters<typeof listActive>[0]; sort: Sort; now: Date }) {
+  const { rows, total } = await listActive(ctx, sort);
+  return (
+    <>
+      <Rows rows={rows} now={now} />
+      {total > rows.length && <p className="hint mt-3">Showing the first {rows.length} of {total}. Use the board&apos;s &quot;See all&quot; for the rest of a stage.</p>}
+    </>
+  );
+}
+
+async function Archive({ ctx, sp }: { ctx: Parameters<typeof listStage>[0]; sp: Record<string, string | string[] | undefined> }) {
+  const list = await listStage(ctx, "closed", sp.page, sp.page_dir);
+  if (list.total === 0) return <p className="card">Nothing closed yet. Closed applications are kept here, out of the board.</p>;
+  return (
+    <>
+      <p className="hint mb-2.5">Closed applications are kept here, out of the board. Reopen one if it comes back to life.</p>
+      <table className="track-table">
+        <caption className="sr-only">Closed applications</caption>
+        <thead><tr><th scope="col">Role</th><th scope="col">Outcome</th><th scope="col">Note</th><th scope="col">Closed</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+          {list.rows.map((c) => (
+            <tr key={c.id}>
+              <td><Link href={`/jobs/${c.job.id}`} className="font-semibold hover:underline">{c.job.title}</Link><br /><span className="hint">{c.job.company}</span></td>
+              <td data-l="Outcome">{c.close_outcome
+                ? <span className={`tag ${c.close_outcome === "accepted" ? "tag-ok" : c.close_outcome === "rejected" ? "tag-bad" : ""}`}>{OUTCOME_LABEL[c.close_outcome]}</span>
+                : <span className="hint">Not recorded</span>}</td>
+              <td data-l="Note">{c.closed_reason ?? <span className="hint">None</span>}</td>
+              <td data-l="Closed">{fmt(c.stage_changed_at)}</td>
+              <td>
+                <form action={reopenAction}>
+                  <input type="hidden" name="application_id" value={c.id} />
+                  <input type="hidden" name="back" value="/track?view=archive" />
+                  <button className="btn text-sm" aria-label={`Reopen ${c.job.title}, ${c.job.company}`}>Reopen</button>
+                </form>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <Pager path="/track" param="page" older={list.older} newer={list.newer} current={sp} label="Archive" />
+    </>
   );
 }

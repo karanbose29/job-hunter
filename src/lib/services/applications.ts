@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { safeEmployerUrl } from "@/lib/url";
 import { keysetPage, type Page } from "./paging";
-import { must, STAGES, UserError, type Ctx, type Stage } from "./types";
+import { must, OUTCOMES, STAGES, UserError, type Ctx, type Outcome, type Stage } from "./types";
 
 export type Job = {
   id: string; title: string; company: string; location: string | null; source_url: string | null;
@@ -12,8 +12,15 @@ export type Application = {
   next_action_due: string | null; employer_url: string | null; awaiting_confirmation: boolean;
   external_opened_at: string | null; applied_at: string | null; applied_provenance: string | null;
   confirm_snoozed_until: string | null; created_at: string; updated_at: string;
+  close_outcome: Outcome | null; interview_round: string | null; followed_up_at: string | null;
+  stage_changed_at: string; follow_up_from: string;
 };
-export type BoardCard = Application & { job: Pick<Job, "id" | "title" | "company" | "location"> };
+export type BoardCard = Application & {
+  job: Pick<Job, "id" | "title" | "company" | "location"> & {
+    assessments?: { result: { strengths: unknown[]; requirements_found: number }; created_at: string }[];
+    document_versions?: { status: string }[];
+  };
+};
 
 const jobInput = z.object({
   title: z.string().trim().min(1, "Add the job title.").max(300),
@@ -100,35 +107,86 @@ export async function getJobWithApplication(ctx: Ctx, jobId: string) {
   return { job, application: a.data as Application | null };
 }
 
-/** The board shows at most this many cards, most recently updated first. */
 /** Cards shown per column on the board; every card is reachable from its stage list. */
 export const COLUMN_LIMIT = 50;
 export const LIST_PAGE = 50;
+/** An Applied card with no follow-up for this long shows in Follow up. */
+export const FOLLOW_UP_DAYS = 7;
+/** A card with no change for this long gets a suggestion to move it to Ghosted. */
+export const QUIET_DAYS = 30;
+
+/** Board columns: the stored stages, with Follow up (Applied cards past the follow-up clock) after Applied. */
+export const COLUMNS = ["saved", "preparing", "applied", "followup", "interviewing", "offer", "on_hold"] as const;
+export type Column = (typeof COLUMNS)[number];
+export const COLUMN_LABEL: Record<Column, string> = {
+  saved: "Saved", preparing: "Ready", applied: "Applied", followup: "Follow up",
+  interviewing: "Interviewing", offer: "Offer", on_hold: "Ghosted",
+};
 export const ACTIVE_STAGES = STAGES.filter((s) => s !== "closed") as Exclude<Stage, "closed">[];
-const CARD = "*, job:jobs(id,title,company,location)";
+const CARD = "*, job:jobs(id,title,company,location,assessments(result,created_at),document_versions(status))";
 
-export type Board = { columns: { stage: Stage; cards: BoardCard[]; total: number }[]; closedTotal: number };
+export type Sort = "due" | "updated" | "added";
+export const SORTS: Record<Sort, string> = { due: "Next action due", updated: "Last updated", added: "Date added" };
 
-/** The board: each active stage's most recently updated cards, with totals. Closed cards are counted, not shown. */
-export async function listBoard(ctx: Ctx): Promise<Board> {
-  const columns = await Promise.all(ACTIVE_STAGES.map(async (stage) => {
-    const res = await ctx.supabase.from("applications").select(CARD, { count: "exact" }).eq("user_id", ctx.userId).eq("stage", stage)
-      .order("updated_at", { ascending: false }).order("id", { ascending: false }).limit(COLUMN_LIMIT);
-    if (res.error) throw new Error(`load ${stage}: ` + res.error.message);
-    return { stage: stage as Stage, cards: (res.data ?? []) as BoardCard[], total: res.count ?? 0 };
+/** The moment before which an Applied card is due a follow-up. */
+export const followUpCutoff = (now = new Date()) => new Date(now.getTime() - FOLLOW_UP_DAYS * 864e5).toISOString();
+
+/** Which board column a card shows in. */
+export function columnOf(c: Pick<Application, "stage" | "follow_up_from">, now = new Date()): Column | "closed" {
+  if (c.stage === "applied" && c.follow_up_from <= followUpCutoff(now)) return "followup";
+  return c.stage;
+}
+
+/** No reply for QUIET_DAYS after applying or interviewing: suggest Ghosted. Saved and Ready cards are waiting on the candidate, not the company. */
+export function isQuiet(c: Pick<Application, "stage" | "updated_at">, now = new Date()) {
+  return ["applied", "interviewing"].includes(c.stage) && now.getTime() - new Date(c.updated_at).getTime() >= QUIET_DAYS * 864e5;
+}
+
+// Restrict a query to one board column.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function inColumn(q: any, col: Column | "closed", cutoff: string) {
+  if (col === "applied") return q.eq("stage", "applied").gt("follow_up_from", cutoff);
+  if (col === "followup") return q.eq("stage", "applied").lte("follow_up_from", cutoff);
+  return q.eq("stage", col);
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function sorted(q: any, sort: Sort) {
+  if (sort === "due") q = q.order("next_action_due", { ascending: true, nullsFirst: false });
+  if (sort === "added") q = q.order("created_at", { ascending: false });
+  return q.order("updated_at", { ascending: false }).order("id", { ascending: false });
+}
+
+export type Board = { columns: { column: Column; cards: BoardCard[]; total: number }[]; closedTotal: number };
+
+/** The board: each column's first cards in the chosen order, with totals. Closed cards are counted, not shown. */
+export async function listBoard(ctx: Ctx, sort: Sort = "due", now = new Date()): Promise<Board> {
+  const cutoff = followUpCutoff(now);
+  const columns = await Promise.all(COLUMNS.map(async (column) => {
+    const res = await sorted(inColumn(ctx.supabase.from("applications").select(CARD, { count: "exact" }).eq("user_id", ctx.userId), column, cutoff), sort).limit(COLUMN_LIMIT);
+    if (res.error) throw new Error(`load ${column}: ` + res.error.message);
+    return { column, cards: (res.data ?? []) as BoardCard[], total: (res.count as number | null) ?? 0 };
   }));
   const closed = await ctx.supabase.from("applications").select("id", { count: "exact", head: true }).eq("user_id", ctx.userId).eq("stage", "closed");
   if (closed.error) throw new Error("count closed: " + closed.error.message);
   return { columns, closedTotal: closed.count ?? 0 };
 }
 
-/** One stage's cards (including Closed), a page at a time, most recently updated first. */
-export async function listStage(ctx: Ctx, stage: string, cursor?: unknown, dir?: unknown): Promise<Page<BoardCard> & { total: number }> {
-  if (!(STAGES as readonly string[]).includes(stage)) throw new UserError("Unknown stage.");
-  const count = await ctx.supabase.from("applications").select("id", { count: "exact", head: true }).eq("user_id", ctx.userId).eq("stage", stage);
+/** Every active card in the chosen order, for the List view (up to LIST_PAGE * 4). */
+export async function listActive(ctx: Ctx, sort: Sort = "due"): Promise<{ rows: BoardCard[]; total: number }> {
+  const res = await sorted(ctx.supabase.from("applications").select(CARD, { count: "exact" }).eq("user_id", ctx.userId).neq("stage", "closed"), sort).limit(LIST_PAGE * 4);
+  if (res.error) throw new Error("load list: " + res.error.message);
+  return { rows: (res.data ?? []) as BoardCard[], total: (res.count as number | null) ?? 0 };
+}
+
+/** One column's cards (or Closed), a page at a time, most recently updated first. */
+export async function listStage(ctx: Ctx, column: string, cursor?: unknown, dir?: unknown, now = new Date()): Promise<Page<BoardCard> & { total: number }> {
+  if (!([...COLUMNS, "closed"] as readonly string[]).includes(column)) throw new UserError("Unknown stage.");
+  const col = column as Column | "closed";
+  const cutoff = followUpCutoff(now);
+  const count = await inColumn(ctx.supabase.from("applications").select("id", { count: "exact", head: true }).eq("user_id", ctx.userId), col, cutoff);
   if (count.error) throw new Error("count stage: " + count.error.message);
   const page = await keysetPage<BoardCard>("updated_at", LIST_PAGE, cursor, dir, ({ or, ascending, limit }) => {
-    let q = ctx.supabase.from("applications").select(CARD).eq("user_id", ctx.userId).eq("stage", stage);
+    let q = inColumn(ctx.supabase.from("applications").select(CARD).eq("user_id", ctx.userId), col, cutoff);
     if (or) q = q.or(or);
     return q.order("updated_at", { ascending }).order("id", { ascending }).limit(limit);
   }, "load stage");
@@ -155,17 +213,47 @@ async function getApp(ctx: Ctx, appId: string) {
 }
 
 /**
- * Move a card and log it in one transaction. Moving a submitted card back to Saved or
- * Preparing is a correction: its submission evidence is cleared and the change is logged.
+ * Move a card and log it in one transaction. Closing needs an outcome; the note is optional.
+ * Moving a submitted card back to Saved or Ready is a correction: its submission evidence
+ * is cleared and the change is logged.
  */
-export async function moveStage(ctx: Ctx, appId: string, stage: string, closedReason?: string) {
+export async function moveStage(ctx: Ctx, appId: string, stage: string, outcome?: string, note?: string) {
   if (!(STAGES as readonly string[]).includes(stage)) throw new UserError("Unknown stage.");
-  const reason = (closedReason ?? "").trim();
-  if (stage === "closed" && !reason) throw new UserError("Choose a reason for closing this application.");
+  if (stage === "closed" && !(OUTCOMES as readonly string[]).includes(outcome ?? "")) throw new UserError("Choose how this application ended.");
   await getApp(ctx, appId);
-  const res = await ctx.supabase.rpc("move_stage", { p_application_id: appId, p_stage: stage, p_reason: reason || null });
+  const res = await ctx.supabase.rpc("move_application", {
+    p_application_id: appId, p_stage: stage, p_outcome: stage === "closed" ? outcome : null, p_note: (note ?? "").trim() || null,
+  });
   if (res.error) throw new Error("move card: " + res.error.message);
   return res.data as Application;
+}
+
+/** Reopen a closed card into the stage it was closed from (Applied if that is not known). */
+export async function reopen(ctx: Ctx, appId: string) {
+  const app = await getApp(ctx, appId);
+  if (app.stage !== "closed") return app;
+  const last = await ctx.supabase.from("application_events").select("from_stage").eq("application_id", appId).eq("user_id", ctx.userId)
+    .eq("to_stage", "closed").order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (last.error) throw new Error("load history: " + last.error.message);
+  const to = (last.data?.from_stage as Stage | null) ?? "applied";
+  return moveStage(ctx, appId, to === "closed" ? "applied" : to);
+}
+
+/** Record that the candidate followed up an Applied card; restarts its follow-up clock. */
+export async function markFollowedUp(ctx: Ctx, appId: string) {
+  const app = await getApp(ctx, appId);
+  if (app.stage !== "applied") throw new UserError("Only applications in Applied can be marked as followed up.");
+  const res = await ctx.supabase.rpc("mark_followed_up", { p_application_id: appId });
+  if (res.error) throw new Error("mark followed up: " + res.error.message);
+}
+
+/** Set or clear the current interview round, e.g. "Round 2: CEO" (up to 40 characters). */
+export async function setInterviewRound(ctx: Ctx, appId: string, round: string) {
+  const r = round.trim();
+  if (r.length > 40) throw new UserError("Keep the round to 40 characters.");
+  await getApp(ctx, appId);
+  const res = await ctx.supabase.rpc("set_interview_round", { p_application_id: appId, p_round: r || null });
+  if (res.error) throw new Error("save round: " + res.error.message);
 }
 
 /** A real calendar date in YYYY-MM-DD form, or null. */
@@ -197,7 +285,7 @@ export const TIMELINE_PAGE = 50;
 /** An application's history and notes, each a page at a time, newest first. */
 export async function listTimeline(ctx: Ctx, appId: string, cursors: { events?: unknown; eventsDir?: unknown; notes?: unknown; notesDir?: unknown } = {}) {
   const [events, notes] = await Promise.all([
-    keysetPage<{ id: string; created_at: string; kind: string; to_stage: string | null; detail: { reason?: string } | null }>("created_at", TIMELINE_PAGE, cursors.events, cursors.eventsDir, ({ or, ascending, limit }) => {
+    keysetPage<{ id: string; created_at: string; kind: string; to_stage: string | null; detail: { reason?: string; outcome?: string; round?: string } | null }>("created_at", TIMELINE_PAGE, cursors.events, cursors.eventsDir, ({ or, ascending, limit }) => {
       let q = ctx.supabase.from("application_events").select("*").eq("application_id", appId).eq("user_id", ctx.userId);
       if (or) q = q.or(or);
       return q.order("created_at", { ascending }).order("id", { ascending }).limit(limit);

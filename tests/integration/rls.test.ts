@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
 import { deleteAccount, exportAll, getDeletionState } from "@/lib/services/account";
-import { addJob, addNote, answerConfirmation, deleteJob, listAwaitingConfirmation, listBoard, listStage, listTimeline, needsConfirmation, recordExternalOpen, moveStage, updateJob } from "@/lib/services/applications";
+import { addJob, addNote, answerConfirmation, deleteJob, listAwaitingConfirmation, listBoard, listStage, listTimeline, markFollowedUp, needsConfirmation, recordExternalOpen, moveStage, reopen, setInterviewRound, updateJob } from "@/lib/services/applications";
 import { approveDocument, createHandoffRequest, importExternalResult, latestAssessment, listDocuments, renderDocumentText, runAssessment, setDocumentUsed, type DocumentVersion } from "@/lib/services/documents";
 import { approveDraft, getAccount, saveDraft, startManualDraft, uploadCv } from "@/lib/services/profile";
 import { extractCvText } from "@/lib/cv/parse";
@@ -143,12 +143,13 @@ describe("external application flow", () => {
     expect(row.awaiting_confirmation).toBe(false);
   });
 
-  it("rejects unsafe employer links and closing without a reason", async () => {
+  it("rejects unsafe employer links and closing without an outcome", async () => {
     const { application } = await addJob(ctxA(), { title: "PM6", company: "Acme", description: "x" });
     await expect(recordExternalOpen(ctxA(), application.id, "javascript:alert(1)")).rejects.toThrow();
-    await expect(moveStage(ctxA(), application.id, "closed", "")).rejects.toThrow(/reason/);
-    const moved = await moveStage(ctxA(), application.id, "closed", "Withdrew");
-    expect(moved.stage).toBe("closed");
+    await expect(moveStage(ctxA(), application.id, "closed", "")).rejects.toThrow(/how this application ended/);
+    await expect(A.client.rpc("move_application", { p_application_id: application.id, p_stage: "closed", p_outcome: "lost", p_note: null })).resolves.toMatchObject({ error: { message: expect.stringMatching(/outcome/) } });
+    const moved = await moveStage(ctxA(), application.id, "closed", "withdrawn");
+    expect(moved).toMatchObject({ stage: "closed", close_outcome: "withdrawn", closed_reason: null });
   });
 });
 
@@ -729,9 +730,9 @@ describe("R3: pagination and visible read errors", () => {
     for (let i = 0; i < 3; i++) await addJob(ctx, { title: `Active ${i}`, company: "Now" });
 
     const board = await listBoard(ctx);
-    expect(board.columns.find((c) => c.stage === "saved")!.cards.map((c) => c.job.title).sort()).toEqual(["Active 0", "Active 1", "Active 2"]);
+    expect(board.columns.find((c) => c.column === "saved")!.cards.map((c) => c.job.title).sort()).toEqual(["Active 0", "Active 1", "Active 2"]);
     expect(board.closedTotal).toBe(520);
-    expect(board.columns.some((c) => c.stage === "closed")).toBe(false);
+    expect(board.columns.some((c) => (c.column as string) === "closed")).toBe(false);
 
     const ids = await walk((cursor, dir) => listStage(ctx, "closed", cursor, dir));
     expect(new Set(ids).size).toBe(520);
@@ -766,7 +767,7 @@ describe("R3: pagination and visible read errors", () => {
     const U = await makeUser();
     const failing = new Proxy(U.client, {
       get(target, prop) {
-        if (prop === "from") return () => ({ select: () => { const q = { eq: () => q, order: () => q, limit: () => Promise.resolve({ data: null, error: { message: "injected read failure" } }), maybeSingle: () => Promise.resolve({ data: null, error: { message: "injected read failure" } }), or: () => q }; return q; } });
+        if (prop === "from") return () => ({ select: () => { const q = { eq: () => q, neq: () => q, gt: () => q, lte: () => q, order: () => q, limit: () => Promise.resolve({ data: null, error: { message: "injected read failure" } }), maybeSingle: () => Promise.resolve({ data: null, error: { message: "injected read failure" } }), or: () => q }; return q; } });
         const v = (target as never)[prop as never] as unknown;
         return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
       },
@@ -1024,5 +1025,73 @@ describe("R5: confirmation control and atomic, retry-safe writes", () => {
   it("documents from before job details were recorded say so instead of borrowing today's details", () => {
     const legacy = { kind: "cover_letter", origin: "manual", usage_label: "prepared", reported_provider: null, content: { text: "Dear team", fact_ids: [], checks: [] } } as unknown as DocumentVersion;
     expect(renderDocumentText(legacy, "Senior Analyst", "Acme")).toMatch(/^Cover letter for Senior Analyst at Acme \(the job as it is listed now; its details when this was prepared were not recorded\)/);
+  });
+});
+
+describe("Track board: outcomes, Ghosted, follow-ups and rounds", () => {
+  it("closes with an outcome and optional note, reopens into the stage it left, and logs both", async () => {
+    const { application } = await addJob(ctxA(), { title: "Board 1", company: "Kite" });
+    await moveStage(ctxA(), application.id, "interviewing");
+    const closed = await moveStage(ctxA(), application.id, "closed", "rejected", "  Went with an internal candidate  ");
+    expect(closed).toMatchObject({ stage: "closed", close_outcome: "rejected", closed_reason: "Went with an internal candidate" });
+    const back = await reopen(ctxA(), application.id);
+    expect(back).toMatchObject({ stage: "interviewing", close_outcome: null, closed_reason: null });
+    const { events } = await listTimeline(ctxA(), application.id);
+    expect(events.rows.find((e) => e.to_stage === "closed")?.detail).toEqual({ outcome: "rejected", reason: "Went with an internal candidate" });
+  });
+
+  it("Ghosted is a stage of its own, shown in its own column", async () => {
+    const { application } = await addJob(ctxA(), { title: "Board 2", company: "Gull" });
+    await moveStage(ctxA(), application.id, "on_hold");
+    const board = await listBoard(ctxA());
+    expect(board.columns.find((c) => c.column === "on_hold")!.cards.some((c) => c.id === application.id)).toBe(true);
+  });
+
+  it("an Applied card shows in Follow up after 7 days; following up restarts the clock; only Applied cards can be followed up", async () => {
+    const U = await makeUser();
+    const ctx = { supabase: U.client, userId: U.userId };
+    const { application } = await addJob(ctx, { title: "Board 3", company: "Orchard" });
+    await expect(markFollowedUp(ctx, application.id)).rejects.toThrow(/Only applications in Applied/);
+    await moveStage(ctx, application.id, "applied");
+    const col = async (now: Date) => (await listBoard(ctx, "due", now)).columns.find((c) => c.cards.some((x) => x.id === application.id))!.column;
+    const in8days = new Date(Date.now() + 8 * 864e5);
+    expect(await col(new Date())).toBe("applied");
+    expect(await col(in8days)).toBe("followup");
+    expect((await listStage(ctx, "followup", undefined, undefined, in8days)).total).toBe(1);
+    // Make the card 10 days old, then follow up: it leaves Follow up because the clock restarts.
+    await adminClient().from("applications").update({ stage_changed_at: new Date(Date.now() - 10 * 864e5).toISOString() }).eq("id", application.id);
+    expect(await col(new Date())).toBe("followup");
+    await markFollowedUp(ctx, application.id);
+    expect(await col(new Date())).toBe("applied");
+    expect(await col(new Date(Date.now() + 6 * 864e5))).toBe("applied");
+    expect(await col(in8days)).toBe("followup");
+    const { events } = await listTimeline(ctx, application.id);
+    expect(events.rows.some((e) => e.kind === "followed_up")).toBe(true);
+    // Moving into Applied again restarts the clock too (set by the database on every stage change).
+    await moveStage(ctx, application.id, "interviewing");
+    await moveStage(ctx, application.id, "applied");
+    const row = (await U.client.from("applications").select("stage_changed_at, follow_up_from").eq("id", application.id).single()).data!;
+    expect(new Date(row.follow_up_from).getTime()).toBeGreaterThanOrEqual(new Date(row.stage_changed_at).getTime());
+  });
+
+  it("sets and clears the interview round, keeps it across moves, and refuses other users' cards", async () => {
+    const { application } = await addJob(ctxA(), { title: "Board 4", company: "Harbour" });
+    await moveStage(ctxA(), application.id, "interviewing");
+    await setInterviewRound(ctxA(), application.id, "  Round 2: CEO ");
+    await expect(setInterviewRound(ctxA(), application.id, "x".repeat(41))).rejects.toThrow(/40 characters/);
+    await moveStage(ctxA(), application.id, "offer");
+    await moveStage(ctxA(), application.id, "interviewing");
+    expect((await A.client.from("applications").select("interview_round").eq("id", application.id).single()).data!.interview_round).toBe("Round 2: CEO");
+    await setInterviewRound(ctxA(), application.id, "");
+    expect((await A.client.from("applications").select("interview_round").eq("id", application.id).single()).data!.interview_round).toBeNull();
+    expect((await B.client.rpc("set_interview_round", { p_application_id: application.id, p_round: "x" })).error?.message).toMatch(/not found/);
+    expect((await B.client.rpc("mark_followed_up", { p_application_id: application.id })).error?.message).toMatch(/not found/);
+    expect((await B.client.rpc("move_application", { p_application_id: application.id, p_stage: "saved", p_outcome: null, p_note: null })).error?.message).toMatch(/not found/);
+  });
+
+  it("the old move function still works for the app version live during the update", async () => {
+    const { application } = await addJob(ctxA(), { title: "Board 5", company: "Lark" });
+    expect((await A.client.rpc("move_stage", { p_application_id: application.id, p_stage: "closed", p_reason: "Not a fit" })).error).toBeNull();
+    expect((await A.client.rpc("move_stage", { p_application_id: application.id, p_stage: "applied", p_reason: null })).error).toBeNull();
   });
 });
