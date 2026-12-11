@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { safeEmployerUrl } from "@/lib/url";
+import { keysetPage, type Page } from "./paging";
 import { must, STAGES, UserError, type Ctx, type Stage } from "./types";
 
 export type Job = {
@@ -125,19 +126,44 @@ export async function getJobWithApplication(ctx: Ctx, jobId: string) {
 }
 
 /** The board shows at most this many cards, most recently updated first. */
-export const BOARD_LIMIT = 500;
+/** Cards shown per column on the board; every card is reachable from its stage list. */
+export const COLUMN_LIMIT = 50;
+export const LIST_PAGE = 50;
+export const ACTIVE_STAGES = STAGES.filter((s) => s !== "closed") as Exclude<Stage, "closed">[];
+const CARD = "*, job:jobs(id,title,company,location)";
 
-export async function listBoard(ctx: Ctx): Promise<{ cards: BoardCard[]; total: number }> {
-  const res = await ctx.supabase.from("applications").select("*, job:jobs(id,title,company,location)", { count: "exact" })
-    .eq("user_id", ctx.userId).order("updated_at", { ascending: false }).limit(BOARD_LIMIT);
-  if (res.error) throw new Error("load board: " + res.error.message);
-  return { cards: (res.data ?? []) as BoardCard[], total: res.count ?? (res.data ?? []).length };
+export type Board = { columns: { stage: Stage; cards: BoardCard[]; total: number }[]; closedTotal: number };
+
+/** The board: each active stage's most recently updated cards, with totals. Closed cards are counted, not shown. */
+export async function listBoard(ctx: Ctx): Promise<Board> {
+  const columns = await Promise.all(ACTIVE_STAGES.map(async (stage) => {
+    const res = await ctx.supabase.from("applications").select(CARD, { count: "exact" }).eq("user_id", ctx.userId).eq("stage", stage)
+      .order("updated_at", { ascending: false }).order("id", { ascending: false }).limit(COLUMN_LIMIT);
+    if (res.error) throw new Error(`load ${stage}: ` + res.error.message);
+    return { stage: stage as Stage, cards: (res.data ?? []) as BoardCard[], total: res.count ?? 0 };
+  }));
+  const closed = await ctx.supabase.from("applications").select("id", { count: "exact", head: true }).eq("user_id", ctx.userId).eq("stage", "closed");
+  if (closed.error) throw new Error("count closed: " + closed.error.message);
+  return { columns, closedTotal: closed.count ?? 0 };
+}
+
+/** One stage's cards (including Closed), a page at a time, most recently updated first. */
+export async function listStage(ctx: Ctx, stage: string, cursor?: unknown, dir?: unknown): Promise<Page<BoardCard> & { total: number }> {
+  if (!(STAGES as readonly string[]).includes(stage)) throw new UserError("Unknown stage.");
+  const count = await ctx.supabase.from("applications").select("id", { count: "exact", head: true }).eq("user_id", ctx.userId).eq("stage", stage);
+  if (count.error) throw new Error("count stage: " + count.error.message);
+  const page = await keysetPage<BoardCard>("updated_at", LIST_PAGE, cursor, dir, ({ or, ascending, limit }) => {
+    let q = ctx.supabase.from("applications").select(CARD).eq("user_id", ctx.userId).eq("stage", stage);
+    if (or) q = q.or(or);
+    return q.order("updated_at", { ascending }).order("id", { ascending }).limit(limit);
+  }, "load stage");
+  return { ...page, total: count.count ?? 0 };
 }
 
 export async function listAwaitingConfirmation(ctx: Ctx): Promise<BoardCard[]> {
   return must(
     await ctx.supabase.from("applications").select("*, job:jobs(id,title,company,location)")
-      .eq("user_id", ctx.userId).eq("awaiting_confirmation", true).order("external_opened_at", { ascending: false }),
+      .eq("user_id", ctx.userId).eq("awaiting_confirmation", true).order("external_opened_at", { ascending: false }).limit(100),
     "load pending",
   ) as BoardCard[];
 }
@@ -189,21 +215,23 @@ export async function addNote(ctx: Ctx, appId: string, body: string) {
 }
 
 /** The timeline shows at most this many entries of each kind, newest first. */
-export const TIMELINE_LIMIT = 200;
+export const TIMELINE_PAGE = 50;
 
-export async function listTimeline(ctx: Ctx, appId: string) {
+/** An application's history and notes, each a page at a time, newest first. */
+export async function listTimeline(ctx: Ctx, appId: string, cursors: { events?: unknown; eventsDir?: unknown; notes?: unknown; notesDir?: unknown } = {}) {
   const [events, notes] = await Promise.all([
-    ctx.supabase.from("application_events").select("*", { count: "exact" }).eq("application_id", appId).eq("user_id", ctx.userId)
-      .order("created_at", { ascending: false }).limit(TIMELINE_LIMIT),
-    ctx.supabase.from("notes").select("*", { count: "exact" }).eq("application_id", appId).eq("user_id", ctx.userId)
-      .order("created_at", { ascending: false }).limit(TIMELINE_LIMIT),
+    keysetPage<{ id: string; created_at: string; kind: string; to_stage: string | null; detail: { reason?: string } | null }>("created_at", TIMELINE_PAGE, cursors.events, cursors.eventsDir, ({ or, ascending, limit }) => {
+      let q = ctx.supabase.from("application_events").select("*").eq("application_id", appId).eq("user_id", ctx.userId);
+      if (or) q = q.or(or);
+      return q.order("created_at", { ascending }).order("id", { ascending }).limit(limit);
+    }, "load history"),
+    keysetPage<{ id: string; created_at: string; body: string }>("created_at", TIMELINE_PAGE, cursors.notes, cursors.notesDir, ({ or, ascending, limit }) => {
+      let q = ctx.supabase.from("notes").select("*").eq("application_id", appId).eq("user_id", ctx.userId);
+      if (or) q = q.or(or);
+      return q.order("created_at", { ascending }).order("id", { ascending }).limit(limit);
+    }, "load notes"),
   ]);
-  if (events.error) throw new Error("load timeline: " + events.error.message);
-  if (notes.error) throw new Error("load notes: " + notes.error.message);
-  return {
-    events: events.data ?? [], notes: notes.data ?? [],
-    truncated: (events.count ?? 0) > TIMELINE_LIMIT || (notes.count ?? 0) > TIMELINE_LIMIT,
-  };
+  return { events, notes };
 }
 
 /**

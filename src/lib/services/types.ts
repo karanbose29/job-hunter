@@ -17,3 +17,12 @@ export function must<T>(res: { data: T | null; error: { message: string } | null
   if (res.data === null) throw new Error(`${what}: not found`);
   return res.data as NonNullable<T>;
 }
+
+/** A read that may find nothing: returns null when absent, but throws when the read itself failed. */
+export function maybe<T>(res: { data: T | null; error: { message: string } | null }, what: string): T | null {
+  if (res.error) throw new Error(`${what}: ${res.error.message}`);
+  return res.data;
+}
+
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isUuid = (s: unknown): s is string => typeof s === "string" && UUID_RE.test(s);

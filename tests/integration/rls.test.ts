@@ -8,9 +8,9 @@ import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
 import { deleteAccount, exportAll } from "@/lib/services/account";
-import { addJob, addNote, answerConfirmation, deleteJob, recordExternalOpen, moveStage, updateJob } from "@/lib/services/applications";
-import { approveDocument, createHandoffRequest, importExternalResult, renderDocumentText, runAssessment, setDocumentUsed, type DocumentVersion } from "@/lib/services/documents";
-import { approveDraft, saveDraft, startManualDraft, uploadCv } from "@/lib/services/profile";
+import { addJob, addNote, answerConfirmation, deleteJob, listBoard, listStage, listTimeline, recordExternalOpen, moveStage, updateJob } from "@/lib/services/applications";
+import { approveDocument, createHandoffRequest, importExternalResult, latestAssessment, listDocuments, renderDocumentText, runAssessment, setDocumentUsed, type DocumentVersion } from "@/lib/services/documents";
+import { approveDraft, getAccount, saveDraft, startManualDraft, uploadCv } from "@/lib/services/profile";
 import { extractCvText } from "@/lib/cv/parse";
 import { preferencesSchema, profileDataSchema } from "@/lib/profile";
 
@@ -691,5 +691,87 @@ describe("R2: upload failures and limits", () => {
     const out = await extractCvText(new Uint8Array(readFileSync("fixtures/synthetic-cv.pdf")), "application/pdf", 1);
     expect(out).toMatchObject({ status: "failed", reason: "timed out" });
     expect(Date.now() - started).toBeLessThan(5000);
+  });
+});
+
+describe("R3: pagination and visible read errors", () => {
+  /** Walk every page of a paged list, oldest direction, then back again, checking order and coverage. */
+  async function walk<T extends { id: string }>(load: (cursor?: string, dir?: string) => Promise<{ rows: T[]; older: string | null; newer: string | null }>) {
+    const forward: string[] = [];
+    let page = await load();
+    expect(page.newer).toBeNull();
+    const pages = [page];
+    while (true) {
+      forward.push(...page.rows.map((r) => r.id));
+      if (!page.older) break;
+      page = await load(page.older, "older");
+      pages.push(page);
+    }
+    // And back again with "newer" from the last page to the first.
+    const backward: string[] = [...page.rows.map((r) => r.id)];
+    while (page.newer) {
+      page = await load(page.newer, "newer");
+      backward.unshift(...page.rows.map((r) => r.id));
+    }
+    expect(backward).toEqual(forward);
+    return forward;
+  }
+
+  it("more than 500 closed applications neither hide active ones nor become unreachable, with equal timestamps", async () => {
+    const U = await makeUser();
+    const ctx = { supabase: U.client, userId: U.userId };
+    const same = "2026-12-01T10:00:00.000000+00:00";
+    const jobs = (await adminClient().from("jobs").insert(Array.from({ length: 520 }, (_, i) => ({ user_id: U.userId, title: `Old ${i}`, company: "Co" }))).select("id")).data!;
+    expect((await adminClient().from("applications").insert(jobs.map((j) => ({ user_id: U.userId, job_id: j.id, stage: "closed", closed_reason: "old", updated_at: same, created_at: same })))).error).toBeNull();
+    for (let i = 0; i < 3; i++) await addJob(ctx, { title: `Active ${i}`, company: "Now" });
+
+    const board = await listBoard(ctx);
+    expect(board.columns.find((c) => c.stage === "saved")!.cards.map((c) => c.job.title).sort()).toEqual(["Active 0", "Active 1", "Active 2"]);
+    expect(board.closedTotal).toBe(520);
+    expect(board.columns.some((c) => c.stage === "closed")).toBe(false);
+
+    const ids = await walk((cursor, dir) => listStage(ctx, "closed", cursor, dir));
+    expect(new Set(ids).size).toBe(520);
+    expect((await listStage(ctx, "closed")).total).toBe(520);
+    // A tampered cursor falls back to the first page rather than failing or skipping.
+    expect((await listStage(ctx, "closed", "not-a-cursor", "older")).rows[0].id).toBe(ids[0]);
+    await expect(listStage(ctx, "nonsense")).rejects.toThrow(/Unknown stage/);
+  });
+
+  it("more than 1,000 history entries, notes and documents are all reachable, with equal timestamps", async () => {
+    const U = await makeUser();
+    const ctx = { supabase: U.client, userId: U.userId };
+    const { job, application } = await addJob(ctx, { title: "PM", company: "Acme" });
+    const same = "2026-12-02T09:00:00.000000+00:00";
+    const events = Array.from({ length: 1050 }, () => ({ user_id: U.userId, application_id: application.id, kind: "note_added", provenance: "manual", created_at: same }));
+    for (let i = 0; i < events.length; i += 350) expect((await U.client.from("application_events").insert(events.slice(i, i + 350))).error).toBeNull();
+    const notes = Array.from({ length: 120 }, (_, i) => ({ user_id: U.userId, application_id: application.id, body: `n${i}`, created_at: same }));
+    expect((await U.client.from("notes").insert(notes)).error).toBeNull();
+    const pv = (await adminClient().from("profile_versions").insert({ user_id: U.userId, version: 1, status: "draft", data: {} }).select("id").single()).data!.id;
+    const docs = Array.from({ length: 1010 }, () => ({ user_id: U.userId, job_id: job.id, profile_version_id: pv, kind: "cover_letter", origin: "manual", content: { text: "x", fact_ids: [], checks: [] }, created_at: same }));
+    for (let i = 0; i < docs.length; i += 505) expect((await adminClient().from("document_versions").insert(docs.slice(i, i + 505))).error).toBeNull();
+
+    const evIds = await walk(async (cursor, dir) => (await listTimeline(ctx, application.id, { events: cursor, eventsDir: dir })).events);
+    expect(new Set(evIds).size).toBe(1051); // 1,050 plus the "created" event
+    const noteIds = await walk(async (cursor, dir) => (await listTimeline(ctx, application.id, { notes: cursor, notesDir: dir })).notes);
+    expect(new Set(noteIds).size).toBe(120);
+    const docIds = await walk((cursor, dir) => listDocuments(ctx, job.id, cursor, dir));
+    expect(new Set(docIds).size).toBe(1010);
+  });
+
+  it("failed reads are errors, not empty results", async () => {
+    const U = await makeUser();
+    const failing = new Proxy(U.client, {
+      get(target, prop) {
+        if (prop === "from") return () => ({ select: () => { const q = { eq: () => q, order: () => q, limit: () => Promise.resolve({ data: null, error: { message: "injected read failure" } }), maybeSingle: () => Promise.resolve({ data: null, error: { message: "injected read failure" } }), or: () => q }; return q; } });
+        const v = (target as never)[prop as never] as unknown;
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    }) as SupabaseClient;
+    const ctx = { supabase: failing, userId: U.userId };
+    await expect(latestAssessment(ctx, randomUUID())).rejects.toThrow(/injected read failure/);
+    await expect(getAccount(ctx)).rejects.toThrow(/injected read failure/);
+    await expect(listBoard(ctx)).rejects.toThrow(/injected read failure/);
+    await expect(listDocuments(ctx, randomUUID())).rejects.toThrow(/injected read failure/);
   });
 });

@@ -4,20 +4,59 @@ import { ConfirmBanner } from "@/components/ConfirmBanner";
 import { Flash } from "@/components/Flash";
 import { StageForm } from "@/components/StageForm";
 import { requireUser } from "@/lib/auth";
-import { listBoard } from "@/lib/services/applications";
+import { Pager } from "@/components/Pager";
+import { listAwaitingConfirmation, listBoard, listStage, type BoardCard } from "@/lib/services/applications";
 import { getAccount, getProfileState, trialEndsAt } from "@/lib/services/profile";
-import { STAGE_LABEL, STAGES } from "@/lib/services/types";
+import { STAGE_LABEL, STAGES, type Stage } from "@/lib/services/types";
+
+function Card({ c, today, back }: { c: BoardCard; today: string; back: string }) {
+  const overdue = c.next_action_due && c.next_action_due < today;
+  return (
+    <article className="card p-3 space-y-2 text-sm">
+      <Link href={`/jobs/${c.job.id}`} className="font-semibold hover:underline block">{c.job.title}</Link>
+      <p className="hint">{c.job.company}{c.job.location ? ` · ${c.job.location}` : ""}</p>
+      {c.closed_reason && <p className="hint">Closed: {c.closed_reason}</p>}
+      {c.applied_provenance === "candidate_confirmed" && <span className="pill">Submission confirmed by you</span>}
+      {c.next_action && (
+        <p className={overdue ? "text-bad" : ""}>Next: {c.next_action}{c.next_action_due ? ` (by ${c.next_action_due})` : ""}</p>
+      )}
+      <StageForm applicationId={c.id} stage={c.stage} back={back} />
+    </article>
+  );
+}
 
 export default async function TrackPage({ searchParams }: PageProps<"/track">) {
   const sp = await searchParams;
   const { supabase, user } = await requireUser();
   const ctx = { supabase, userId: user.id };
-  const [{ approved, draft }, board, account] = await Promise.all([getProfileState(ctx), listBoard(ctx), getAccount(ctx)]);
-  const cards = board.cards;
-  if (!approved && !draft && cards.length === 0) redirect("/profile");
-  const pending = cards.filter((c) => c.awaiting_confirmation);
-  const ends = trialEndsAt(account?.trial_started_at ?? null);
   const today = new Date().toISOString().slice(0, 10);
+  const stage = typeof sp.stage === "string" && (STAGES as readonly string[]).includes(sp.stage) ? (sp.stage as Stage) : null;
+
+  if (stage) {
+    const list = await listStage(ctx, stage, sp.page, sp.page_dir);
+    const back = `/track?stage=${stage}`;
+    return (
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="mr-auto">{STAGE_LABEL[stage]} <span className="hint">({list.total})</span></h1>
+          <Link href="/track" className="btn">Back to board</Link>
+        </div>
+        <Flash ok={sp.ok} err={sp.err} />
+        <p className="hint">Most recently updated first.</p>
+        {list.rows.length === 0 ? <p className="card">Nothing here.</p> : (
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {list.rows.map((c) => <Card key={c.id} c={c} today={today} back={back} />)}
+          </div>
+        )}
+        <Pager path="/track" param="page" older={list.older} newer={list.newer} current={sp} label={STAGE_LABEL[stage]} />
+      </section>
+    );
+  }
+
+  const [{ approved, draft }, board, pending, account] = await Promise.all([getProfileState(ctx), listBoard(ctx), listAwaitingConfirmation(ctx), getAccount(ctx)]);
+  const totalCards = board.columns.reduce((n, c) => n + c.total, 0) + board.closedTotal;
+  if (!approved && !draft && totalCards === 0) redirect("/profile");
+  const ends = trialEndsAt(account?.trial_started_at ?? null);
 
   return (
     <section>
@@ -33,42 +72,28 @@ export default async function TrackPage({ searchParams }: PageProps<"/track">) {
         </p>
       )}
       <ConfirmBanner cards={pending} back="/track" />
-      {board.total > cards.length && (
-        <p className="notice notice-warn mb-4">Showing your {cards.length} most recently updated applications out of {board.total}. Close or delete old ones to see the rest.</p>
-      )}
-      {cards.length === 0 ? (
+      {totalCards === 0 ? (
         <div className="card text-center py-10 space-y-3">
           <p>No applications yet.</p>
           <Link href="/jobs/new" className="btn btn-primary">Add your first job</Link>
         </div>
       ) : (
-        <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-6">
-          {STAGES.map((stage) => {
-            const col = cards.filter((c) => c.stage === stage);
-            return (
-              <section key={stage} aria-labelledby={`col-${stage}`} className="bg-soft rounded-lg p-2 space-y-2 min-h-24">
-                <h2 id={`col-${stage}`} className="text-sm px-1">{STAGE_LABEL[stage]} <span className="hint">({col.length})</span></h2>
-                {col.map((c) => {
-                  const overdue = c.next_action_due && c.next_action_due < today;
-                  return (
-                    <article key={c.id} className="card p-3 space-y-2 text-sm">
-                      <Link href={`/jobs/${c.job.id}`} className="font-semibold hover:underline block">{c.job.title}</Link>
-                      <p className="hint">{c.job.company}{c.job.location ? ` · ${c.job.location}` : ""}</p>
-                      {c.closed_reason && <p className="hint">Closed: {c.closed_reason}</p>}
-                      {c.applied_provenance === "candidate_confirmed" && <span className="pill">Submission confirmed by you</span>}
-                      {c.next_action && (
-                        <p className={overdue ? "text-bad" : ""}>
-                          Next: {c.next_action}{c.next_action_due ? ` (by ${c.next_action_due})` : ""}
-                        </p>
-                      )}
-                      <StageForm applicationId={c.id} stage={c.stage} back="/track" />
-                    </article>
-                  );
-                })}
+        <>
+          <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-5">
+            {board.columns.map((col) => (
+              <section key={col.stage} aria-labelledby={`col-${col.stage}`} className="bg-soft rounded-lg p-2 space-y-2 min-h-24">
+                <h2 id={`col-${col.stage}`} className="text-sm px-1">
+                  <Link href={`/track?stage=${col.stage}`} className="hover:underline">{STAGE_LABEL[col.stage]}</Link> <span className="hint">({col.total})</span>
+                </h2>
+                {col.cards.map((c) => <Card key={c.id} c={c} today={today} back="/track" />)}
+                {col.total > col.cards.length && (
+                  <Link href={`/track?stage=${col.stage}`} className="btn w-full text-sm">See all {col.total}</Link>
+                )}
               </section>
-            );
-          })}
-        </div>
+            ))}
+          </div>
+          <p className="mt-4"><Link href="/track?stage=closed" className="link">Closed applications ({board.closedTotal})</Link></p>
+        </>
       )}
     </section>
   );

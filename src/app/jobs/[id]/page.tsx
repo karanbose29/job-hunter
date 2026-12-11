@@ -4,6 +4,7 @@ import { ConfirmBanner } from "@/components/ConfirmBanner";
 import { Flash } from "@/components/Flash";
 import { HandoffPanel } from "@/components/HandoffPanel";
 import { OpenEmployerSite } from "@/components/OpenEmployerSite";
+import { Pager } from "@/components/Pager";
 import { StageForm } from "@/components/StageForm";
 import { requireUser } from "@/lib/auth";
 import { getJobWithApplication, listTimeline } from "@/lib/services/applications";
@@ -113,6 +114,8 @@ function DocumentCard({ doc, jobId, currentJob }: { doc: DocumentVersion; jobId:
   );
 }
 
+const when = (at: string) => new Date(at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+
 export default async function JobPage({ params, searchParams }: PageProps<"/jobs/[id]">) {
   const { id } = await params;
   const sp = await searchParams;
@@ -121,9 +124,10 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   const found = await getJobWithApplication(ctx, id);
   if (!found) notFound();
   const { job, application: app } = found;
+  const empty = { rows: [], older: null, newer: null };
   const [profile, assessment, docs, timeline] = await Promise.all([
-    getApprovedProfile(ctx), latestAssessment(ctx, id), listDocuments(ctx, id),
-    app ? listTimeline(ctx, app.id) : Promise.resolve({ events: [], notes: [], truncated: false }),
+    getApprovedProfile(ctx), latestAssessment(ctx, id), listDocuments(ctx, id, sp.docs, sp.docs_dir),
+    app ? listTimeline(ctx, app.id, { events: sp.ev, eventsDir: sp.ev_dir, notes: sp.notes, notesDir: sp.notes_dir }) : Promise.resolve({ events: empty, notes: empty }),
   ]);
   const back = `/jobs/${id}`;
   const outdated = assessment && profile && assessment.profile_version_id !== profile.id;
@@ -194,10 +198,11 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
             </section>
           )}
 
-          {docs.length > 0 && (
+          {(docs.rows.length > 0 || docs.newer) && (
             <section className="space-y-3" aria-labelledby="docs">
               <h2 id="docs">Prepared documents</h2>
-              {docs.map((d) => <DocumentCard key={d.id} doc={d} jobId={id} currentJob={job} />)}
+              {docs.rows.map((d) => <DocumentCard key={d.id} doc={d} jobId={id} currentJob={job} />)}
+              <Pager path={back} param="docs" older={docs.older} newer={docs.newer} current={sp} label="Documents" />
             </section>
           )}
 
@@ -236,19 +241,27 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
             </form>
             <div className="card space-y-2">
               <h2>History</h2>
-              {timeline.truncated && <p className="hint">Showing the 200 most recent entries. Download everything from the Account page.</p>}
               <ul className="text-sm space-y-2">
-                {[...timeline.notes.map((n) => ({ at: n.created_at as string, text: `Note: ${n.body}`, key: `n${n.id}` })),
-                  ...timeline.events.map((e) => ({
-                    at: e.created_at as string, key: `e${e.id}`,
-                    text: `${EVENT_LABEL[e.kind] ?? e.kind}${e.to_stage && e.kind === "stage_changed" ? ` to ${STAGE_LABEL[e.to_stage as keyof typeof STAGE_LABEL]}` : ""}${e.detail?.reason ? ` (${e.detail.reason})` : ""}`,
-                  }))]
-                  .sort((a, b) => b.at.localeCompare(a.at))
-                  .map((x) => (
-                    <li key={x.key}><span className="hint">{new Date(x.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</span><br />{x.text}</li>
-                  ))}
+                {timeline.events.rows.map((e) => (
+                  <li key={e.id}>
+                    <span className="hint">{when(e.created_at)}</span><br />
+                    {EVENT_LABEL[e.kind] ?? e.kind}{e.to_stage && e.kind === "stage_changed" ? ` to ${STAGE_LABEL[e.to_stage as keyof typeof STAGE_LABEL]}` : ""}{e.detail?.reason ? ` (${e.detail.reason})` : ""}
+                  </li>
+                ))}
               </ul>
+              <Pager path={back} param="ev" older={timeline.events.older} newer={timeline.events.newer} current={sp} label="History" />
             </div>
+            {(timeline.notes.rows.length > 0 || timeline.notes.newer) && (
+              <div className="card space-y-2">
+                <h2>Notes</h2>
+                <ul className="text-sm space-y-2">
+                  {timeline.notes.rows.map((n) => (
+                    <li key={n.id}><span className="hint">{when(n.created_at)}</span><br /><span className="whitespace-pre-wrap">{n.body}</span></li>
+                  ))}
+                </ul>
+                <Pager path={back} param="notes" older={timeline.notes.older} newer={timeline.notes.newer} current={sp} label="Notes" />
+              </div>
+            )}
           </aside>
         )}
       </div>
