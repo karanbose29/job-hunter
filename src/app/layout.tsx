@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { Geist } from "next/font/google";
 import Link from "next/link";
+import { AccountMenu } from "@/components/AccountMenu";
 import { createClient } from "@/lib/supabase/server";
+import { signOutAction } from "./session-actions";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -16,19 +18,25 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const { data } = await supabase.auth.getUser();
   const signedIn = !!data.user;
   // A deletion that stopped part-way is shown on every page until it is finished.
+  const user = data.user;
+  // The menu shows the name from the latest profile, falling back to the email address.
+  const name = user
+    ? String((await supabase.from("profile_versions").select("data->>full_name").eq("user_id", user.id).order("version", { ascending: false }).limit(1).maybeSingle()).data?.full_name ?? "").trim()
+    : "";
+  const email = user?.email ?? "";
+  const initials = (name ? name.split(/\s+/).slice(0, 2).map((w) => w[0]) : [email[0] ?? "?"]).join("").toUpperCase();
   const deleting = data.user ? (await supabase.from("account_deletions").select("user_id").eq("user_id", data.user.id).maybeSingle()).data !== null : false;
   return (
     <html lang="en" className={`${geistSans.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
         <header className="border-b border-border bg-surface">
-          <nav aria-label="Main" className="mx-auto max-w-6xl flex items-center gap-5 px-4 py-3">
-            <Link href={signedIn ? "/track" : "/"} className="font-bold text-lg">Job Hunter</Link>
+          <nav aria-label="Main" className="mx-auto max-w-6xl flex items-center gap-4 sm:gap-5 px-4 py-2.5">
+            <Link href={signedIn ? "/track" : "/"} className="font-bold text-lg whitespace-nowrap">Job Hunter</Link>
             {signedIn && (
               <>
-                <Link href="/track" className="hover:underline">Track</Link>
-                <Link href="/jobs/new" className="hover:underline">Add job</Link>
-                <Link href="/profile" className="hover:underline">Profile</Link>
-                <Link href="/account" className="hover:underline ml-auto">Account</Link>
+                <Link href="/track" className="hover:underline whitespace-nowrap">Track</Link>
+                <Link href="/jobs/new" className="hover:underline whitespace-nowrap">Add job</Link>
+                <AccountMenu initials={initials} name={name} email={email} signOut={signOutAction} />
               </>
             )}
             {!signedIn && <Link href="/login" className="btn ml-auto">Sign in</Link>}
