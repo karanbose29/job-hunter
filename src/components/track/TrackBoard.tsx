@@ -58,9 +58,15 @@ export function TrackBoard({ columns: fromServer }: { columns: ColumnData[] }) {
   function say(text: string, undo?: () => void) {
     setAnnounce(text);
     setToast({ text, undo });
+    startToastTimer();
+  }
+  // The message closes 7 seconds after it appears, but never while the pointer is over it or it has
+  // keyboard focus; the 7 seconds start again when they leave (WCAG 2.2.1, timing adjustable).
+  function startToastTimer() {
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), 7000);
   }
+  const holdToast = () => clearTimeout(toastTimer.current);
 
   // Show a card in another column straight away (top of the column).
   function place(card: CardData, to: Column | null) {
@@ -182,7 +188,9 @@ export function TrackBoard({ columns: fromServer }: { columns: ColumnData[] }) {
       </div>
       <p className="sr-only" aria-live="polite">{announce}</p>
       {toast && (
-        <div className="toast" role="status">
+        <div className="toast" role="status"
+          onMouseEnter={holdToast} onMouseLeave={() => { if (!document.querySelector(".toast")?.contains(document.activeElement)) startToastTimer(); }}
+          onFocus={holdToast} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node) && !e.currentTarget.matches(":hover")) startToastTimer(); }}>
           <span>{toast.text}</span>
           {toast.undo && <button type="button" onClick={() => { const u = toast.undo!; setToast(null); u(); }}>Undo</button>}
         </div>

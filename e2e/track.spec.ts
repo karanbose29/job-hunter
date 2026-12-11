@@ -91,3 +91,41 @@ test("on a phone the board shows one stage at a time, picked from the stage stri
   // No sideways scrolling on the page.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test("the Undo message stays open while pointed at or focused, then closes 7 seconds later", async ({ page }) => {
+  const u = await newUser();
+  const client = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+  expect((await client.auth.signInWithPassword(u)).error).toBeNull();
+  expect((await client.rpc("add_job", { p_title: "Timing Role", p_company: "Wren", p_location: null, p_source_url: null, p_compensation: null, p_description: "", p_request_id: crypto.randomUUID() })).error).toBeNull();
+  await page.clock.install();
+  await signIn(page, u);
+  await page.goto("/track");
+  const toast = page.locator(".toast");
+  const moveToReady = async () => {
+    await page.getByRole("button", { name: "Move Timing Role, Wren" }).click();
+    await page.getByRole("menuitem", { name: "Ready" }).click();
+    await expect(toast).toContainText("Moved to Ready");
+  };
+
+  // Pointer over it: it stays; once the pointer leaves, it closes after 7 seconds.
+  await moveToReady();
+  await toast.hover();
+  await page.clock.runFor(20_000);
+  await expect(toast).toBeVisible();
+  await page.mouse.move(5, 5);
+  await page.clock.runFor(6_000);
+  await expect(toast).toBeVisible();
+  await page.clock.runFor(2_000);
+  await expect(toast).toHaveCount(0);
+
+  // Keyboard focus on Undo: it stays, and Undo still works.
+  await page.getByRole("button", { name: "Move Timing Role, Wren" }).click();
+  await page.getByRole("menuitem", { name: "Saved" }).click();
+  await expect(toast).toContainText("Moved to Saved");
+  await page.mouse.move(5, 5);
+  await toast.getByRole("button", { name: "Undo" }).focus();
+  await page.clock.runFor(20_000);
+  await expect(toast).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("region", { name: /^Ready/ })).toContainText("Timing Role");
+});
