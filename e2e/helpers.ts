@@ -27,4 +27,7 @@ export async function signIn(page: Page, user: { email: string; password: string
   await page.getByLabel("Password").fill(user.password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).not.toHaveURL(/\/login/);
+  // Let the landing page finish streaming; a test that ends mid-stream makes the server log
+  // "The destination stream errored" (a client disconnect, not an app error).
+  await page.waitForLoadState("load");
 }

@@ -1,5 +1,6 @@
 {
-  "format": "handoff_v1",
+  "format": "handoff_v2",
+  "request_id": "00000000-0000-4000-8000-000000000001",
   "suggestions": [
     {
       "original": "Owned the merchant onboarding roadmap and cut onboarding time from 9 days to 4 days",

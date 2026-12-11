@@ -7,7 +7,7 @@ import { OpenEmployerSite } from "@/components/OpenEmployerSite";
 import { StageForm } from "@/components/StageForm";
 import { requireUser } from "@/lib/auth";
 import { getJobWithApplication, listTimeline } from "@/lib/services/applications";
-import { jobFingerprint, latestAssessment, listDocuments, type DocumentVersion, type SourceFact } from "@/lib/services/documents";
+import { latestAssessment, listDocuments, type DocumentVersion, type SourceFact } from "@/lib/services/documents";
 import { getApprovedProfile } from "@/lib/services/profile";
 import { STAGE_LABEL } from "@/lib/services/types";
 import { ASSESSMENT_METHOD } from "@/lib/fit/assess";
@@ -190,7 +190,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
           {profile && (
             <section className="card space-y-3" aria-labelledby="prep">
               <h2 id="prep">Prepare with your own AI app</h2>
-              <HandoffPanel jobId={id} profile={profile.data} profileVersionId={profile.id} jobFingerprint={jobFingerprint(job)} job={{ title: job.title, company: job.company, location: job.location, description: job.description }} />
+              <HandoffPanel jobId={id} company={job.company} facts={profile.data.facts.map((f) => ({ id: f.id, text: f.text }))} hasName={!!profile.data.full_name} />
             </section>
           )}
 

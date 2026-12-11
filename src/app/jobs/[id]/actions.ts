@@ -2,7 +2,7 @@
 import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
 import { deleteJob, updateJob } from "@/lib/services/applications";
-import { approveDocument, importExternalResult, runAssessment, setDocumentUsed } from "@/lib/services/documents";
+import { approveDocument, createHandoffRequest, importExternalResult, runAssessment, setDocumentUsed } from "@/lib/services/documents";
 import { UserError } from "@/lib/services/types";
 
 async function ctx() {
@@ -16,15 +16,26 @@ export async function assessAction(formData: FormData) {
   await runAction(`/jobs/${jobId}`, "Fit check updated.", () => runAssessment(c, jobId));
 }
 
+/** Save a request and return the exact text to copy. Called from the preparation panel. */
+export async function createRequestAction(jobId: string, factIds: string[], includeContact: boolean): Promise<{ ok: true; id: string; text: string } | { ok: false; error: string }> {
+  const c = await ctx();
+  try {
+    const { request, text } = await createHandoffRequest(c, jobId, factIds, includeContact);
+    return { ok: true, id: request.id, text };
+  } catch (e) {
+    if (!(e instanceof UserError)) console.error(e);
+    return { ok: false, error: e instanceof UserError ? e.message : "Could not create the request. Please try again." };
+  }
+}
+
 export async function importAction(formData: FormData) {
   const c = await ctx();
   const jobId = String(formData.get("job_id"));
-  const factIds = String(formData.get("fact_ids") ?? "").split(",").filter(Boolean);
-  await runAction(`/jobs/${jobId}`, "Imported as a draft. Review each change below before approving.", () =>
-    importExternalResult(c, jobId, String(formData.get("result") ?? ""), String(formData.get("provider") ?? ""), factIds, {
-      profileVersionId: String(formData.get("profile_version_id") ?? ""),
-      jobFingerprint: String(formData.get("job_fingerprint") ?? ""),
-    }));
+  let message = "Imported as a draft. Review each change below before approving.";
+  await runAction(`/jobs/${jobId}`, () => message, async () => {
+    const outcome = await importExternalResult(c, jobId, String(formData.get("result") ?? ""), String(formData.get("provider") ?? ""));
+    if (outcome === "already_imported") message = "This reply was already imported. Its drafts are below.";
+  });
 }
 
 export async function approveDocAction(formData: FormData) {

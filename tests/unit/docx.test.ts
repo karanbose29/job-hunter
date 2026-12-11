@@ -6,7 +6,7 @@ import type { DocumentVersion } from "@/lib/services/documents";
 const sender = { full_name: "Asha Rao", email: "asha.rao@example.com", phone: "+91 90000 00000", location: "Bengaluru" };
 const base = {
   id: "d1", job_id: "j1", profile_version_id: "p1", origin: "external_ai" as const, reported_provider: "ChatGPT",
-  status: "approved" as const, usage_label: "prepared" as const, created_at: "2026-12-10T10:00:00Z", approved_at: "2026-12-10T10:00:00Z",
+  status: "approved" as const, usage_label: "prepared" as const, created_at: "2026-12-10T10:00:00Z", approved_at: "2026-12-10T10:00:00Z", handoff_request_id: null,
 };
 
 async function unpack(buf: Buffer) {
