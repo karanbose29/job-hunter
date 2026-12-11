@@ -65,7 +65,12 @@ test("a candidate goes from CV to a confirmed application", async ({ page, conte
   });
 
   await test.step("approve the faithful CV lines and download them as Word", async () => {
-    await page.getByRole("button", { name: "Approve selected" }).first().click();
+    // Nothing is pre-ticked: the candidate ticks the faithful line deliberately, next to the fact it came from.
+    const faithful = page.getByRole("checkbox", { name: /cutting onboarding time from 9 days to 4 days/ });
+    await expect(faithful).not.toBeChecked();
+    await expect(page.getByText(/Your fact F\d+: Owned the merchant onboarding roadmap/).first()).toBeVisible();
+    await faithful.check();
+    await page.getByRole("button", { name: "Approve ticked lines" }).click();
     const wordLink = page.getByRole("link", { name: "Download Word (.docx)" }).first();
     await expect(wordLink).toBeVisible();
     const [download] = await Promise.all([page.waitForEvent("download"), wordLink.click()]);
@@ -91,6 +96,11 @@ test("a candidate goes from CV to a confirmed application", async ({ page, conte
     await page.getByRole("button", { name: "Submitted" }).click();
     await expect(page.locator(".pill", { hasText: "Applied" })).toBeVisible();
     await expect(page.getByText("You confirmed you submitted this application.")).toBeVisible();
+    // Submitting does not say which documents were used; the candidate marks them one by one.
+    await expect(page.getByText("You marked this as used in your application")).toHaveCount(0);
+    await page.getByRole("button", { name: "I used this in my application" }).first().click();
+    await expect(page.getByText("Marked as used in your application.")).toBeVisible();
+    await expect(page.getByText("You marked this as used in your application")).toHaveCount(1);
   });
 });
 

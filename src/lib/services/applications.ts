@@ -87,8 +87,8 @@ export async function updateJob(ctx: Ctx, jobId: string, input: z.input<typeof j
     await ctx.supabase.from("jobs").update(next).eq("id", jobId).eq("user_id", ctx.userId).select("*").single(),
     "update job",
   ) as Job;
-  if (changed.includes("description")) {
-    // A fit check compares the old description; it would now be misleading.
+  if (changed.some((k) => k === "title" || k === "location" || k === "description")) {
+    // A fit check compares the old title, location and description; it would now be misleading.
     const del = await ctx.supabase.from("assessments").delete().eq("job_id", jobId).eq("user_id", ctx.userId);
     if (del.error) throw new Error("clear fit check: " + del.error.message);
   }
@@ -216,13 +216,11 @@ export async function recordExternalOpen(ctx: Ctx, appId: string, rawUrl: string
 export type ConfirmationAnswer = "submitted" | "still_working" | "did_not_apply";
 
 export async function answerConfirmation(ctx: Ctx, appId: string, answer: ConfirmationAnswer) {
-  const app = await getApp(ctx, appId);
+  await getApp(ctx, appId);
   if (answer === "submitted") {
     const res = await ctx.supabase.rpc("confirm_submission", { p_application_id: appId });
     if (res.error) throw new Error("confirm submission: " + res.error.message);
-    // Documents prepared for this job are now marked as submitted with it.
-    await ctx.supabase.from("document_versions").update({ usage_label: "submitted" })
-      .eq("job_id", app.job_id).eq("user_id", ctx.userId).eq("status", "approved");
+    // Which documents were used is asked separately, per document; nothing is relabelled here.
     return;
   }
   if (answer === "did_not_apply") {

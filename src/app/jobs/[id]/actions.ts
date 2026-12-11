@@ -2,7 +2,7 @@
 import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
 import { deleteJob, updateJob } from "@/lib/services/applications";
-import { approveDocument, importExternalResult, runAssessment } from "@/lib/services/documents";
+import { approveDocument, importExternalResult, runAssessment, setDocumentUsed } from "@/lib/services/documents";
 import { UserError } from "@/lib/services/types";
 
 async function ctx() {
@@ -21,7 +21,10 @@ export async function importAction(formData: FormData) {
   const jobId = String(formData.get("job_id"));
   const factIds = String(formData.get("fact_ids") ?? "").split(",").filter(Boolean);
   await runAction(`/jobs/${jobId}`, "Imported as a draft. Review each change below before approving.", () =>
-    importExternalResult(c, jobId, String(formData.get("result") ?? ""), String(formData.get("provider") ?? ""), factIds));
+    importExternalResult(c, jobId, String(formData.get("result") ?? ""), String(formData.get("provider") ?? ""), factIds, {
+      profileVersionId: String(formData.get("profile_version_id") ?? ""),
+      jobFingerprint: String(formData.get("job_fingerprint") ?? ""),
+    }));
 }
 
 export async function approveDocAction(formData: FormData) {
@@ -29,8 +32,19 @@ export async function approveDocAction(formData: FormData) {
   const jobId = String(formData.get("job_id"));
   const accepted = formData.getAll("accept").map((v) => Number(v)).filter((n) => Number.isInteger(n));
   const edited = formData.get("text");
-  await runAction(`/jobs/${jobId}`, "Approved. You can download it below.", () =>
-    approveDocument(c, String(formData.get("doc_id")), accepted, typeof edited === "string" ? edited : undefined));
+  let message = "Approved. You can download it below.";
+  await runAction(`/jobs/${jobId}`, () => message, async () => {
+    const outcome = await approveDocument(c, String(formData.get("doc_id")), accepted, typeof edited === "string" ? edited : undefined);
+    if (outcome === "needs_review") message = "Your edit was saved but raised new checks. Review them below, then approve again.";
+  });
+}
+
+export async function documentUseAction(formData: FormData) {
+  const c = await ctx();
+  const jobId = String(formData.get("job_id"));
+  const used = formData.get("used") === "yes";
+  await runAction(`/jobs/${jobId}`, used ? "Marked as used in your application." : "No longer marked as used.", () =>
+    setDocumentUsed(c, String(formData.get("doc_id")), used));
 }
 
 export async function editJobAction(formData: FormData) {
@@ -44,8 +58,8 @@ export async function editJobAction(formData: FormData) {
       compensation: get("compensation"), description: get("description"),
     });
     if (changed.length > 0) {
-      message = changed.includes("description")
-        ? "Job updated. The description changed, so run the fit check again."
+      message = changed.some((k) => k === "title" || k === "location" || k === "description")
+        ? "Job updated. The fit check was cleared because the job changed; run it again."
         : "Job updated.";
     }
   }, `/jobs/${jobId}`);

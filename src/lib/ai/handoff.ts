@@ -91,12 +91,38 @@ export function parseImportedResult(raw: string): { ok: true; value: ImportedRes
 
 export type ClaimCheck = { severity: "block" | "warn"; message: string };
 
-const INFLATION = /\b(led|lead|leading|managed|manage|managing|headed|head of|owned|directed|supervised|spearheaded|oversaw|team of|reports?|direct reports|p&l|budget of)\b/gi;
+const INFLATION = /\b(led|lead|leading|managed|manage|managing|manager|headed|head of|owned|directed|director|supervised|spearheaded|oversaw|team of|reports?|direct reports|p&l|budget of|senior|principal|chief|vice president|vp|founder|co-founder|cofounder)\b/gi;
+// Outcome claims: results that need their own evidence ("increased revenue"), checked by word stem.
+const OUTCOME = /\b(increas\w*|grew|grow\w*|revenue|profit\w*|reduc\w*|cut|cutting|sav(?:ed|ing|ings)|improv\w*|boost\w*|doubl\w*|tripl\w*|accelerat\w*|optimi[sz]\w*|award\w*|promot\w*|won|exceed\w*|surpass\w*|record)\b/gi;
+const NEGATION = /\b(not|never|no|without|unable|did ?n[o']t|was ?n[o']t)\b/i;
 const CREDENTIAL = /\b(certified|certification|certificate|degree|mba|phd|ph\.d|b\.?tech|m\.?tech|bachelor'?s?|master'?s?|pmp|cfa|ca|cpa|csm|six sigma|scrum master)\b/gi;
 const NUMBER = /(?:₹|\$|rs\.?\s?)?\d[\d,.]*\s?(?:%|x|k|m|mn|cr|crore|lakh|lakhs|million|billion|bn|\+)?/gi;
 
 function norm(s: string) {
   return s.toLowerCase().replace(/[,\s]+/g, "");
+}
+
+/** A short root for matching word forms: "cutting" → "cut", "increased" → "incre", "profitability" → "profi". */
+function stem(w: string) {
+  const root = w.replace(/(ability|ting|ing|ions?|ment|ity|ed|es|s)$/, "");
+  return root.slice(0, Math.max(3, Math.min(5, root.length)));
+}
+
+/** Lowercase, drop punctuation and collapse spaces, for comparing sentences. */
+export function normText(s: string) {
+  return s.toLowerCase().replace(/[^a-z0-9%₹$]+/g, " ").trim();
+}
+
+/**
+ * The AI app says which line of the candidate's it is rewording. Check that the line
+ * really is (part of) one of the facts it cites, so the "replaces" text can be trusted.
+ */
+export function checkOriginal(original: string, factIds: string[], facts: Fact[]): ClaimCheck[] {
+  const o = normText(original);
+  if (!o) return [];
+  const cited = facts.filter((f) => factIds.includes(f.id)).map((f) => normText(f.text));
+  if (cited.some((f) => f.includes(o) || (o.length >= 20 && o.includes(f)))) return [];
+  return [{ severity: "warn", message: "The line this replaces is not one of your cited facts as written. Compare it with your facts before accepting." }];
 }
 
 /** Check generated text against the facts it cites. Flags anything the facts do not support. */
@@ -127,6 +153,14 @@ export function checkClaims(
   const inflation = [...new Set((text.match(INFLATION) ?? []).map((w) => w.toLowerCase()))]
     .filter((w) => !new RegExp(`\\b${w.replace(/[&]/g, "\\&")}`, "i").test(supportLower));
   if (inflation.length) checks.push({ severity: "warn", message: `Responsibility words not in the cited facts: ${inflation.join(", ")}. Check it does not overstate your role.` });
+
+  const outcomes = [...new Set((text.match(OUTCOME) ?? []).map((w) => w.toLowerCase()))]
+    .filter((w) => !supportLower.includes(stem(w)));
+  if (outcomes.length) checks.push({ severity: "warn", message: `Results not in the cited facts: ${outcomes.join(", ")}. Only keep them if you can back them up.` });
+
+  if (NEGATION.test(support) && !NEGATION.test(text)) {
+    checks.push({ severity: "warn", message: "A cited fact contains \"not\", \"no\" or \"never\" but this text does not. Check the meaning has not flipped." });
+  }
 
   const creds = [...new Set((text.match(CREDENTIAL) ?? []).map((w) => w.toLowerCase()))]
     .filter((w) => !new RegExp(`\\b${w.replace(/\./g, "\\.")}`, "i").test(supportLower));

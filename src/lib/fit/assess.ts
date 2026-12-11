@@ -1,6 +1,6 @@
 import type { Preferences, ProfileData } from "@/lib/profile";
 
-export const ASSESSMENT_METHOD = "keyword_evidence_v1";
+export const ASSESSMENT_METHOD = "keyword_evidence_v2";
 
 export type JobInput = { title: string; company: string; location: string | null; description: string };
 export type Evidence = { fact_id: string | null; text: string };
@@ -41,8 +41,27 @@ export function extractRequirements(description: string): string[] {
     const sentences = description.split(/(?<=[.;])\s+|\n+/).map((s) => s.trim());
     reqs = [...reqs, ...sentences.filter((s) => REQ_HINT.test(s) && s.length < 300)];
   }
+  // The same line can arrive twice (once as a bullet, once as a sentence); compare without bullets or punctuation.
+  const key = (r: string) => r.replace(BULLET, "").toLowerCase().replace(/[^a-z0-9+#]+/g, " ").trim();
   const seen = new Set<string>();
-  return reqs.filter((r) => r.length >= 8 && !seen.has(r.toLowerCase()) && seen.add(r.toLowerCase())).slice(0, 30);
+  return reqs.map((r) => r.replace(BULLET, "").trim())
+    .filter((r) => r.length >= 8 && !seen.has(key(r)) && seen.add(key(r))).slice(0, 30);
+}
+
+// Words in a "years" line that say nothing about the field itself.
+const YEARS_FILLER = new Set(["minimum", "min", "atleast", "over", "more", "than", "total", "overall", "professional", "industry", "hands", "hands-on", "post", "qualification"]);
+
+const CITY_ALIASES: Record<string, string> = {
+  bangalore: "bengaluru", blr: "bengaluru", bombay: "mumbai", gurgaon: "gurugram", madras: "chennai",
+  calcutta: "kolkata", "new delhi": "delhi", ncr: "delhi", "delhi ncr": "delhi", trivandrum: "thiruvananthapuram", poona: "pune",
+};
+const NOT_PLACES = new Set(["hybrid", "onsite", "on-site", "site", "office", "india", "remote", "work", "from", "home", "wfh", "flexible"]);
+
+/** Place names in a location string, with common aliases folded (Bangalore → bengaluru). */
+export function places(text: string): string[] {
+  let t = ` ${text.toLowerCase().replace(/[^a-z\s-]/g, " ").replace(/\s+/g, " ")} `;
+  for (const [alias, canon] of Object.entries(CITY_ALIASES)) t = t.replaceAll(` ${alias} `, ` ${canon} `);
+  return [...new Set(t.split(" ").filter((w) => w.length > 2 && !NOT_PLACES.has(w)))];
 }
 
 const YEARS = /(\d{1,2})\s*\+?\s*(?:-|–|to)?\s*(\d{1,2})?\s*\+?\s*years?/i;
@@ -70,33 +89,53 @@ export function assessFit(profile: ProfileData, prefs: Preferences, job: JobInpu
     ...profile.skills.map((s) => ({ fact_id: null, text: `Skill: ${s}`, terms: terms(s) })),
   ];
 
-  let yearsShortBy = 0;
-  for (const req of reqs) {
-    const years = req.match(YEARS);
-    if (years) {
-      const need = Number(years[1]);
-      if (profile.years_experience === null) {
-        result.unknowns.push({ topic: req, note: "Your approved profile has no years of experience, so this cannot be checked." });
-      } else if (profile.years_experience >= need) {
-        result.strengths.push({ requirement: req, evidence: [{ fact_id: null, text: `About ${profile.years_experience} years of total experience in your approved profile. Check how much of it matches this kind of role.` }] });
-      } else {
-        yearsShortBy = Math.max(yearsShortBy, need - profile.years_experience);
-        result.gaps.push({ requirement: req, note: `Asks for ${need}+ years; your approved profile shows about ${profile.years_experience}.` });
-      }
-      continue;
-    }
-    const reqTerms = terms(req);
-    if (reqTerms.length === 0) continue;
+  // loose: match word roots ("management" ~ "manager"), used only to name related evidence, never to award a strength.
+  const root = (t: string) => t.slice(0, 6);
+  const evidenceFor = (req: string, reqTerms: string[], loose = false) => {
     const lowerReq = req.toLowerCase();
-    const scored = sources
+    const reqRoots = reqTerms.map(root);
+    return sources
       .map((s) => {
-        const overlap = s.terms.filter((t) => reqTerms.includes(t)).length;
+        const overlap = loose ? s.terms.map(root).filter((t, i, a) => a.indexOf(t) === i && reqRoots.includes(t)).length : s.terms.filter((t) => reqTerms.includes(t)).length;
         const phrase = s.fact_id === null && lowerReq.includes(s.text.slice(7).toLowerCase()) ? 2 : 0;
         return { s, score: overlap + phrase };
       })
       .filter((x) => x.score >= Math.min(2, reqTerms.length))
       .sort((a, b) => b.score - a.score)
       .slice(0, 2);
+  };
+
+  let yearsShortBy = 0;
+  for (const req of reqs) {
+    const years = req.match(YEARS);
+    if (years) {
+      const need = Number(years[1]);
+      // What the years are *in*: "5+ years of Kubernetes engineering" → kubernetes, engineering.
+      const field = terms(req.replace(YEARS, " ")).filter((t) => !YEARS_FILLER.has(t));
+      if (profile.years_experience === null) {
+        result.unknowns.push({ topic: req, note: "Your approved profile has no years of experience, so this cannot be checked." });
+      } else if (profile.years_experience < need) {
+        yearsShortBy = Math.max(yearsShortBy, need - profile.years_experience);
+        result.gaps.push({ requirement: req, note: `Asks for ${need}+ years; your approved profile shows about ${profile.years_experience} in total.` });
+      } else if (field.length === 0) {
+        result.strengths.push({ requirement: req, evidence: [{ fact_id: null, text: `About ${profile.years_experience} years of total experience in your approved profile.` }] });
+      } else {
+        // Total years are not years in this field. Never count them as meeting a specialist requirement.
+        const found = evidenceFor(req.replace(YEARS, " "), field, true);
+        if (found.length > 0) {
+          result.unknowns.push({
+            topic: req,
+            note: `You have about ${profile.years_experience} years in total and related evidence (${found.map(({ s }) => s.fact_id ?? s.text).join(", ")}), but your profile does not say how many of those years were in this area.`,
+          });
+        } else {
+          result.gaps.push({ requirement: req, note: `Not found in your approved profile wording. Your ${profile.years_experience} years in total may not be in this area.` });
+        }
+      }
+      continue;
+    }
+    const reqTerms = terms(req);
+    if (reqTerms.length === 0) continue;
+    const scored = evidenceFor(req, reqTerms);
     if (scored.length > 0) {
       result.strengths.push({ requirement: req, evidence: scored.map(({ s }) => ({ fact_id: s.fact_id, text: s.text })) });
     } else {
@@ -109,15 +148,17 @@ export function assessFit(profile: ProfileData, prefs: Preferences, job: JobInpu
 
   // Location: compare only what both sides actually state.
   const jobLoc = (job.location ?? "").trim();
-  const wanted = [prefs.locations, profile.location].join(" ").toLowerCase();
+  // Where the candidate wants to work comes first; where they live is only a fallback.
+  const wantedText = prefs.locations.trim() || profile.location.trim();
+  const wanted = places(wantedText);
   if (!jobLoc) {
     result.unknowns.push({ topic: "Location", note: "The job has no location. Check it on the employer's page." });
   } else if (/remote/i.test(jobLoc)) {
     result.unknowns.push({ topic: "Location", note: "Remote roles are not always open to candidates in India. Check eligibility." });
-  } else if (wanted.trim() && terms(jobLoc).some((t) => wanted.includes(t))) {
-    result.strengths.push({ requirement: `Location: ${jobLoc}`, evidence: [{ fact_id: null, text: "Matches your location preferences" }] });
-  } else if (wanted.trim()) {
-    result.gaps.push({ requirement: `Location: ${jobLoc}`, note: "Not in your stated locations." });
+  } else if (wanted.length && places(jobLoc).some((t) => wanted.includes(t))) {
+    result.strengths.push({ requirement: `Location: ${jobLoc}`, evidence: [{ fact_id: null, text: prefs.locations.trim() ? `Matches your preferred locations (${wantedText})` : `Matches where you live (${wantedText}); you have not set preferred locations` }] });
+  } else if (wanted.length) {
+    result.gaps.push({ requirement: `Location: ${jobLoc}`, note: prefs.locations.trim() ? `Not in your preferred locations (${wantedText}).` : `Not where you live (${wantedText}), and you have not set preferred locations.` });
   } else {
     result.unknowns.push({ topic: "Location", note: "Add preferred locations to your profile to check this." });
   }
