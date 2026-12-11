@@ -73,3 +73,35 @@ npx supabase migration list --remote      # confirm local and remote match
 ## Rollback and restore
 
 Not yet tested on a hosted project. Before launch: take a backup, restore it into a separate project and record the measured time here.
+
+## Google and LinkedIn sign-in
+
+The login page asks Supabase which providers are switched on (cached for five minutes) and shows a
+button only for those. Nothing in Vercel needs changing. Use the hello@job-hunter.tech accounts,
+never Hula Global's.
+
+Supabase callback for both providers: `https://njhninlzntxapmodcfdi.supabase.co/auth/v1/callback`
+
+**Google**
+1. Google Cloud console → new project "Job Hunter" → APIs & Services → OAuth consent screen:
+   External; app name Job Hunter; support email hello@job-hunter.tech; app domain
+   https://job-hunter.tech, privacy https://job-hunter.tech/privacy, terms https://job-hunter.tech/terms;
+   scopes: `openid`, `email`, `profile` only (these need no Google review). Publish the app so it is
+   not limited to test users.
+2. Credentials → Create OAuth client ID → Web application. Authorised JavaScript origin
+   `https://job-hunter.tech`; authorised redirect URI: the Supabase callback above.
+3. Supabase → Authentication → Sign In / Providers → Google: paste the client ID and secret, enable.
+
+**LinkedIn**
+1. developer.linkedin.com → Create app (needs a LinkedIn company page for Job Hunter; logo and
+   privacy policy URL https://job-hunter.tech/privacy).
+2. Products → request "Sign In with LinkedIn using OpenID Connect".
+3. Auth → Authorized redirect URLs: the Supabase callback above.
+4. Supabase → Authentication → Sign In / Providers → LinkedIn (OIDC): paste the client ID and secret, enable.
+
+**Check:** within five minutes the button appears on https://job-hunter.tech/login. Sign in once with
+each. A person who already has an email-and-password account with the same email is signed in to
+that same account (Supabase links verified emails).
+
+Local development has both providers on with placeholder ids (`supabase/config.jsonc`) so the
+browser tests can check the redirect; they cannot complete a real sign-in.

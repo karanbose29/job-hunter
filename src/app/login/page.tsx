@@ -5,6 +5,7 @@ import { z } from "zod";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { createClient } from "@/lib/supabase/server";
+import { PROVIDERS, enabledProviders, isProvider } from "@/lib/auth-providers";
 
 const creds = z.object({
   email: z.string().trim().email("Enter a valid email address."),
@@ -43,8 +44,26 @@ async function signUp(formData: FormData) {
   redirect("/profile");
 }
 
+async function signInWithProvider(formData: FormData) {
+  "use server";
+  const provider = formData.get("provider");
+  if (!isProvider(provider) || !(await enabledProviders()).includes(provider)) {
+    redirect(`/login?err=${encodeURIComponent("That sign-in option is not available.")}`);
+  }
+  const origin = (await headers()).get("origin");
+  const supabase = await createClient();
+  // Supabase sends the browser to Google or LinkedIn, then back to /auth/confirm with a one-time code.
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider,
+    options: { redirectTo: origin ? `${origin}/auth/confirm?via=${provider}` : undefined },
+  });
+  if (error || !data.url) redirect(`/login?err=${encodeURIComponent(`Could not start sign-in with ${PROVIDERS[provider]}. Please try again.`)}`);
+  redirect(data.url);
+}
+
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const sp = await searchParams;
+  const providers = await enabledProviders();
   return (
     <section className="max-w-sm space-y-4">
       <h1>Sign in or create an account</h1>
@@ -64,6 +83,16 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           <SubmitButton formAction={signUp}>Create account</SubmitButton>
         </div>
       </form>
+      {providers.length > 0 && (
+        <form action={signInWithProvider} className="space-y-2">
+          <p className="hint text-center">or</p>
+          {providers.map((p) => (
+            <SubmitButton key={p} name="provider" value={p} className="btn w-full">
+              Continue with {PROVIDERS[p]}
+            </SubmitButton>
+          ))}
+        </form>
+      )}
       <p className="hint"><Link href="/forgot-password" className="link">Forgot your password?</Link></p>
       <p className="hint">By creating an account you agree to the <Link href="/terms" className="link">terms</Link> and our <Link href="/privacy" className="link">privacy notice</Link>.</p>
     </section>
