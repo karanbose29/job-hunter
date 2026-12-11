@@ -59,3 +59,13 @@ describe("fit check (JH-05)", () => {
     expect(reqs.filter((r) => /sql/i.test(r))).toHaveLength(1);
   });
 });
+
+describe("next-action dates (JH-15)", () => {
+  it("accepts real dates and rejects impossible ones", async () => {
+    const { validDate } = await import("@/lib/services/applications");
+    expect(validDate("")).toBeNull();
+    expect(validDate("2026-12-31")).toBe("2026-12-31");
+    expect(validDate("2027-02-30")).toBe("invalid");
+    expect(validDate("31/12/2026")).toBe("invalid");
+  });
+});

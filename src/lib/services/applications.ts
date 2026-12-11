@@ -32,8 +32,12 @@ async function logEvent(ctx: Ctx, applicationId: string, kind: string, extra: { 
   if (res.error) throw new Error("log event: " + res.error.message);
 }
 
-/** Add a job the candidate pasted, and a Saved card for it. */
-export async function addJob(ctx: Ctx, input: z.input<typeof jobInput>) {
+/**
+ * Add a job the candidate pasted, with its Saved card and first timeline entry, in one
+ * database transaction. A retried submission with the same request id returns the job
+ * created the first time instead of adding a duplicate.
+ */
+export async function addJob(ctx: Ctx, input: z.input<typeof jobInput>, requestId?: string) {
   const parsed = jobInput.safeParse(input);
   if (!parsed.success) throw new UserError(parsed.error.issues[0].message);
   const v = parsed.data;
@@ -43,22 +47,14 @@ export async function addJob(ctx: Ctx, input: z.input<typeof jobInput>) {
     if (!check.ok) throw new UserError(check.error);
     sourceUrl = check.url;
   }
-  const job = must(
-    await ctx.supabase.from("jobs").insert({
-      user_id: ctx.userId, title: v.title, company: v.company, location: v.location || null,
-      source_url: sourceUrl, compensation: v.compensation || null, description: v.description,
-    }).select("*").single(),
-    "add job",
-  ) as Job;
-  const app = must(
-    await ctx.supabase.from("applications").upsert(
-      { user_id: ctx.userId, job_id: job.id, stage: "saved", employer_url: sourceUrl },
-      { onConflict: "user_id,job_id", ignoreDuplicates: false },
-    ).select("*").single(),
-    "create card",
-  ) as Application;
-  await logEvent(ctx, app.id, "created", { to_stage: "saved" });
-  return { job, application: app };
+  const rid = requestId && /^[0-9a-f-]{36}$/i.test(requestId) ? requestId : null;
+  const res = await ctx.supabase.rpc("add_job", {
+    p_title: v.title, p_company: v.company, p_location: v.location || null, p_source_url: sourceUrl,
+    p_compensation: v.compensation || null, p_description: v.description, p_request_id: rid,
+  });
+  if (res.error) throw new Error("add job: " + res.error.message);
+  const out = res.data as { job: Job; application: Application; created: boolean };
+  return { job: out.job, application: out.application, created: out.created };
 }
 
 /**
@@ -116,19 +112,26 @@ export async function deleteJob(ctx: Ctx, jobId: string) {
   if (!res.data || res.data.length === 0) throw new UserError("That job was not found.");
 }
 
+/** The job and its card, or null if this user has no such job. Read failures are errors, not "not found". */
 export async function getJobWithApplication(ctx: Ctx, jobId: string) {
-  const job = (await ctx.supabase.from("jobs").select("*").eq("id", jobId).eq("user_id", ctx.userId).maybeSingle()).data as Job | null;
+  if (!/^[0-9a-f-]{36}$/i.test(jobId)) return null;
+  const j = await ctx.supabase.from("jobs").select("*").eq("id", jobId).eq("user_id", ctx.userId).maybeSingle();
+  if (j.error) throw new Error("load job: " + j.error.message);
+  const job = j.data as Job | null;
   if (!job) return null;
-  const application = (await ctx.supabase.from("applications").select("*").eq("job_id", jobId).eq("user_id", ctx.userId).maybeSingle()).data as Application | null;
-  return { job, application };
+  const a = await ctx.supabase.from("applications").select("*").eq("job_id", jobId).eq("user_id", ctx.userId).maybeSingle();
+  if (a.error) throw new Error("load card: " + a.error.message);
+  return { job, application: a.data as Application | null };
 }
 
-export async function listBoard(ctx: Ctx): Promise<BoardCard[]> {
-  return must(
-    await ctx.supabase.from("applications").select("*, job:jobs(id,title,company,location)")
-      .eq("user_id", ctx.userId).order("updated_at", { ascending: false }),
-    "load board",
-  ) as BoardCard[];
+/** The board shows at most this many cards, most recently updated first. */
+export const BOARD_LIMIT = 500;
+
+export async function listBoard(ctx: Ctx): Promise<{ cards: BoardCard[]; total: number }> {
+  const res = await ctx.supabase.from("applications").select("*, job:jobs(id,title,company,location)", { count: "exact" })
+    .eq("user_id", ctx.userId).order("updated_at", { ascending: false }).limit(BOARD_LIMIT);
+  if (res.error) throw new Error("load board: " + res.error.message);
+  return { cards: (res.data ?? []) as BoardCard[], total: res.count ?? (res.data ?? []).length };
 }
 
 export async function listAwaitingConfirmation(ctx: Ctx): Promise<BoardCard[]> {
@@ -140,39 +143,42 @@ export async function listAwaitingConfirmation(ctx: Ctx): Promise<BoardCard[]> {
 }
 
 async function getApp(ctx: Ctx, appId: string) {
-  const app = (await ctx.supabase.from("applications").select("*").eq("id", appId).eq("user_id", ctx.userId).maybeSingle()).data as Application | null;
+  if (!/^[0-9a-f-]{36}$/i.test(appId)) throw new UserError("That application was not found.");
+  const res = await ctx.supabase.from("applications").select("*").eq("id", appId).eq("user_id", ctx.userId).maybeSingle();
+  if (res.error) throw new Error("load card: " + res.error.message);
+  const app = res.data as Application | null;
   if (!app) throw new UserError("That application was not found.");
   return app;
 }
 
+/**
+ * Move a card and log it in one transaction. Moving a submitted card back to Saved or
+ * Preparing is a correction: its submission evidence is cleared and the change is logged.
+ */
 export async function moveStage(ctx: Ctx, appId: string, stage: string, closedReason?: string) {
   if (!(STAGES as readonly string[]).includes(stage)) throw new UserError("Unknown stage.");
-  const to = stage as Stage;
-  const app = await getApp(ctx, appId);
-  if (app.stage === to) return app;
   const reason = (closedReason ?? "").trim();
-  if (to === "closed" && !reason) throw new UserError("Choose a reason for closing this application.");
-  const patch: Record<string, unknown> = {
-    stage: to, closed_reason: to === "closed" ? reason.slice(0, 200) : null, updated_at: new Date().toISOString(),
-  };
-  // Moving a card to Applied by hand is recorded as a manual move, not a confirmed submission.
-  if (to === "applied" && !app.applied_at) {
-    patch.applied_at = new Date().toISOString();
-    patch.applied_provenance = "manual_move";
-    patch.awaiting_confirmation = false;
-  }
-  const updated = must(await ctx.supabase.from("applications").update(patch).eq("id", appId).eq("user_id", ctx.userId).select("*").single(), "move card") as Application;
-  await logEvent(ctx, appId, "stage_changed", { from_stage: app.stage, to_stage: to, provenance: "manual", detail: to === "closed" ? { reason } : {} });
-  return updated;
+  if (stage === "closed" && !reason) throw new UserError("Choose a reason for closing this application.");
+  await getApp(ctx, appId);
+  const res = await ctx.supabase.rpc("move_stage", { p_application_id: appId, p_stage: stage, p_reason: reason || null });
+  if (res.error) throw new Error("move card: " + res.error.message);
+  return res.data as Application;
+}
+
+/** A real calendar date in YYYY-MM-DD form, or null. */
+export function validDate(s: string): string | null | "invalid" {
+  if (!s.trim()) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return "invalid";
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s ? s : "invalid";
 }
 
 export async function setNextAction(ctx: Ctx, appId: string, text: string, due: string) {
+  const dueDate = validDate(due);
+  if (dueDate === "invalid") throw new UserError("That due date does not exist. Pick a date from the calendar.");
   await getApp(ctx, appId);
-  const action = text.trim().slice(0, 500) || null;
-  const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : null;
-  must(await ctx.supabase.from("applications").update({ next_action: action, next_action_due: dueDate, updated_at: new Date().toISOString() })
-    .eq("id", appId).eq("user_id", ctx.userId).select("id").single(), "save next action");
-  await logEvent(ctx, appId, "next_action_set", { provenance: "manual", detail: { next_action: action, due: dueDate } });
+  const res = await ctx.supabase.rpc("set_next_action", { p_application_id: appId, p_text: text.trim().slice(0, 500) || null, p_due: dueDate });
+  if (res.error) throw new Error("save next action: " + res.error.message);
 }
 
 export async function addNote(ctx: Ctx, appId: string, body: string) {
@@ -182,12 +188,22 @@ export async function addNote(ctx: Ctx, appId: string, body: string) {
   must(await ctx.supabase.from("notes").insert({ user_id: ctx.userId, application_id: appId, body: text.slice(0, 5000) }).select("id").single(), "add note");
 }
 
+/** The timeline shows at most this many entries of each kind, newest first. */
+export const TIMELINE_LIMIT = 200;
+
 export async function listTimeline(ctx: Ctx, appId: string) {
   const [events, notes] = await Promise.all([
-    ctx.supabase.from("application_events").select("*").eq("application_id", appId).eq("user_id", ctx.userId).order("created_at", { ascending: false }),
-    ctx.supabase.from("notes").select("*").eq("application_id", appId).eq("user_id", ctx.userId).order("created_at", { ascending: false }),
+    ctx.supabase.from("application_events").select("*", { count: "exact" }).eq("application_id", appId).eq("user_id", ctx.userId)
+      .order("created_at", { ascending: false }).limit(TIMELINE_LIMIT),
+    ctx.supabase.from("notes").select("*", { count: "exact" }).eq("application_id", appId).eq("user_id", ctx.userId)
+      .order("created_at", { ascending: false }).limit(TIMELINE_LIMIT),
   ]);
-  return { events: events.data ?? [], notes: notes.data ?? [] };
+  if (events.error) throw new Error("load timeline: " + events.error.message);
+  if (notes.error) throw new Error("load notes: " + notes.error.message);
+  return {
+    events: events.data ?? [], notes: notes.data ?? [],
+    truncated: (events.count ?? 0) > TIMELINE_LIMIT || (notes.count ?? 0) > TIMELINE_LIMIT,
+  };
 }
 
 /**
@@ -198,18 +214,9 @@ export async function listTimeline(ctx: Ctx, appId: string) {
 export async function recordExternalOpen(ctx: Ctx, appId: string, rawUrl: string) {
   const check = safeEmployerUrl(rawUrl);
   if (!check.ok) throw new UserError(check.error);
-  const app = await getApp(ctx, appId);
-  const toPreparing = app.stage === "saved";
-  must(await ctx.supabase.from("applications").update({
-    employer_url: check.url,
-    stage: toPreparing ? "preparing" : app.stage,
-    awaiting_confirmation: app.applied_at ? false : true,
-    external_opened_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  }).eq("id", appId).eq("user_id", ctx.userId).select("id").single(), "record employer visit");
-  if (!app.external_opened_at || toPreparing) {
-    await logEvent(ctx, appId, "employer_site_opened", { from_stage: app.stage, to_stage: toPreparing ? "preparing" : app.stage, detail: { url: check.url } });
-  }
+  await getApp(ctx, appId);
+  const res = await ctx.supabase.rpc("record_external_open", { p_application_id: appId, p_url: check.url });
+  if (res.error) throw new Error("record employer visit: " + res.error.message);
   return check.url;
 }
 
@@ -229,6 +236,8 @@ export async function answerConfirmation(ctx: Ctx, appId: string, answer: Confir
     await logEvent(ctx, appId, "did_not_apply");
     return;
   }
-  // still_working: keep asking on later visits, but record the answer.
+  // still_working: stop asking for now; the question comes back the next time they open the employer's site.
+  must(await ctx.supabase.from("applications").update({ awaiting_confirmation: false, updated_at: new Date().toISOString() })
+    .eq("id", appId).eq("user_id", ctx.userId).select("id").single(), "update");
   await logEvent(ctx, appId, "still_working");
 }

@@ -33,23 +33,11 @@ export async function getApprovedProfile(ctx: Ctx) {
   return approved;
 }
 
-async function nextVersion(ctx: Ctx) {
-  const { data } = await ctx.supabase.from("profile_versions").select("version").eq("user_id", ctx.userId)
-    .order("version", { ascending: false }).limit(1);
-  return (data?.[0]?.version ?? 0) + 1;
-}
-
-/** Replace any existing draft with a new one. */
+/** Replace any existing draft with a new one, atomically (one database function, under a per-user lock). */
 async function writeDraft(ctx: Ctx, data: ProfileData, preferences: Preferences, warnings: string[], sourceCvId: string | null) {
-  await ctx.supabase.from("profile_versions").delete().eq("user_id", ctx.userId).eq("status", "draft");
-  const row = must(
-    await ctx.supabase.from("profile_versions").insert({
-      user_id: ctx.userId, version: await nextVersion(ctx), status: "draft",
-      data, preferences, warnings, source_cv_id: sourceCvId,
-    }).select("*").single(),
-    "save draft",
-  );
-  return hydrate(row);
+  const res = await ctx.supabase.rpc("replace_profile_draft", { p_data: data, p_preferences: preferences, p_warnings: warnings, p_source_cv_id: sourceCvId });
+  if (res.error) throw new Error("save draft: " + res.error.message);
+  return hydrate(res.data as Record<string, unknown>);
 }
 
 /** Per-user limits, also enforced by the database and storage policies (see the account-safety migration). */
@@ -129,13 +117,9 @@ export async function approveDraft(ctx: Ctx) {
   if (draft.data.facts.length === 0 && draft.data.skills.length === 0) {
     throw new UserError("Add at least one experience line or skill before approving.");
   }
-  must(
-    await ctx.supabase.from("profile_versions").update({ status: "approved", approved_at: new Date().toISOString() })
-      .eq("id", draft.id).eq("status", "draft").select("id").single(),
-    "approve profile",
-  );
-  const trial = await ctx.supabase.rpc("start_trial_if_needed");
-  if (trial.error) throw new Error("start trial: " + trial.error.message);
+  // Approval and the start of the free period happen together, in one database function.
+  const res = await ctx.supabase.rpc("approve_profile_draft", { p_id: draft.id });
+  if (res.error) throw new Error("approve profile: " + res.error.message);
 }
 
 export async function getAccount(ctx: Ctx) {

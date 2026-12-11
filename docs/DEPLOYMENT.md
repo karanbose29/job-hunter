@@ -44,8 +44,9 @@ Do not send Job Hunter mail through the Google account: it belongs to a differen
 
 ### Shipping a change
 
-1. Open a pull request into `main`. Vercel builds a preview (visible only to the Vercel account) and adds a check to the PR.
-2. Merge when the check passes. Vercel deploys `main` to job-hunter.tech within about a minute.
+1. Open a pull request into `main`. GitHub Actions runs lint, types, unit tests and the build, then the database and browser tests against a throwaway local Supabase (`.github/workflows/ci.yml`). Vercel builds a preview and adds its own check.
+2. Merge when all checks pass. Vercel deploys `main` to job-hunter.tech within about a minute.
+3. If the change includes a migration, apply it to production first (below), with the founder's go-ahead.
 
 ### Changing the database
 
@@ -64,7 +65,9 @@ npx supabase migration list --remote      # confirm local and remote match
 
 ### Not done yet
 
-- Vercel Hobby is non-commercial only. Move to Pro (US$20/month) before charging users or submitting, with the founder's approval.
+- Vercel Hobby is non-commercial only. The founder decided (10 Dec) to move to Pro (about US$20/month) when the app is ready, before launch.
+- **Preview deployments use the production database**, because the Preview environment has the same two variables. A preview is only visible to the Vercel account, but its code can read and write live data for whoever signs in to it. Options: a second free Supabase project for previews (needs the founder), or turning previews off. Until then, do not sign in to previews of unreviewed code with a real account.
+- Branch protection (require CI before merge) is a GitHub setting for the founder to turn on.
 - The reviewer journey in ACCEPTANCE.md has been run locally; on production only sign-up, email confirmation and sign-in have been checked so far.
 
 ## Rollback and restore

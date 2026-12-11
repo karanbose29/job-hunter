@@ -25,7 +25,7 @@ export async function addJobAction(formData: FormData) {
     const { job } = await addJob(c, {
       title: get("title"), company: get("company"), location: get("location"), source_url: get("source_url"),
       compensation: get("compensation"), description: get("description"),
-    });
+    }, get("request_id"));
     jobId = job.id;
   }, undefined, () => `/jobs/${jobId}`);
 }
@@ -53,7 +53,7 @@ export async function confirmAction(formData: FormData) {
   const answer = String(formData.get("answer")) as ConfirmationAnswer;
   const messages: Record<ConfirmationAnswer, string> = {
     submitted: "Marked as applied (confirmed by you).",
-    still_working: "OK, we will ask again later.",
+    still_working: "OK. We will ask again the next time you open the employer's site.",
     did_not_apply: "Noted. The card stays in Preparing.",
   };
   await runAction(back(formData, "/track"), messages[answer] ?? "Saved.", async () => {

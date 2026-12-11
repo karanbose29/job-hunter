@@ -12,7 +12,8 @@ export default async function TrackPage({ searchParams }: PageProps<"/track">) {
   const sp = await searchParams;
   const { supabase, user } = await requireUser();
   const ctx = { supabase, userId: user.id };
-  const [{ approved, draft }, cards, account] = await Promise.all([getProfileState(ctx), listBoard(ctx), getAccount(ctx)]);
+  const [{ approved, draft }, board, account] = await Promise.all([getProfileState(ctx), listBoard(ctx), getAccount(ctx)]);
+  const cards = board.cards;
   if (!approved && !draft && cards.length === 0) redirect("/profile");
   const pending = cards.filter((c) => c.awaiting_confirmation);
   const ends = trialEndsAt(account?.trial_started_at ?? null);
@@ -32,6 +33,9 @@ export default async function TrackPage({ searchParams }: PageProps<"/track">) {
         </p>
       )}
       <ConfirmBanner cards={pending} back="/track" />
+      {board.total > cards.length && (
+        <p className="notice notice-warn mb-4">Showing your {cards.length} most recently updated applications out of {board.total}. Close or delete old ones to see the rest.</p>
+      )}
       {cards.length === 0 ? (
         <div className="card text-center py-10 space-y-3">
           <p>No applications yet.</p>
