@@ -78,3 +78,33 @@ body {
 h1 { font-size: 1.5rem; font-weight: 700; }
 h2 { font-size: 1.125rem; font-weight: 700; }
 a.link { color: var(--accent); text-decoration: underline; }
+
+/* Profile page (approved design: "Quiet ledger", layout A) */
+:root { --line: #e7e5e4; --warn-bg: #fef3c7; --warn-ink: #854d0e; }
+@media (prefers-color-scheme: dark) { :root { --line: #292524; --warn-bg: #422006; --warn-ink: #fde68a; } }
+.profile-sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0 1.5rem; }
+.profile-sec { padding: 1.25rem 0; border-top: 1px solid var(--line); }
+.profile-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 2px 20px; }
+.profile-date { font-size: 0.8125rem; color: var(--muted); font-variant-numeric: tabular-nums; padding-top: 2px; }
+.profile-flag { color: var(--warn-ink); background: var(--warn-bg); padding: 0 6px; border-radius: 4px; }
+.profile-warn { color: var(--warn-ink); }
+.btn-link { border: 0; background: none; color: var(--accent); padding: 0 0.25rem; min-height: 2rem; font-weight: 500; }
+.btn-link:hover { background: none; text-decoration: underline; }
+.ta-grow { field-sizing: content; min-height: 2.75rem; resize: vertical; line-height: 1.45; }
+.profile-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; align-items: start; }
+.fade-in { animation: jh-fade 140ms ease-out; }
+.slide-up { animation: jh-up 140ms ease-out; }
+@keyframes jh-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes jh-up { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .fade-in, .slide-up { animation: none; } }
+@media (pointer: coarse) { .btn { min-height: 44px; } }
+@media (max-width: 599px) {
+  .profile-sheet { padding: 0 1rem; }
+  .profile-row { grid-template-columns: minmax(0, 1fr); }
+  .profile-row .profile-date { order: 2; }
+  .profile-line { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .profile-line .btn { justify-self: end; border: 0; background: none; color: var(--accent); }
+}
+.profile-page h1 { font-size: 1.625rem; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; }
+.profile-page h2 { font-size: 0.9375rem; font-weight: 600; }
+.profile-role + .profile-role { border-top: 1px solid var(--soft); }
