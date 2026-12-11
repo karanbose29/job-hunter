@@ -393,6 +393,20 @@
         "skip_nonce_check": false,
         // If enabled, it will allow the user to successfully authenticate when the provider does not return an email address.
         "email_optional": false
+      },
+      // Local only: placeholder ids so the login page shows these buttons and the browser tests can
+      // check the redirect. They cannot complete a real sign-in. Production keys live in the
+      // Supabase dashboard (Authentication → Sign In / Providers), never in this file.
+      "google": {
+        "enabled": true,
+        "client_id": "local-placeholder.apps.googleusercontent.com",
+        "secret": "local-placeholder",
+        "skip_nonce_check": true
+      },
+      "linkedin_oidc": {
+        "enabled": true,
+        "client_id": "local-placeholder",
+        "secret": "local-placeholder"
       }
     },
 

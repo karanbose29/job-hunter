@@ -11,6 +11,7 @@ export default function PrivacyPage() {
       <h2>What we keep</h2>
       <ul className="list-disc pl-5 space-y-1">
         <li>Your email address and password. The password is stored only as a hash by our sign-in provider.</li>
+        <li>If you sign in with Google or LinkedIn: your name, email address and profile picture link from that account. We do not get your Google or LinkedIn password, contacts or posts, and we do not post anything for you.</li>
         <li>CV files you upload and the text we read from them.</li>
         <li>Your profile and preferences, including each version you approve.</li>
         <li>Jobs you add, your application stages, notes, next actions and their history.</li>
@@ -29,6 +30,7 @@ export default function PrivacyPage() {
       <ul className="list-disc pl-5 space-y-1">
         <li><strong>Supabase</strong> stores the database, your CV files and sign-in, in Mumbai, India.</li>
         <li><strong>Vercel</strong> runs the website. Your requests pass through its servers, which may be outside India, and it keeps short-lived request logs.</li>
+        <li><strong>Google</strong> and <strong>LinkedIn</strong>, only if you choose to sign in with them. They learn that you signed in to Job Hunter.</li>
         <li><strong>Resend</strong> sends account emails such as sign-up confirmation and password reset. It receives your email address and the email it sends.</li>
       </ul>
 
