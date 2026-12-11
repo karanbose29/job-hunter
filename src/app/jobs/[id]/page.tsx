@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ConfirmBanner } from "@/components/ConfirmBanner";
+import { ConfirmBanner, ConfirmSubmitted } from "@/components/ConfirmBanner";
 import { Flash } from "@/components/Flash";
 import { HandoffPanel } from "@/components/HandoffPanel";
 import { OpenEmployerSite } from "@/components/OpenEmployerSite";
 import { Pager } from "@/components/Pager";
 import { StageForm } from "@/components/StageForm";
 import { requireUser } from "@/lib/auth";
-import { getJobWithApplication, listTimeline } from "@/lib/services/applications";
+import { bannerDue, getJobWithApplication, listTimeline, needsConfirmation } from "@/lib/services/applications";
 import { latestAssessment, listDocuments, type DocumentVersion, type SourceFact } from "@/lib/services/documents";
 import { getApprovedProfile } from "@/lib/services/profile";
 import { STAGE_LABEL } from "@/lib/services/types";
@@ -55,6 +55,8 @@ function DocumentCard({ doc, jobId, currentJob }: { doc: DocumentVersion; jobId:
   );
   const changedNote = jobChanged ? (
     <p className="notice notice-warn">Prepared for this job as it was then: {snap.title} at {snap.company}{snap.location ? `, ${snap.location}` : ""}. The job has been edited since.</p>
+  ) : !snap ? (
+    <p className="hint">Prepared before Job Hunter recorded the job&apos;s details with each document, so we cannot show which version of the job it was written for. Downloads name the job as it is now.</p>
   ) : null;
   if (doc.status === "approved") {
     return (
@@ -144,7 +146,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
         <p className="text-muted">{job.company}{job.location ? ` · ${job.location}` : ""}{job.compensation ? ` · ${job.compensation}` : ""}</p>
       </div>
       <Flash ok={sp.ok} err={sp.err} />
-      {app && <ConfirmBanner cards={app.awaiting_confirmation ? [{ ...app, job: { id: job.id, title: job.title, company: job.company, location: job.location } }] : []} back={back} />}
+      {app && bannerDue(app) && <ConfirmBanner cards={[{ ...app, job: { id: job.id, title: job.title, company: job.company, location: job.location } }]} back={back} />}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
         <div className="space-y-6">
@@ -217,9 +219,9 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
             <div className="card space-y-3">
               <h2>Application</h2>
               <p><span className="pill">{STAGE_LABEL[app.stage]}</span>{app.closed_reason ? <span className="hint"> · {app.closed_reason}</span> : null}</p>
-              {app.applied_provenance && (
-                <p className="hint">{app.applied_provenance === "candidate_confirmed" ? "You confirmed you submitted this application." : "Moved to Applied by hand."}</p>
-              )}
+              {app.applied_provenance === "candidate_confirmed" && <p className="hint">You confirmed you submitted this application.</p>}
+              {app.applied_provenance === "manual_move" && <p className="hint">Moved to Applied by hand.</p>}
+              {needsConfirmation(app) && !bannerDue(app) && <ConfirmSubmitted applicationId={app.id} back={back} />}
               <StageForm applicationId={app.id} stage={app.stage} back={back} />
               <OpenEmployerSite applicationId={app.id} defaultUrl={app.employer_url ?? job.source_url ?? ""} />
             </div>

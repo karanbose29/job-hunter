@@ -220,25 +220,21 @@ export async function approveDocument(ctx: Ctx, docId: string, acceptedIdx: numb
  */
 export async function setDocumentUsed(ctx: Ctx, docId: string, used: boolean) {
   if (!isUuid(docId)) throw new UserError("Document not found.");
-  const doc = maybe(await ctx.supabase.from("document_versions").select("id, job_id, status").eq("id", docId).eq("user_id", ctx.userId).maybeSingle(), "load document") as Pick<DocumentVersion, "id" | "job_id" | "status"> | null;
-  if (!doc) throw new UserError("Document not found.");
-  if (doc.status !== "approved") throw new UserError("Approve this document first.");
-  must(await ctx.supabase.from("document_versions").update({ usage_label: used ? "submitted" : "prepared" })
-    .eq("id", docId).eq("user_id", ctx.userId).eq("status", "approved").select("id").single(), "update document use");
-  const app = maybe(await ctx.supabase.from("applications").select("id").eq("job_id", doc.job_id).eq("user_id", ctx.userId).maybeSingle(), "load application") as { id: string } | null;
-  if (app) {
-    const ev = await ctx.supabase.from("application_events").insert({
-      user_id: ctx.userId, application_id: app.id, kind: used ? "document_marked_used" : "document_unmarked",
-      provenance: "candidate_reported", detail: { document_id: docId },
-    });
-    if (ev.error) throw new Error("log event: " + ev.error.message);
+  // The label and the history entry change together; setting the same value again logs nothing.
+  const res = await ctx.supabase.rpc("set_document_used", { p_document_id: docId, p_used: used });
+  if (res.error) {
+    if (/document not found/.test(res.error.message)) throw new UserError("Document not found.");
+    if (/approve this document first/.test(res.error.message)) throw new UserError("Approve this document first.");
+    throw new Error("update document use: " + res.error.message);
   }
 }
 
 export function renderDocumentText(doc: DocumentVersion, currentTitle: string, currentCompany: string) {
   const jobTitle = doc.content.job?.title ?? currentTitle;
   const company = doc.content.job?.company ?? currentCompany;
-  const head = `${doc.kind === "cover_letter" ? "Cover letter" : "CV wording changes"} for ${jobTitle} at ${company}\n` +
+  // Older documents did not record the job's details; say so rather than present today's details as history.
+  const unrecorded = doc.content.job ? "" : " (the job as it is listed now; its details when this was prepared were not recorded)";
+  const head = `${doc.kind === "cover_letter" ? "Cover letter" : "CV wording changes"} for ${jobTitle} at ${company}${unrecorded}\n` +
     `Status: ${doc.usage_label === "submitted" ? "You marked this as used in your application" : "Prepared (you have not marked it as used)"}\n` +
     `Generated with: ${doc.origin === "external_ai" ? `the candidate's own AI app${doc.reported_provider ? ` (${doc.reported_provider}, reported by the candidate)` : ""}` : "manual"}\n\n`;
   const c = doc.content;
