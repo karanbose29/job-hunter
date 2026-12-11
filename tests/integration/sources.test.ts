@@ -8,7 +8,9 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
 import { deleteAccount, exportAll } from "@/lib/services/account";
 import { deleteJob } from "@/lib/services/applications";
-import { addSource, checkSource, dismissFound, listFound, listSources, removeSource, saveFound } from "@/lib/services/sources";
+import { addSource, checkSource, dismissFound, listFound, listSources, refreshMatches, removeSource, saveFound } from "@/lib/services/sources";
+import { approveDraft, saveDraft, startManualDraft } from "@/lib/services/profile";
+import { preferencesSchema, profileDataSchema } from "@/lib/profile";
 import { UserError } from "@/lib/services/types";
 import type { Fetcher } from "@/lib/sources/boards";
 
@@ -201,5 +203,88 @@ describe("B2 sources", () => {
     await deleteAccount(C);
     expect((await admin.from("job_sources").select("id").eq("user_id", C.userId)).data).toEqual([]);
     expect((await admin.from("found_jobs").select("id").eq("user_id", C.userId)).data).toEqual([]);
+  });
+});
+
+describe("B3 matching found jobs", () => {
+  async function approve(u: U, prefs: Record<string, string>) {
+    await startManualDraft(u);
+    await saveDraft(u, profileDataSchema.parse({ full_name: "Synthetic Candidate", location: "Bengaluru", facts: [{ id: "F1", kind: "experience", text: "Product manager for payments, 2018 to 2026" }] }), preferencesSchema.parse(prefs));
+    await approveDraft(u);
+  }
+  const board = JSON.stringify([
+    { id: "m-1", text: "Senior Product Manager", hostedUrl: "https://jobs.lever.co/x/m-1", categories: { location: "Bengaluru" }, workplaceType: "hybrid", salaryRange: { currency: "INR", interval: "per-year-salary", min: 4500000, max: 6000000 } },
+    { id: "m-2", text: "Product Manager", hostedUrl: "https://jobs.lever.co/x/m-2", categories: { location: "Mumbai" }, workplaceType: "hybrid" },
+    { id: "m-3", text: "Data Engineer", hostedUrl: "https://jobs.lever.co/x/m-3", categories: { location: "Bengaluru" }, workplaceType: "hybrid" },
+  ]);
+
+  it("matches each posting with reasons, filters by match, and keeps unknowns visible", async () => {
+    const M = await makeUser();
+    const s = await addSource(M, { board: "lever:match-test", company: "Match Co" });
+    await checkSource(M, s.id, serve(board));
+    expect(await refreshMatches(M)).toEqual({ profileVersion: null, stale: 0 });
+
+    await approve(M, { desired_roles: "Product Manager", locations: "Bangalore", work_arrangement: "hybrid", salary_preference: "₹40 LPA" });
+    const r = await refreshMatches(M);
+    expect(r.stale).toBe(0);
+    const rows = (await listFound(M, { source: s.id })).rows;
+    const by = Object.fromEntries(rows.map((f) => [f.external_id, f]));
+    expect(by["m-1"].match_level).toBe("meets");
+    expect(by["m-1"].match!.to_check).toBe(0);
+    expect(by["m-2"].match_level).toBe("misses");
+    expect(by["m-2"].match!.criteria.find((c) => c.topic === "Location")!.result).toBe("misses");
+    expect(by["m-3"].match_level).toBe("misses");
+    expect(by["m-1"].match_profile_version).toBe(r.profileVersion);
+
+    expect((await listFound(M, { source: s.id, match: "meets" })).rows.map((f) => f.external_id)).toEqual(["m-1"]);
+    expect((await listFound(M, { source: s.id, match: "misses" })).rows).toHaveLength(2);
+  });
+
+  it("recomputes after a new approved profile or a changed posting, and only then", async () => {
+    const M = await makeUser();
+    const s = await addSource(M, { board: "lever:rematch-test", company: "Rematch Co" });
+    await checkSource(M, s.id, serve(board));
+    await approve(M, { desired_roles: "Product Manager", locations: "Bangalore", work_arrangement: "hybrid", salary_preference: "₹40 LPA" });
+    await refreshMatches(M);
+
+    // Same postings again: matches stay current.
+    await rewind(s.id);
+    await checkSource(M, s.id, serve(board));
+    const unchanged = await M.supabase.from("found_jobs").select("id").eq("source_id", s.id).is("match_profile_version", null);
+    expect(unchanged.data).toEqual([]);
+
+    // Mumbai posting moves to Bengaluru: only that one goes stale, then matches.
+    await rewind(s.id);
+    await checkSource(M, s.id, serve(board.replace('"Mumbai"', '"Bengaluru"')));
+    const stale = await M.supabase.from("found_jobs").select("external_id").eq("source_id", s.id).is("match_profile_version", null);
+    expect(stale.data).toEqual([{ external_id: "m-2" }]);
+    await refreshMatches(M);
+    expect((await listFound(M, { source: s.id, match: "meets" })).rows.map((f) => f.external_id).sort()).toEqual(["m-1", "m-2"]);
+
+    // New preferences: everything is matched again against the new version.
+    await approve(M, { desired_roles: "Data Engineer", locations: "Bangalore", work_arrangement: "hybrid", salary_preference: "" });
+    const r2 = await refreshMatches(M);
+    const rows = (await listFound(M, { source: s.id })).rows;
+    expect(rows.every((f) => f.match_profile_version === r2.profileVersion)).toBe(true);
+    expect(rows.find((f) => f.external_id === "m-3")!.match_level).toBe("meets");
+  });
+
+  it("refuses matches for another candidate's postings or profile", async () => {
+    const M = await makeUser();
+    const s = await addSource(M, { board: "lever:match-private", company: "Private Match Co" });
+    await checkSource(M, s.id, serve(board));
+    await approve(M, { desired_roles: "Product Manager" });
+    const { profileVersion } = await refreshMatches(M);
+    const theirs = (await listFound(M, { source: s.id })).rows[0];
+
+    const N = await makeUser();
+    await approve(N, { desired_roles: "Anything" });
+    const nProfile = (await N.supabase.from("profile_versions").select("id").eq("status", "approved").single()).data!.id;
+    const forged = await N.supabase.rpc("record_matches", { p_profile_version: nProfile, p_items: [{ id: theirs.id, level: "misses", match: {} }] });
+    expect(forged.data).toBe(0);
+    const borrowed = await N.supabase.rpc("record_matches", { p_profile_version: profileVersion, p_items: [] });
+    expect(borrowed.error?.message).toMatch(/profile not found/);
+    const after = (await listFound(M, { source: s.id })).rows.find((f) => f.id === theirs.id)!;
+    expect(after.match_level).toBe(theirs.match_level);
   });
 });

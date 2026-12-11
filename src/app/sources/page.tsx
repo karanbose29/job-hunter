@@ -5,7 +5,8 @@ import { Pager } from "@/components/Pager";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireUser } from "@/lib/auth";
 import { PROVIDER_LABEL } from "@/lib/sources/boards";
-import { listFound, listSources, sourcesEnabled, type FeedFilter, type FoundJob, type JobSource } from "@/lib/services/sources";
+import { listFound, listSources, refreshMatches, sourcesEnabled, type FeedFilter, type FoundJob, type JobSource } from "@/lib/services/sources";
+import { MATCH_LABEL, type Criterion } from "@/lib/fit/match";
 import { addSourceAction, checkSourceAction, dismissAction, removeSourceAction, saveFoundAction } from "./actions";
 
 export const metadata = { title: "Find jobs · Job Hunter" };
@@ -15,6 +16,11 @@ const SHOW: { key: NonNullable<FeedFilter["show"]>; label: string }[] = [
 ];
 const date = (s: string | null) => (s ? new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");
 const WORKPLACE = { remote: "Remote", hybrid: "Hybrid", onsite: "On site" } as const;
+const MATCHES: { key: NonNullable<FeedFilter["match"]> | ""; label: string }[] = [
+  { key: "", label: "All" }, { key: "fits", label: "Matches or partly" }, { key: "meets", label: "Matches your preferences" },
+  { key: "partly", label: "Partly matches" }, { key: "misses", label: "Outside your preferences" },
+];
+const RESULT: Record<Criterion["result"], string> = { meets: "Yes", partly: "Partly", misses: "No", unknown: "Check" };
 
 export default async function SourcesPage({ searchParams }: PageProps<"/sources">) {
   if (!sourcesEnabled()) notFound();
@@ -23,12 +29,15 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
   const c = { supabase, userId: user.id };
   const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
   const show = (SHOW.find((s) => s.key === one("show"))?.key ?? "open") as NonNullable<FeedFilter["show"]>;
-  const filter: FeedFilter = { q: one("q"), source: one("source"), show };
+  const match = MATCHES.find((m) => m.key && m.key === one("match"))?.key || undefined;
+  const filter: FeedFilter = { q: one("q"), source: one("source"), show, match };
+  // Matching is a convenience: if it cannot run (for example during account deletion), the list still shows.
+  const matching = await refreshMatches(c).catch(() => ({ profileVersion: null, stale: 0, failed: true as const }));
   const [sources, feed] = await Promise.all([listSources(c), listFound(c, filter, one("page"), one("page_dir") === "newer" ? "newer" : "older")]);
   const bySource = new Map(sources.map((s) => [s.id, s]));
   const here = (() => {
     const q = new URLSearchParams();
-    for (const k of ["q", "source", "show", "page", "page_dir"]) { const v = one(k); if (v) q.set(k, v); }
+    for (const k of ["q", "source", "show", "match", "page", "page_dir"]) { const v = one(k); if (v) q.set(k, v); }
     const s = q.toString();
     return s ? `/sources?${s}` : "/sources";
   })();
@@ -82,8 +91,18 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
               {SHOW.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
             </select>
           </label>
+          <label className="block">
+            <span className="label">Match</span>
+            <select name="match" defaultValue={match ?? ""} className="input">
+              {MATCHES.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+            </select>
+          </label>
           <button className="btn">Apply</button>
         </form>
+        {!matching.profileVersion && !("failed" in matching) && (
+          <p className="notice notice-warn">Approve your <Link href="/profile" className="link">profile</Link>, with the roles, locations, work arrangement and pay you want, to see how each job matches.</p>
+        )}
+        {matching.stale > 0 && <p className="hint text-sm">{matching.stale} jobs are still being matched. Reload to see them.</p>}
         {feed.rows.length === 0 ? (
           <p className="card hint">{sources.length === 0 ? "Follow a company's job board to see its open roles here." : "No jobs match. Check a board, or change the search."}</p>
         ) : (
@@ -129,6 +148,7 @@ function FoundRow({ f, source, back }: { f: FoundJob; source?: JobSource; back: 
         <span className="hint text-sm">Found {date(f.first_seen_at)}{f.published_at ? ` · posted ${date(f.published_at)}` : ""}</span>
       </div>
       <p className="text-sm">{f.company}{facts.length ? ` · ${facts.join(" · ")}` : ""}</p>
+      {f.match && <MatchLine m={f.match} />}
       {f.summary && <p className="text-sm hint line-clamp-3">{f.summary}</p>}
       {f.gone_at && <p className="text-sm notice notice-warn">No longer listed on the board since {date(f.gone_at)}.</p>}
       <div className="flex flex-wrap items-center gap-2">
@@ -155,5 +175,27 @@ function FoundRow({ f, source, back }: { f: FoundJob; source?: JobSource; back: 
         {source && <span className="hint text-xs">via {PROVIDER_LABEL[source.provider]}</span>}
       </div>
     </li>
+  );
+}
+
+function MatchLine({ m }: { m: NonNullable<FoundJob["match"]> }) {
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer">
+        <span className="pill">{MATCH_LABEL[m.level]}</span>
+        {m.to_check > 0 && <span className="hint"> · {m.to_check} to check</span>}
+        <span className="hint"> · why</span>
+      </summary>
+      <dl className="mt-2 grid grid-cols-[auto_auto_1fr] gap-x-3 gap-y-1">
+        {m.criteria.map((c) => (
+          <div key={c.topic} className="contents">
+            <dt className="font-medium">{c.topic}</dt>
+            <dd className={c.result === "misses" ? "text-bad" : c.result === "meets" ? "text-ok" : "hint"}>{RESULT[c.result]}</dd>
+            <dd className="hint">{c.note}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="hint text-xs mt-1">Based only on what the posting and your approved preferences state. It does not predict interviews or offers.</p>
+    </details>
   );
 }

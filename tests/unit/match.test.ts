@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { matchPosting, parsePay, rolePhrases, type PostingFacts } from "@/lib/fit/match";
+import { emptyProfile, preferencesSchema, type Preferences } from "@/lib/profile";
+
+const profile = { ...emptyProfile(), location: "Bengaluru" };
+const prefs = (p: Partial<Preferences> = {}) => preferencesSchema.parse({ desired_roles: "Product Manager, Program Manager", locations: "Bangalore, Pune", work_arrangement: "hybrid", salary_preference: "₹40 LPA", ...p });
+const job = (j: Partial<PostingFacts> = {}): PostingFacts => ({ title: "Senior Product Manager, Payments", location: "Bengaluru, India", workplace: "hybrid", compensation: "₹45L - ₹60L", ...j });
+const crit = (m: ReturnType<typeof matchPosting>, topic: string) => m.criteria.find((c) => c.topic === topic)!;
+
+describe("B3 pay reading", () => {
+  it("reads common Indian and international formats", () => {
+    expect(parsePay("₹40L - ₹55L")).toEqual({ currency: "INR", min: 4_000_000, max: 5_500_000, period: "year" });
+    expect(parsePay("40 LPA")).toEqual({ currency: "INR", min: 4_000_000, max: 4_000_000, period: "year" });
+    expect(parsePay("INR 3,000,000 to 4,500,000 per-year-salary")).toMatchObject({ currency: "INR", min: 3_000_000, max: 4_500_000 });
+    expect(parsePay("$172K - $280K")).toEqual({ currency: "USD", min: 172_000, max: 280_000, period: "year" });
+    expect(parsePay("Rs 2.5 lakh per month")).toEqual({ currency: "INR", min: 250_000, max: 250_000, period: "month" });
+    expect(parsePay("₹1.2 Cr")).toMatchObject({ min: 12_000_000 });
+  });
+
+  it("leaves unreadable pay unknown", () => {
+    for (const t of ["competitive", "40", "$50 per hour", "DOE", ""]) expect(parsePay(t), t).toBeNull();
+  });
+});
+
+describe("B3 matching", () => {
+  it("meets when role, place, arrangement and pay all match", () => {
+    const m = matchPosting(job(), profile, prefs());
+    expect(m.level).toBe("meets");
+    expect(m.criteria.map((c) => c.result)).toEqual(["meets", "meets", "meets", "meets"]);
+    expect(m.to_check).toBe(0);
+  });
+
+  it("splits desired roles and keeps seniority from blocking a match", () => {
+    expect(rolePhrases("Product Manager; Program Manager or Head of Ops")).toEqual(["Product Manager", "Program Manager", "Head of Ops"]);
+    expect(crit(matchPosting(job({ title: "Program Manager II" }), profile, prefs()), "Role").result).toBe("meets");
+    expect(crit(matchPosting(job({ title: "Product Lead" }), profile, prefs()), "Role").result).toBe("partly");
+    expect(crit(matchPosting(job({ title: "Data Engineer" }), profile, prefs()), "Role").result).toBe("misses");
+  });
+
+  it("never relaxes pay: below is a miss, another currency is unknown, a range reaching it only at the top is partial", () => {
+    expect(crit(matchPosting(job({ compensation: "₹25L - ₹35L" }), profile, prefs()), "Pay").result).toBe("misses");
+    expect(matchPosting(job({ compensation: "₹25L - ₹35L" }), profile, prefs()).level).toBe("misses");
+    const usd = crit(matchPosting(job({ compensation: "$172K - $280K" }), profile, prefs()), "Pay");
+    expect(usd.result).toBe("unknown");
+    expect(usd.note).toMatch(/Not converted/);
+    expect(crit(matchPosting(job({ compensation: "₹30L - ₹45L" }), profile, prefs()), "Pay").result).toBe("partly");
+    expect(crit(matchPosting(job({ compensation: "Rs 4 lakh per month" }), profile, prefs()), "Pay").result).toBe("meets");
+    expect(crit(matchPosting(job({ compensation: null }), profile, prefs()), "Pay").result).toBe("unknown");
+    expect(crit(matchPosting(job(), profile, prefs({ salary_preference: "good pay" })), "Pay").note).toMatch(/could not be read/);
+  });
+
+  it("keeps unknowns unknown and counts them as things to check, not matches", () => {
+    const m = matchPosting(job({ location: null, workplace: null, compensation: null }), profile, prefs());
+    expect(m.criteria.slice(1).map((c) => c.result)).toEqual(["unknown", "unknown", "unknown"]);
+    expect(m.level).toBe("meets");
+    expect(m.to_check).toBe(3);
+    const blank = matchPosting(job(), profile, preferencesSchema.parse({}));
+    expect(blank.criteria.map((c) => c.result)).toEqual(["unknown", "meets", "unknown", "unknown"]);
+    expect(blank.level).toBe("partly");
+  });
+
+  it("checks location and remote eligibility only from what is stated", () => {
+    expect(crit(matchPosting(job({ location: "Mumbai" }), profile, prefs()), "Location").result).toBe("misses");
+    expect(crit(matchPosting(job({ location: "Remote (India)", workplace: "remote" }), profile, prefs()), "Location").result).toBe("meets");
+    expect(crit(matchPosting(job({ location: "Remote (US)", workplace: "remote" }), profile, prefs()), "Location").result).toBe("unknown");
+    expect(crit(matchPosting(job({ location: "Pune" }), profile, prefs({ locations: "" })), "Location").result).toBe("misses");
+    expect(crit(matchPosting(job({ location: "Pune" }), { ...profile, location: "" }, prefs({ locations: "" })), "Location").result).toBe("unknown");
+  });
+
+  it("compares work arrangement exactly", () => {
+    expect(crit(matchPosting(job({ workplace: "onsite" }), profile, prefs()), "Work arrangement").result).toBe("misses");
+    expect(crit(matchPosting(job({ workplace: "onsite" }), profile, prefs({ work_arrangement: "any" })), "Work arrangement").result).toBe("meets");
+    expect(crit(matchPosting(job(), profile, prefs({ work_arrangement: "" })), "Work arrangement").result).toBe("unknown");
+  });
+});

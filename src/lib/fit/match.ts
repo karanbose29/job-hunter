@@ -1,0 +1,141 @@
+/**
+ * Explained matching of a found posting against the candidate's approved preferences.
+ * Uses only what both sides state. Anything missing or unreadable is "unknown" and is shown as
+ * something to check; it is never counted as a match. Pay is never converted between currencies
+ * and never relaxed. This is not a prediction of interviews or hiring.
+ */
+import type { Preferences, ProfileData } from "@/lib/profile";
+import { places, terms } from "./assess";
+
+export const MATCH_METHOD = "preferences_v1";
+
+export type CriterionResult = "meets" | "partly" | "misses" | "unknown";
+export type Criterion = { topic: "Role" | "Location" | "Work arrangement" | "Pay"; result: CriterionResult; note: string };
+export type MatchLevel = "meets" | "partly" | "misses";
+export type Match = { method: typeof MATCH_METHOD; level: MatchLevel; criteria: Criterion[]; to_check: number };
+
+export type PostingFacts = {
+  title: string;
+  location: string | null;
+  workplace: "remote" | "hybrid" | "onsite" | null;
+  compensation: string | null;
+};
+
+/** "Product Manager, Program Manager; Head of Ops" → separate role phrases. */
+export function rolePhrases(desired: string): string[] {
+  return desired.split(/[,;/\n|]|\bor\b/i).map((s) => s.trim()).filter((s) => terms(s).length > 0).slice(0, 10);
+}
+
+// Seniority words are compared separately: "Senior Product Manager" is still a Product Manager role.
+const SENIORITY = new Set(["senior", "sr", "junior", "jr", "lead", "principal", "staff", "associate", "head", "chief", "director", "vp", "vice", "president", "manager", "intern"]);
+
+function roleCriterion(title: string, desired: string): Criterion {
+  const phrases = rolePhrases(desired);
+  if (phrases.length === 0) return { topic: "Role", result: "unknown", note: "Add the roles you want to your profile preferences to check this." };
+  const titleTerms = terms(title);
+  let best: { phrase: string; all: boolean; core: number } | null = null;
+  for (const p of phrases) {
+    const want = terms(p);
+    const all = want.every((t) => titleTerms.includes(t));
+    const coreWant = want.filter((t) => !SENIORITY.has(t));
+    const core = coreWant.filter((t) => titleTerms.includes(t)).length / Math.max(coreWant.length, 1);
+    if (!best || Number(all) > Number(best.all) || (all === best.all && core > best.core)) best = { phrase: p, all, core };
+  }
+  if (best!.all) return { topic: "Role", result: "meets", note: `Matches a role you want (${best!.phrase}).` };
+  if (best!.core >= 0.5) return { topic: "Role", result: "partly", note: `Related to a role you want (${best!.phrase}), but the title differs.` };
+  return { topic: "Role", result: "misses", note: `Not one of the roles you want (${phrases.join(", ")}).` };
+}
+
+function locationCriterion(job: PostingFacts, prefs: Preferences, profile: ProfileData): Criterion {
+  const loc = (job.location ?? "").trim();
+  const wantedText = prefs.locations.trim() || profile.location.trim();
+  const remote = job.workplace === "remote" || /\bremote\b/i.test(loc);
+  if (remote) {
+    if (/\bindia\b/i.test(loc)) return { topic: "Location", result: "meets", note: `Remote within India (${loc}).` };
+    return { topic: "Location", result: "unknown", note: loc ? `Remote (${loc}). Check that candidates in your country are eligible.` : "Remote, with no country stated. Check eligibility." };
+  }
+  if (!loc) return { topic: "Location", result: "unknown", note: "The posting has no location." };
+  const wanted = places(wantedText);
+  if (wanted.length === 0) return { topic: "Location", result: "unknown", note: "Add preferred locations to your profile to check this." };
+  if (places(loc).some((p) => wanted.includes(p))) {
+    return { topic: "Location", result: "meets", note: prefs.locations.trim() ? `In your preferred locations (${loc}).` : `Where you live (${loc}); you have not set preferred locations.` };
+  }
+  return { topic: "Location", result: "misses", note: `${loc} is not in ${prefs.locations.trim() ? "your preferred locations" : "where you live"} (${wantedText}).` };
+}
+
+function workplaceCriterion(job: PostingFacts, prefs: Preferences): Criterion {
+  const want = prefs.work_arrangement;
+  const label = { remote: "remote", hybrid: "hybrid", onsite: "on site" } as const;
+  if (!want) return { topic: "Work arrangement", result: "unknown", note: "Set your preferred work arrangement to check this." };
+  if (!job.workplace) return { topic: "Work arrangement", result: "unknown", note: "The posting does not say remote, hybrid or on site." };
+  if (want === "any" || want === job.workplace) return { topic: "Work arrangement", result: "meets", note: `${label[job.workplace][0].toUpperCase()}${label[job.workplace].slice(1)}, as you prefer.` };
+  return { topic: "Work arrangement", result: "misses", note: `The role is ${label[job.workplace]}; you prefer ${label[want]}.` };
+}
+
+// ---------- pay ----------
+
+export type Pay = { currency: string; min: number; max: number; period: "year" | "month" };
+const CURRENCY: [RegExp, string][] = [[/₹|\binr\b|\brs\.?\b|\blpa\b|\blakh|\blac\b|\bcrore|\bcr\b/i, "INR"], [/\$|\busd\b/i, "USD"], [/€|\beur\b/i, "EUR"], [/£|\bgbp\b/i, "GBP"], [/\bsgd\b/i, "SGD"], [/\baed\b/i, "AED"]];
+
+/**
+ * Read a pay figure or range: "₹40L - ₹55L", "INR 3,000,000 to 4,500,000 per-year-salary",
+ * "$172K - $280K", "40 LPA", "2.5 lakh per month". Returns null when the currency, the amount or
+ * an hourly/daily period makes it unreadable; callers treat that as unknown.
+ */
+export function parsePay(text: string): Pay | null {
+  const t = text.replace(/,/g, "").trim();
+  if (!t) return null;
+  const currency = CURRENCY.find(([re]) => re.test(t))?.[1];
+  if (!currency) return null;
+  if (/\b(hour|hourly|hr|day|daily|week|weekly)\b/i.test(t)) return null;
+  const period: Pay["period"] = /\b(month|monthly|per month|pm|p\.m\.)\b|\/\s*mo/i.test(t) ? "month" : "year";
+  const lpa = /\blpa\b/i.test(t);
+  const nums = [...t.matchAll(/(\d+(?:\.\d+)?)\s*(k|m|l|lakhs?|lacs?|lpa|cr|crores?|million)?\b/gi)]
+    .map(([, n, unit]) => {
+      const u = (unit ?? "").toLowerCase();
+      const mult = u === "k" ? 1e3 : u === "m" || u === "million" ? 1e6 : /^(l|lakh|lakhs|lac|lacs|lpa)$/.test(u) ? 1e5 : /^(cr|crore|crores)$/.test(u) ? 1e7 : lpa ? 1e5 : 1;
+      return Number(n) * mult;
+    })
+    .filter((n) => n >= 100);
+  if (nums.length === 0) return null;
+  return { currency, min: Math.min(...nums), max: Math.max(...nums), period };
+}
+
+const perYear = (p: Pay, n: number) => (p.period === "month" ? n * 12 : n);
+const fmt = (p: Pay, n: number) => `${p.currency} ${Math.round(n).toLocaleString(p.currency === "INR" ? "en-IN" : "en-US")} a year`;
+
+function payCriterion(job: PostingFacts, prefs: Preferences): Criterion {
+  const wantText = prefs.salary_preference.trim();
+  if (!wantText) return { topic: "Pay", result: "unknown", note: "Add your pay preference to check this." };
+  const want = parsePay(wantText);
+  if (!want) return { topic: "Pay", result: "unknown", note: `Your pay preference "${wantText}" could not be read. Write it like "₹40 LPA" or "$150K a year".` };
+  if (!job.compensation) return { topic: "Pay", result: "unknown", note: "The posting does not state pay." };
+  const offer = parsePay(job.compensation);
+  if (!offer) return { topic: "Pay", result: "unknown", note: `The posted pay (${job.compensation}) could not be compared.` };
+  if (offer.currency !== want.currency) return { topic: "Pay", result: "unknown", note: `Posted in ${offer.currency} (${job.compensation}); your preference is in ${want.currency}. Not converted.` };
+  const need = perYear(want, want.min);
+  const top = perYear(offer, offer.max);
+  const bottom = perYear(offer, offer.min);
+  if (top < need) return { topic: "Pay", result: "misses", note: `Posted up to ${fmt(offer, top)}, below your ${fmt(want, need)}.` };
+  if (bottom >= need) return { topic: "Pay", result: "meets", note: `Posted from ${fmt(offer, bottom)}, at or above your ${fmt(want, need)}.` };
+  return { topic: "Pay", result: "partly", note: `The posted range (${job.compensation}) reaches your ${fmt(want, need)} only at the top.` };
+}
+
+export function matchPosting(job: PostingFacts, profile: ProfileData, prefs: Preferences): Match {
+  const criteria = [
+    roleCriterion(job.title, prefs.desired_roles),
+    locationCriterion(job, prefs, profile),
+    workplaceCriterion(job, prefs),
+    payCriterion(job, prefs),
+  ];
+  const level: MatchLevel = criteria.some((c) => c.result === "misses") ? "misses"
+    : criteria[0].result === "meets" && criteria.every((c) => c.result !== "partly") ? "meets"
+    : "partly";
+  return { method: MATCH_METHOD, level, criteria, to_check: criteria.filter((c) => c.result === "unknown").length };
+}
+
+export const MATCH_LABEL: Record<MatchLevel, string> = {
+  meets: "Matches your preferences",
+  partly: "Partly matches",
+  misses: "Outside your preferences",
+};
