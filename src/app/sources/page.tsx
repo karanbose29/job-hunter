@@ -1,0 +1,159 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Flash } from "@/components/Flash";
+import { Pager } from "@/components/Pager";
+import { SubmitButton } from "@/components/SubmitButton";
+import { requireUser } from "@/lib/auth";
+import { PROVIDER_LABEL } from "@/lib/sources/boards";
+import { listFound, listSources, sourcesEnabled, type FeedFilter, type FoundJob, type JobSource } from "@/lib/services/sources";
+import { addSourceAction, checkSourceAction, dismissAction, removeSourceAction, saveFoundAction } from "./actions";
+
+export const metadata = { title: "Find jobs · Job Hunter" };
+
+const SHOW: { key: NonNullable<FeedFilter["show"]>; label: string }[] = [
+  { key: "open", label: "Open" }, { key: "saved", label: "Saved" }, { key: "dismissed", label: "Hidden" }, { key: "gone", label: "No longer listed" },
+];
+const date = (s: string | null) => (s ? new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");
+const WORKPLACE = { remote: "Remote", hybrid: "Hybrid", onsite: "On site" } as const;
+
+export default async function SourcesPage({ searchParams }: PageProps<"/sources">) {
+  if (!sourcesEnabled()) notFound();
+  const sp = await searchParams;
+  const { supabase, user } = await requireUser();
+  const c = { supabase, userId: user.id };
+  const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
+  const show = (SHOW.find((s) => s.key === one("show"))?.key ?? "open") as NonNullable<FeedFilter["show"]>;
+  const filter: FeedFilter = { q: one("q"), source: one("source"), show };
+  const [sources, feed] = await Promise.all([listSources(c), listFound(c, filter, one("page"), one("page_dir") === "newer" ? "newer" : "older")]);
+  const bySource = new Map(sources.map((s) => [s.id, s]));
+  const here = (() => {
+    const q = new URLSearchParams();
+    for (const k of ["q", "source", "show", "page", "page_dir"]) { const v = one(k); if (v) q.set(k, v); }
+    const s = q.toString();
+    return s ? `/sources?${s}` : "/sources";
+  })();
+
+  return (
+    <section className="space-y-6">
+      <div>
+        <h1>Find jobs</h1>
+        <p className="hint">Follow companies&apos; public job boards and save the roles you want to your board. You apply on the company&apos;s own site.</p>
+      </div>
+      <Flash ok={sp.ok} err={sp.err} />
+
+      <section aria-labelledby="boards" className="card space-y-4">
+        <h2 id="boards">Company job boards</h2>
+        <form action={addSourceAction} className="grid gap-3 md:grid-cols-[2fr_1fr_auto] md:items-end">
+          <label className="block">
+            <span className="label">Careers page link</span>
+            <input name="board" required maxLength={500} placeholder="https://jobs.lever.co/company" className="input w-full" />
+          </label>
+          <label className="block">
+            <span className="label">Company name <span className="hint">(optional)</span></span>
+            <input name="company" maxLength={200} className="input w-full" />
+          </label>
+          <SubmitButton className="btn btn-primary">Follow</SubmitButton>
+        </form>
+        <p className="hint text-sm">Works with boards hosted on Greenhouse, Lever and Ashby. Up to 20 boards; each can be checked once every 10 minutes.</p>
+        {sources.length > 0 && (
+          <ul className="divide-y divide-border">
+            {sources.map((s) => <SourceRow key={s.id} s={s} />)}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="found" className="space-y-3">
+        <h2 id="found">Jobs found</h2>
+        <form method="get" action="/sources" className="flex flex-wrap gap-2 items-end">
+          <label className="block">
+            <span className="label">Search</span>
+            <input name="q" defaultValue={filter.q} maxLength={80} placeholder="Title, company or location" className="input" />
+          </label>
+          <label className="block">
+            <span className="label">Board</span>
+            <select name="source" defaultValue={filter.source ?? ""} className="input">
+              <option value="">All boards</option>
+              {sources.map((s) => <option key={s.id} value={s.id}>{s.company}</option>)}
+            </select>
+          </label>
+          <label className="block">
+            <span className="label">Show</span>
+            <select name="show" defaultValue={show} className="input">
+              {SHOW.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+            </select>
+          </label>
+          <button className="btn">Apply</button>
+        </form>
+        {feed.rows.length === 0 ? (
+          <p className="card hint">{sources.length === 0 ? "Follow a company's job board to see its open roles here." : "No jobs match. Check a board, or change the search."}</p>
+        ) : (
+          <ul className="space-y-2">
+            {feed.rows.map((f) => <FoundRow key={f.id} f={f} source={bySource.get(f.source_id)} back={here} />)}
+          </ul>
+        )}
+        <Pager path="/sources" param="page" older={feed.older} newer={feed.newer} current={sp} label="Jobs found" />
+      </section>
+    </section>
+  );
+}
+
+function SourceRow({ s }: { s: JobSource }) {
+  const status = s.last_status === "ok" ? `${s.last_found ?? 0} open ${s.last_found === 1 ? "job" : "jobs"}, checked ${date(s.last_checked_at)}`
+    : s.last_status ? s.last_error ?? "Last check failed." : "Not checked yet.";
+  return (
+    <li className="py-3 flex flex-wrap items-center gap-3">
+      <div className="mr-auto min-w-0">
+        <p className="font-medium">{s.company}</p>
+        <p className={`text-sm ${s.last_status && s.last_status !== "ok" ? "text-bad" : "hint"}`}>
+          {PROVIDER_LABEL[s.provider]} board “{s.board}” · {status}
+        </p>
+      </div>
+      <form action={checkSourceAction}>
+        <input type="hidden" name="source_id" value={s.id} />
+        <SubmitButton>Check now</SubmitButton>
+      </form>
+      <form action={removeSourceAction}>
+        <input type="hidden" name="source_id" value={s.id} />
+        <SubmitButton>Remove</SubmitButton>
+      </form>
+    </li>
+  );
+}
+
+function FoundRow({ f, source, back }: { f: FoundJob; source?: JobSource; back: string }) {
+  const facts = [f.location, f.workplace ? WORKPLACE[f.workplace] : "", f.employment_type, f.department, f.compensation].filter(Boolean);
+  return (
+    <li className="card space-y-2">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <h3 className="mr-auto">{f.title}</h3>
+        <span className="hint text-sm">Found {date(f.first_seen_at)}{f.published_at ? ` · posted ${date(f.published_at)}` : ""}</span>
+      </div>
+      <p className="text-sm">{f.company}{facts.length ? ` · ${facts.join(" · ")}` : ""}</p>
+      {f.summary && <p className="text-sm hint line-clamp-3">{f.summary}</p>}
+      {f.gone_at && <p className="text-sm notice notice-warn">No longer listed on the board since {date(f.gone_at)}.</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        {f.saved_job_id ? (
+          <Link href={`/jobs/${f.saved_job_id}`} className="btn">Open on your board</Link>
+        ) : (
+          <form action={saveFoundAction}>
+            <input type="hidden" name="found_id" value={f.id} />
+            <input type="hidden" name="back" value={back} />
+            <SubmitButton className="btn btn-primary">Save to board</SubmitButton>
+          </form>
+        )}
+        {!f.saved_job_id && (
+          <form action={dismissAction}>
+            <input type="hidden" name="found_id" value={f.id} />
+            <input type="hidden" name="back" value={back} />
+            {f.dismissed_at && <input type="hidden" name="undo" value="1" />}
+            <SubmitButton>{f.dismissed_at ? "Show again" : "Hide"}</SubmitButton>
+          </form>
+        )}
+        <a href={f.url} target="_blank" rel="noopener noreferrer" className="link text-sm">
+          View posting<span className="sr-only"> for {f.title} (opens in a new tab)</span>
+        </a>
+        {source && <span className="hint text-xs">via {PROVIDER_LABEL[source.provider]}</span>}
+      </div>
+    </li>
+  );
+}

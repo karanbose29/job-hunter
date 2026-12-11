@@ -1,0 +1,6 @@
+{"jobs":[
+ {"id":9000001,"title":"Senior Product Manager, Payments","company_name":"Example Fintech","updated_at":"2026-12-01T10:00:00-05:00","first_published":"2026-11-20T09:00:00-05:00","location":{"name":"Bengaluru, India"},"absolute_url":"https://boards.greenhouse.io/examplefintech/jobs/9000001","metadata":[{"id":1,"name":"Workplace Type","value":"Hybrid","value_type":"single_select"}],"departments":[{"id":1,"name":"Product"}],"offices":[{"id":1,"name":"Bengaluru"}],"content":"&lt;p&gt;You will own the &lt;strong&gt;payments&lt;/strong&gt; roadmap &amp;amp; partner teams.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;6+ years in product&lt;/li&gt;&lt;li&gt;UPI experience&lt;/li&gt;&lt;/ul&gt;"},
+ {"id":9000002,"title":"Operations Lead","updated_at":"2026-12-05T10:00:00Z","location":{"name":"Remote, India"},"absolute_url":"https://boards.greenhouse.io/examplefintech/jobs/9000002","metadata":[],"departments":[],"content":"&lt;p&gt;Run day-to-day operations.&lt;/p&gt;"},
+ {"id":9000003,"title":"Bad link role","updated_at":"2026-12-05T10:00:00Z","location":{"name":"X"},"absolute_url":"javascript:alert(1)","content":""},
+ {"id":9000004,"title":"","updated_at":"2026-12-05T10:00:00Z","absolute_url":"https://boards.greenhouse.io/examplefintech/jobs/9000004","content":""}
+],"meta":{"total":4}}

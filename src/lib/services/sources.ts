@@ -1,0 +1,152 @@
+import { z } from "zod";
+import { BoardError, PROVIDERS, companyFromBoard, fetchBoard, parseBoardInput, summaryOf, type Fetcher, type Posting, type Provider } from "@/lib/sources/boards";
+import { keysetPage } from "./paging";
+import { UserError, isUuid, maybe, must, type Ctx } from "./types";
+import type { Application, Job } from "./applications";
+
+/** Job discovery from employers' public boards. Off unless JOB_SOURCES_ENABLED=1. */
+export const sourcesEnabled = () => process.env.JOB_SOURCES_ENABLED === "1";
+export const FEED_PAGE = 50;
+
+export type JobSource = {
+  id: string; user_id: string; provider: Provider; board: string; company: string; created_at: string;
+  last_checked_at: string | null; check_open: boolean; last_status: "ok" | "not_found" | "failed" | null;
+  last_error: string | null; last_found: number | null;
+};
+export type FoundJob = {
+  id: string; user_id: string; source_id: string; external_id: string; title: string; company: string;
+  location: string | null; workplace: "remote" | "hybrid" | "onsite" | null; employment_type: string | null;
+  department: string | null; compensation: string | null; url: string; summary: string;
+  published_at: string | null; first_seen_at: string; last_seen_at: string; gone_at: string | null;
+  dismissed_at: string | null; saved_job_id: string | null;
+};
+
+const addInput = z.object({
+  board: z.string().trim().min(1, "Paste the company's careers link.").max(500),
+  company: z.string().trim().max(200).optional().default(""),
+});
+
+function dbMessage(message: string): string | null {
+  if (message.includes("source limit reached")) return "You can follow up to 20 job boards. Remove one to add another.";
+  if (message.includes("checked recently")) return "This board was checked in the last 10 minutes. Try again shortly.";
+  if (message.includes("account is being deleted")) return "Your account is being deleted, so nothing new can be saved.";
+  if (message.includes("source not found") || message.includes("found job not found")) return "That item no longer exists.";
+  return null;
+}
+function fail(what: string, message: string): never {
+  const friendly = dbMessage(message);
+  if (friendly) throw new UserError(friendly);
+  throw new Error(`${what}: ${message}`);
+}
+
+/** Follow a company's board, from a careers link (Greenhouse, Lever or Ashby) or "provider:board". */
+export async function addSource(ctx: Ctx, input: z.input<typeof addInput>): Promise<JobSource> {
+  const parsed = addInput.safeParse(input);
+  if (!parsed.success) throw new UserError(parsed.error.issues[0].message);
+  const where = parseBoardInput(parsed.data.board);
+  if (!where) {
+    throw new UserError("That link is not a Greenhouse, Lever or Ashby job board. Paste the link of the company's careers page on one of those, for example https://jobs.lever.co/company.");
+  }
+  const company = parsed.data.company || companyFromBoard(where.board);
+  const res = await ctx.supabase.rpc("add_job_source", { p_provider: where.provider, p_board: where.board, p_company: company });
+  if (res.error) fail("add source", res.error.message);
+  return res.data as JobSource;
+}
+
+export async function listSources(ctx: Ctx): Promise<JobSource[]> {
+  const res = await ctx.supabase.from("job_sources").select("*").eq("user_id", ctx.userId).order("company").order("id");
+  return must(res, "list sources") as JobSource[];
+}
+
+export async function removeSource(ctx: Ctx, sourceId: string) {
+  if (!isUuid(sourceId)) throw new UserError("That item no longer exists.");
+  const res = await ctx.supabase.from("job_sources").delete().eq("id", sourceId).eq("user_id", ctx.userId);
+  if (res.error) fail("remove source", res.error.message);
+}
+
+/**
+ * Read a board now and record what it lists. At most once per board every 10 minutes; the claim
+ * comes first, so two clicks cannot both read the board.
+ */
+export async function checkSource(ctx: Ctx, sourceId: string, fetcher?: Fetcher) {
+  if (!isUuid(sourceId)) throw new UserError("That item no longer exists.");
+  const claim = await ctx.supabase.rpc("claim_source_check", { p_source: sourceId });
+  if (claim.error) fail("claim check", claim.error.message);
+  const source = claim.data as JobSource;
+  let postings: Posting[];
+  try {
+    postings = await fetchBoard(source.provider, source.board, source.company, fetcher);
+  } catch (e) {
+    const err = e instanceof BoardError ? e : new BoardError("failed", "Could not read the board.");
+    const rec = await ctx.supabase.rpc("record_source_failure", { p_source: source.id, p_status: err.status, p_error: err.message });
+    if (rec.error) fail("record failure", rec.error.message);
+    throw new UserError(`${source.company}: ${err.message}`);
+  }
+  const rows = postings.map((p) => ({
+    external_id: p.external_id, title: p.title, company: p.company, location: p.location, workplace: p.workplace,
+    employment_type: p.employment_type, department: p.department, compensation: p.compensation, url: p.url,
+    summary: summaryOf(p.description), published_at: p.published_at,
+  }));
+  const rec = await ctx.supabase.rpc("record_source_fetch", { p_source: source.id, p_postings: rows });
+  if (rec.error) fail("record fetch", rec.error.message);
+  return rec.data as { added: number; gone: number; listed: number };
+}
+
+export type FeedFilter = { q?: string; source?: string; show?: "open" | "saved" | "dismissed" | "gone" };
+
+/** Found postings, newest first, 50 a page. Search matches title, company, location or department. */
+export async function listFound(ctx: Ctx, filter: FeedFilter, cursor?: string, dir?: "older" | "newer") {
+  const term = (filter.q ?? "").replace(/[^\p{L}\p{N} +#.&/-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  const search = term ? ["title", "company", "location", "department"].map((c) => `${c}.ilike.${JSON.stringify(`%${term}%`)}`).join(",") : null;
+  return keysetPage<FoundJob>("first_seen_at", FEED_PAGE, cursor, dir, ({ or, ascending, limit }) => {
+    let q = ctx.supabase.from("found_jobs").select("*").eq("user_id", ctx.userId);
+    const show = filter.show ?? "open";
+    if (show === "open") q = q.is("dismissed_at", null).is("gone_at", null).is("saved_job_id", null);
+    if (show === "saved") q = q.not("saved_job_id", "is", null);
+    if (show === "dismissed") q = q.not("dismissed_at", "is", null);
+    if (show === "gone") q = q.not("gone_at", "is", null);
+    if (filter.source && isUuid(filter.source)) q = q.eq("source_id", filter.source);
+    // One `or` parameter: the page boundary and the search must both hold.
+    if (or && search) q = q.or(`and(or(${or}),or(${search}))`);
+    else if (or || search) q = q.or((or ?? search)!);
+    return q.order("first_seen_at", { ascending }).order("id", { ascending }).limit(limit);
+  }, "found jobs");
+}
+
+export async function dismissFound(ctx: Ctx, foundId: string, dismissed: boolean) {
+  if (!isUuid(foundId)) throw new UserError("That item no longer exists.");
+  const res = await ctx.supabase.rpc("dismiss_found_job", { p_found: foundId, p_dismissed: dismissed });
+  if (res.error) fail("dismiss", res.error.message);
+}
+
+/**
+ * Save a posting to the tracker as a Saved card. Re-reads the board for the full description
+ * (only a summary is kept); if that fails, the summary is used and the candidate can paste the
+ * rest. Saving twice returns the same job.
+ */
+export async function saveFound(ctx: Ctx, foundId: string, fetcher?: Fetcher): Promise<{ job: Job; application: Application; created: boolean; full: boolean }> {
+  if (!isUuid(foundId)) throw new UserError("That item no longer exists.");
+  const found = maybe(await ctx.supabase.from("found_jobs").select("*, job_sources(provider, board, company)").eq("id", foundId).eq("user_id", ctx.userId).maybeSingle(), "found job") as
+    (FoundJob & { job_sources: { provider: Provider; board: string; company: string } | null }) | null;
+  if (!found) throw new UserError("That item no longer exists.");
+  let description: string | null = null;
+  if (!found.saved_job_id && found.job_sources) {
+    try {
+      const all = await fetchBoard(found.job_sources.provider, found.job_sources.board, found.job_sources.company, fetcher);
+      description = all.find((p) => p.external_id === found.external_id)?.description.slice(0, 30000) ?? null;
+    } catch {
+      description = null;
+    }
+  }
+  const res = await ctx.supabase.rpc("save_found_job", {
+    p_found: found.id,
+    p_description: description ?? `${found.summary}\n\nFull description: ${found.url}`,
+    p_location: null,
+    p_compensation: null,
+  });
+  if (res.error) fail("save found job", res.error.message);
+  const out = res.data as { job: Job; application: Application; created: boolean };
+  return { ...out, full: description !== null };
+}
+
+export const SOURCE_PROVIDERS = PROVIDERS;

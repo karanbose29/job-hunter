@@ -31,6 +31,8 @@ Do not send Job Hunter mail through the Google account: it belongs to a differen
 
 `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` (the publishable key), set for **Production and Preview**. Preview builds fail without them. No secret key is set; the app never uses one.
 
+`JOB_SOURCES_ENABLED=1` turns on job discovery (`/sources`). Leave it unset in Production until migration `20261212200000_job_sources.sql` is applied and the founder approves the feature; without it `/sources` returns 404.
+
 ### DNS records at GoDaddy
 
 | Type | Name | Value | Purpose |
