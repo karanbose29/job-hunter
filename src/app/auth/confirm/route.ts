@@ -1,8 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { PROVIDERS, isProvider } from "@/lib/auth-providers";
 
-// Landing page for the links in Supabase's emails: sign-up confirmation and password reset.
+// Landing page for the links in Supabase's emails (sign-up confirmation and password reset),
+// and the return from Google or LinkedIn sign-in (`via=<provider>`, with a PKCE `code`).
 // Handles both link styles Supabase can send: a PKCE `code`, or a `token_hash` + `type`.
 // Destinations are fixed (profile, or the reset form), so the link cannot redirect anywhere else.
 /** The address the browser used (e.g. 127.0.0.1 in development), so cookies set here are sent on the next page. */
@@ -33,6 +35,12 @@ export async function GET(request: NextRequest) {
     // Reset links are single-use, expire after an hour, and must be opened in the browser that asked for them.
     const err = "This reset link has expired, was already used, or was opened in a different browser. Request a new one below, and open it in this browser.";
     return NextResponse.redirect(here(request, `/forgot-password?err=${encodeURIComponent(err)}`));
+  }
+
+  const via = params.get("via");
+  if (isProvider(via)) {
+    const err = `Sign-in with ${PROVIDERS[via]} was cancelled or did not finish. Please try again, or use your email and password.`;
+    return NextResponse.redirect(here(request, `/login?err=${encodeURIComponent(err)}`));
   }
 
   // Supabase sends `error_code` when the link itself was rejected, e.g. it expired or a newer
