@@ -40,7 +40,7 @@ mixed-version window. See DEPLOYMENT.md, "Releasing the closure stack".
 - Backup restore has not been tested. Which backups the current Supabase plan keeps, and for how
   long, has not been checked; the restore procedure in DEPLOYMENT.md works from a manual dump
   either way.
-- Monitoring is the `/health` endpoint and redacted server-error logs (after the A6 PR); no
+- Monitoring is the `/health` endpoint and redacted server-error logs (after #19); no
   uptime monitor is subscribed yet.
 - CV parsing and the fit check are rule-based; unusual layouts need manual correction, and the
   checks can miss problems. The CV output is a sheet of approved wording changes, not a complete
