@@ -3,7 +3,8 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
 import {
-  addJob, addNote, answerConfirmation, moveStage, recordExternalOpen, setNextAction, type ConfirmationAnswer,
+  addJob, addNote, answerConfirmation, markFollowedUp, moveStage, recordExternalOpen, reopen, setInterviewRound, setNextAction,
+  type ConfirmationAnswer,
 } from "@/lib/services/applications";
 import { UserError } from "@/lib/services/types";
 
@@ -33,7 +34,55 @@ export async function addJobAction(formData: FormData) {
 export async function moveStageAction(formData: FormData) {
   const c = await ctx();
   await runAction(back(formData, "/track"), "Card moved.", () =>
-    moveStage(c, String(formData.get("application_id")), String(formData.get("stage")), String(formData.get("closed_reason") ?? "")));
+    moveStage(c, String(formData.get("application_id")), String(formData.get("stage")), String(formData.get("outcome") ?? ""), String(formData.get("note") ?? "")));
+}
+
+export async function followedUpAction(formData: FormData) {
+  const c = await ctx();
+  await runAction(back(formData, "/track"), "Follow-up recorded. If there is no reply in 7 days it shows in Follow up again.", () =>
+    markFollowedUp(c, String(formData.get("application_id"))));
+}
+
+export async function roundAction(formData: FormData) {
+  const c = await ctx();
+  await runAction(back(formData, "/track"), "Interview round saved.", () =>
+    setInterviewRound(c, String(formData.get("application_id")), String(formData.get("round") ?? "")));
+}
+
+export async function reopenAction(formData: FormData) {
+  const c = await ctx();
+  await runAction(back(formData, "/track?view=archive"), "Application reopened.", async () => { await reopen(c, String(formData.get("application_id"))); });
+}
+
+type Result = { ok: true } | { ok: false; error: string };
+const fail = (e: unknown): Result => {
+  if (e instanceof UserError) return { ok: false, error: e.message };
+  if (e instanceof Error && /account is being deleted/.test(e.message)) return { ok: false, error: "Your account is being deleted, so changes are no longer saved." };
+  console.error("[track]", e instanceof Error ? e.message : "unknown");
+  return { ok: false, error: "That did not save. Please try again." };
+};
+
+/** The board's drag-and-drop and move menu call these directly, then refresh the page. */
+export async function moveCard(applicationId: string, stage: string, outcome?: string, note?: string): Promise<Result> {
+  try {
+    await moveStage(await ctx(), applicationId, stage, outcome, note);
+    revalidatePath("/track");
+    return { ok: true };
+  } catch (e) { return fail(e); }
+}
+export async function followUpCard(applicationId: string): Promise<Result> {
+  try {
+    await markFollowedUp(await ctx(), applicationId);
+    revalidatePath("/track");
+    return { ok: true };
+  } catch (e) { return fail(e); }
+}
+export async function roundCard(applicationId: string, round: string): Promise<Result> {
+  try {
+    await setInterviewRound(await ctx(), applicationId, round);
+    revalidatePath("/track");
+    return { ok: true };
+  } catch (e) { return fail(e); }
 }
 
 export async function nextActionAction(formData: FormData) {

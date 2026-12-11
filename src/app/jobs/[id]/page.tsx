@@ -7,12 +7,12 @@ import { OpenEmployerSite } from "@/components/OpenEmployerSite";
 import { Pager } from "@/components/Pager";
 import { StageForm } from "@/components/StageForm";
 import { requireUser } from "@/lib/auth";
-import { bannerDue, getJobWithApplication, listTimeline, needsConfirmation } from "@/lib/services/applications";
+import { bannerDue, columnOf, getJobWithApplication, listTimeline, needsConfirmation } from "@/lib/services/applications";
 import { latestAssessment, listDocuments, type DocumentVersion, type SourceFact } from "@/lib/services/documents";
 import { getApprovedProfile } from "@/lib/services/profile";
-import { STAGE_LABEL } from "@/lib/services/types";
+import { OUTCOME_LABEL, STAGE_LABEL } from "@/lib/services/types";
 import { ASSESSMENT_METHOD } from "@/lib/fit/assess";
-import { addNoteAction, nextActionAction } from "@/app/track/actions";
+import { addNoteAction, followedUpAction, nextActionAction, roundAction } from "@/app/track/actions";
 import { approveDocAction, assessAction, documentUseAction } from "./actions";
 
 const EVENT_LABEL: Record<string, string> = {
@@ -20,7 +20,11 @@ const EVENT_LABEL: Record<string, string> = {
   submission_confirmed: "You confirmed you submitted", did_not_apply: "You said you didn't apply",
   still_working: "You said you were still working on it", next_action_set: "Next action updated",
   job_edited: "Job details edited", submission_retracted: "Moved back, so the earlier submission record was cleared", document_marked_used: "You marked a document as used",
-  document_unmarked: "You unmarked a document as used",
+  document_unmarked: "You unmarked a document as used", followed_up: "You followed up", round_changed: "Interview round updated",
+};
+const historyDetail = (d: { reason?: string; outcome?: string; round?: string } | null) => {
+  const parts = [d?.outcome && OUTCOME_LABEL[d.outcome as keyof typeof OUTCOME_LABEL], d?.round, d?.reason].filter(Boolean);
+  return parts.length ? ` (${parts.join(", ")})` : "";
 };
 
 function Checks({ checks }: { checks: { severity: string; message: string }[] }) {
@@ -218,7 +222,31 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
           <aside className="space-y-4">
             <div className="card space-y-3">
               <h2>Application</h2>
-              <p><span className="pill">{STAGE_LABEL[app.stage]}</span>{app.closed_reason ? <span className="hint"> · {app.closed_reason}</span> : null}</p>
+              <p>
+                <span className="pill">{columnOf(app) === "followup" ? "Applied, follow up due" : STAGE_LABEL[app.stage]}</span>
+                {app.stage === "closed" && app.close_outcome ? <span className="hint"> · {OUTCOME_LABEL[app.close_outcome]}</span> : null}
+                {app.stage === "closed" && app.closed_reason ? <span className="hint"> · {app.closed_reason}</span> : null}
+                {app.stage === "interviewing" && app.interview_round ? <span className="hint"> · {app.interview_round}</span> : null}
+              </p>
+              {app.stage === "applied" && (
+                <form action={followedUpAction} className="flex flex-wrap items-center gap-2">
+                  <input type="hidden" name="application_id" value={app.id} />
+                  <input type="hidden" name="back" value={back} />
+                  <button className="btn text-sm">Mark followed up</button>
+                  {app.followed_up_at && <span className="hint">Last followed up {new Date(app.followed_up_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>}
+                </form>
+              )}
+              {app.stage === "interviewing" && (
+                <form action={roundAction} className="flex flex-wrap items-end gap-2">
+                  <input type="hidden" name="application_id" value={app.id} />
+                  <input type="hidden" name="back" value={back} />
+                  <div className="flex-1 min-w-40">
+                    <label htmlFor="round" className="label">Interview round</label>
+                    <input id="round" name="round" maxLength={40} defaultValue={app.interview_round ?? ""} className="input" placeholder="e.g. Round 2: CEO" />
+                  </div>
+                  <button className="btn text-sm">Save round</button>
+                </form>
+              )}
               {app.applied_provenance === "candidate_confirmed" && <p className="hint">You confirmed you submitted this application.</p>}
               {app.applied_provenance === "manual_move" && <p className="hint">Moved to Applied by hand.</p>}
               {needsConfirmation(app) && !bannerDue(app) && <ConfirmSubmitted applicationId={app.id} back={back} />}
@@ -247,7 +275,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                 {timeline.events.rows.map((e) => (
                   <li key={e.id}>
                     <span className="hint">{when(e.created_at)}</span><br />
-                    {EVENT_LABEL[e.kind] ?? e.kind}{e.to_stage && e.kind === "stage_changed" ? ` to ${STAGE_LABEL[e.to_stage as keyof typeof STAGE_LABEL]}` : ""}{e.detail?.reason ? ` (${e.detail.reason})` : ""}
+                    {EVENT_LABEL[e.kind] ?? e.kind}{e.to_stage && e.kind === "stage_changed" ? ` to ${STAGE_LABEL[e.to_stage as keyof typeof STAGE_LABEL]}` : ""}{historyDetail(e.detail)}
                   </li>
                 ))}
               </ul>
