@@ -10,7 +10,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { deleteAccount, exportAll } from "@/lib/services/account";
 import { addJob, addNote, answerConfirmation, deleteJob, recordExternalOpen, moveStage, updateJob } from "@/lib/services/applications";
 import { approveDocument, importExternalResult, jobFingerprint, renderDocumentText, runAssessment, setDocumentUsed, type DocumentVersion } from "@/lib/services/documents";
-import { approveDraft, saveDraft, startManualDraft } from "@/lib/services/profile";
+import { approveDraft, saveDraft, startManualDraft, uploadCv } from "@/lib/services/profile";
 import { preferencesSchema, profileDataSchema } from "@/lib/profile";
 
 function env() {
@@ -432,5 +432,23 @@ describe("audit fixes: integrity (JH-12 to JH-14)", () => {
     const { U } = await user();
     const res = await U.client.rpc("replace_profile_draft", { p_data: {}, p_preferences: {}, p_warnings: [], p_source_cv_id: cv.id });
     expect(res.error?.message).toMatch(/not owned/);
+  });
+});
+
+describe("CV formats", () => {
+  it("stores and reads .doc, .odt, .rtf and .txt CVs, and refuses Apple Pages and images", async () => {
+    const U = await makeUser();
+    const ctx = { supabase: U.client, userId: U.userId };
+    for (const ext of ["doc", "odt", "rtf", "txt"]) {
+      const file = new File([readFileSync(`fixtures/synthetic-cv.${ext}`)], `My CV.${ext}`);
+      const out = await uploadCv(ctx, file);
+      expect(out.status, ext).toBe("parsed");
+    }
+    const rows = await U.client.from("cv_documents").select("storage_path, mime_type, parse_status");
+    expect(rows.data?.map((r) => r.storage_path.split(".").pop()).sort()).toEqual(["doc", "odt", "rtf", "txt"]);
+    expect(rows.data?.every((r) => r.parse_status === "parsed")).toBe(true);
+
+    const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])], "scan.png");
+    await expect(uploadCv(ctx, png)).rejects.toThrow(/Apple Pages and image files are not supported/);
   });
 });
