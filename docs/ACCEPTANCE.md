@@ -1,6 +1,6 @@
 # Acceptance
 
-Last run: 11 Dec 2026, locally (Mac, local Supabase in Docker), on the A6 branch, which contains every closure fix (R1 to R6, PRs #14 to #18 and the A6 PR, not yet merged). GitHub Actions runs the same tests on every pull request (`.github/workflows/ci.yml`); each closure PR passed CI on its own head.
+Last run: 11 Dec 2026, locally (Mac, local Supabase in Docker), on the A6 branch, which contains every closure fix (R1 to R6, PRs #14 to #19, not yet merged). GitHub Actions runs the same tests on every pull request (`.github/workflows/ci.yml`); each closure PR passed CI on its own head.
 
 | Where | What has been checked |
 |---|---|

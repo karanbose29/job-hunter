@@ -25,10 +25,10 @@ it on job-hunter.tech).
 | #16 | R3: every list pages; failed reads show an error with "Try again" | none | — |
 | #17 | R4: account deletion is recorded, locks the account and resumes | `20261211160000_account_deletion` | Yes: the old deletion code stops working once applied |
 | #18 | R5: "Confirm I submitted"; snooze; atomic job edit, document use and confirmation | `20261211170000_confirmation_and_atomic_writes` | Apply, then merge |
-| A6 PR | R6: health check, redacted error logs, these documents | none | — |
+| #19 | R6: health check, redacted error logs, these documents | none | — |
 
 All have passed CI (lint, types, unit, build, database and browser tests on local Supabase).
-Applying all four migrations, then merging #14 to the A6 PR in one sitting, avoids every
+Applying all four migrations, then merging #14 to #19 in one sitting, avoids every
 mixed-version window. See DEPLOYMENT.md, "Releasing the closure stack".
 
 ## Known gaps
@@ -49,7 +49,7 @@ mixed-version window. See DEPLOYMENT.md, "Releasing the closure stack".
 
 ## Founder decisions and approvals needed
 
-1. Apply the four migrations to the live database and merge #14 to the A6 PR (one sitting).
+1. Apply the four migrations to the live database and merge #14 to #19 (one sitting).
 2. Turn on branch protection for `main` (settings in DEPLOYMENT.md).
 3. Previews: a second free Supabase project, or turn previews off.
 4. Hosting plan before launch (Vercel Pro is about US$20/month), and whether to pay for a

@@ -48,13 +48,13 @@ Do not send Job Hunter mail through the Google account: it belongs to a differen
 2. If the change includes a migration, dry-run it, get the founder's go-ahead, apply it (below), then merge. A pull request that says the migration is not backward-compatible must be merged within minutes of applying it.
 3. Merge when all checks pass. Vercel deploys `main` to job-hunter.tech within about a minute. Check `https://job-hunter.tech/health` shows the new `version`.
 
-### Releasing the closure stack (#14 to the A6 PR)
+### Releasing the closure stack (#14 to #19)
 
 Four migrations wait: `20261211140000` (R1), `20261211150000` (R2), `20261211160000` (R4), `20261211170000` (R5). Two of them (R2, R4) make the code that is live today stop working for uploads and deletion, so do it in one sitting:
 
 1. `npx supabase db push --remote --dry-run`: lists exactly those four.
 2. With the founder's go-ahead: `npx supabase db push --remote --yes`, then `npx supabase migration list --remote` shows all ten applied.
-3. Merge #14, #15, #16, #17, #18 and the A6 PR in that order (each is based on the one before; after a merge, GitHub retargets the next one to `main`). CI runs again on each.
+3. Merge #14, #15, #16, #17, #18 and #19 in that order (each is based on the one before; after a merge, GitHub retargets the next one to `main`). CI runs again on each.
 4. After the last deploy: `/health` is ok with the new version; upload a synthetic CV; then the hosted reviewer journey (REVIEWER_JOURNEY.md).
 
 **Rolling back code:** Vercel → Deployments → promote the previous production deployment. Do this only together with the database: the new migrations are not reversible by a script, and the old code does not work with R2 and R4 applied. If something is wrong after step 2, fix forward.
