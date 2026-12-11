@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DOCX_MIME, draftProfileFromText, extractCvText, inspectDocx, MAX_CV_BYTES, sniffCvType } from "@/lib/cv/parse";
+import { CV_FORMATS, CV_FORMATS_LABEL, draftProfileFromText, extractCvText, inspectCv, MAX_CV_BYTES, sniffCvType } from "@/lib/cv/parse";
 import { emptyProfile, preferencesSchema, profileDataSchema, type Preferences, type ProfileData } from "@/lib/profile";
 import { must, UserError, type Ctx } from "./types";
 
@@ -51,17 +51,17 @@ export async function uploadCv(ctx: Ctx, file: File): Promise<UploadOutcome> {
   if (file.size > MAX_CV_BYTES) throw new UserError("That file is larger than 5 MB.");
   const bytes = new Uint8Array(await file.arrayBuffer());
   const mime = sniffCvType(bytes);
-  if (!mime) throw new UserError("Only PDF and Word (.docx) files are supported.");
-
-  // Reject unsafe Word files before anything is stored.
-  if (mime === DOCX_MIME) {
-    const problem = inspectDocx(bytes);
-    if (problem) throw new UserError(problem);
+  if (!mime) {
+    throw new UserError(`We can read ${CV_FORMATS_LABEL} files. Apple Pages and image files are not supported: export your CV as PDF or Word first, or fill in your profile by hand.`);
   }
+
+  // Reject unsafe files (macros, embedded objects, oversized archives) before anything is stored.
+  const problem = inspectCv(bytes, mime);
+  if (problem) throw new UserError(problem);
   // Read the file first, in memory; only then store it, so a failed read leaves nothing behind.
   const extracted = await extractCvText(bytes, mime);
 
-  const ext = mime === "application/pdf" ? "pdf" : "docx";
+  const ext = CV_FORMATS[mime];
   const path = `${ctx.userId}/${randomUUID()}.${ext}`;
   const up = await ctx.supabase.storage.from("cvs").upload(path, bytes, { contentType: mime, upsert: false });
   if (up.error) {

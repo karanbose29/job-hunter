@@ -1,9 +1,8 @@
 import { unzipSync } from "fflate";
 import { emptyProfile, renumberFacts, type Fact, type ProfileData } from "@/lib/profile";
 
-export const MAX_CV_BYTES = 5 * 1024 * 1024;
-export const PDF_MIME = "application/pdf";
-export const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+import { DOC_MIME, DOCX_MIME, ODT_MIME, PDF_MIME, RTF_MIME, TEXT_MIME, type CvMime } from "./formats";
+export * from "./formats";
 
 export type ExtractResult =
   | { status: "parsed"; text: string }
@@ -47,14 +46,160 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error("timed out")), ms))]);
 }
 
-/** Check type by magic bytes, not just the declared MIME type or file name. */
-export function sniffCvType(bytes: Uint8Array): typeof PDF_MIME | typeof DOCX_MIME | null {
-  if (bytes.length >= 5 && String.fromCharCode(...bytes.slice(0, 5)) === "%PDF-") return PDF_MIME;
-  // DOCX is a zip archive ("PK\x03\x04") containing word/document.xml.
+/** Detect the format from the bytes themselves, never the declared type or file name. */
+export function sniffCvType(bytes: Uint8Array): CvMime | null {
+  const head = (n: number) => String.fromCharCode(...bytes.slice(0, n));
+  if (bytes.length >= 5 && head(5) === "%PDF-") return PDF_MIME;
   if (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
-    return DOCX_MIME;
+    // A zip archive: Word .docx or OpenDocument .odt, told apart by what is inside.
+    const names = zipNames(bytes);
+    if (!names) return null;
+    if (names.includes("word/document.xml")) return DOCX_MIME;
+    if (names.includes("content.xml") && names.includes("mimetype")) return ODT_MIME;
+    return null;
+  }
+  if (bytes.length >= 8 && OLE_MAGIC.every((b, i) => bytes[i] === b)) return DOC_MIME;
+  if (bytes.length >= 5 && head(5) === "{\\rtf") return RTF_MIME;
+  if (looksLikeText(bytes)) return TEXT_MIME;
+  return null;
+}
+
+const OLE_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+
+function zipNames(bytes: Uint8Array): string[] | null {
+  const names: string[] = [];
+  try {
+    unzipSync(bytes, { filter: (f) => { names.push(f.name); return false; } });
+  } catch {
+    return null;
+  }
+  return names;
+}
+
+/** Plain text: valid UTF-8, no NUL bytes, and nearly all printable. */
+function looksLikeText(bytes: Uint8Array): boolean {
+  if (bytes.length === 0 || bytes.includes(0)) return false;
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return false;
+  }
+  const control = text.match(/[\u0001-\u0008\u000e-\u001f\u007f]/g)?.length ?? 0;
+  return control <= text.length / 200;
+}
+
+/**
+ * Inspect an OpenDocument .odt archive without unpacking it: small once unpacked, and free of
+ * macros (Basic/Scripts) and embedded objects. Returns a reason to reject, or null.
+ */
+export function inspectOdt(bytes: Uint8Array): string | null {
+  const names: string[] = [];
+  let unzipped = 0;
+  try {
+    unzipSync(bytes, { filter: (f) => { names.push(f.name); unzipped += f.originalSize; return false; } });
+  } catch {
+    return "This file is not a valid OpenDocument file.";
+  }
+  if (names.length > MAX_DOCX_ENTRIES || unzipped > MAX_DOCX_UNZIPPED_BYTES) return "This file is too large once unpacked. Save a simpler copy and try again.";
+  if (!names.includes("content.xml")) return "This file is not an OpenDocument text (.odt) document.";
+  if (names.some((n) => /^(Basic|Scripts)\/|^Object \d|\/Object \d/i.test(n))) {
+    return "This file contains macros or embedded objects. Save it as a plain .odt, .docx or PDF and try again.";
   }
   return null;
+}
+
+/** Old Word (.doc) files keep macros in storages named "Macros" or "_VBA_PROJECT"; reject those. */
+export function inspectDoc(bytes: Uint8Array): string | null {
+  const utf16 = (s: string) => Array.from(s).flatMap((c) => [c.charCodeAt(0), 0]);
+  const has = (needle: number[]) => {
+    outer: for (let i = 0; i + needle.length <= bytes.length; i++) {
+      for (let j = 0; j < needle.length; j++) if (bytes[i + j] !== needle[j]) continue outer;
+      return true;
+    }
+    return false;
+  };
+  if (has(utf16("_VBA_PROJECT")) || has(utf16("Macros"))) {
+    return "This Word file contains macros. Save it as a plain .docx or PDF and try again.";
+  }
+  return null;
+}
+
+/** Safety check for a format before anything is stored. Returns a reason to reject, or null. */
+export function inspectCv(bytes: Uint8Array, mime: CvMime): string | null {
+  if (mime === DOCX_MIME) return inspectDocx(bytes);
+  if (mime === ODT_MIME) return inspectOdt(bytes);
+  if (mime === DOC_MIME) return inspectDoc(bytes);
+  return null;
+}
+
+/** Text of an .odt: paragraphs and headings become lines; tabs, spaces and line breaks are kept. */
+function odtText(bytes: Uint8Array): string {
+  const files = unzipSync(bytes, { filter: (f) => f.name === "content.xml" });
+  const xml = new TextDecoder().decode(files["content.xml"]);
+  const body = xml.replace(/^[\s\S]*?<office:body>/, "");
+  return decodeXml(
+    body
+      .replace(/<text:s(?: text:c="(\d+)")?\s*\/>/g, (_, n) => " ".repeat(Math.min(Number(n ?? 1), 100)))
+      .replace(/<text:tab\s*\/>/g, "\t")
+      .replace(/<text:line-break\s*\/>/g, "\n")
+      .replace(/<\/text:(p|h)>/g, "\n")
+      .replace(/<[^>]+>/g, ""),
+  );
+}
+
+function decodeXml(s: string): string {
+  return s
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+}
+
+// RTF groups whose content is formatting or metadata, not document text.
+const RTF_SKIP = new Set(["fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "footer", "headerl", "headerr", "footerl", "footerr", "listtable", "listoverridetable", "rsidtbl", "generator", "themedata", "colorschememapping", "datastore", "latentstyles", "xmlnstbl", "mmathPr", "fldinst"]);
+
+/** Plain text of an RTF document. Embedded objects and pictures are skipped, never decoded. */
+export function rtfText(rtf: string): string {
+  let out = "";
+  const stack: { skip: boolean; uc: number }[] = [];
+  let skip = false;
+  let uc = 1; // characters that follow a \u escape as its fallback
+  let pendingSkip = 0;
+  let i = 0;
+  const emit = (t: string) => {
+    if (skip) return;
+    if (pendingSkip > 0) { const drop = Math.min(pendingSkip, t.length); pendingSkip -= drop; t = t.slice(drop); }
+    out += t;
+  };
+  while (i < rtf.length) {
+    const c = rtf[i];
+    if (c === "{") { stack.push({ skip, uc }); i++; continue; }
+    if (c === "}") { const top = stack.pop(); if (top) { skip = top.skip; uc = top.uc; } i++; continue; }
+    if (c === "\\") {
+      const next = rtf[i + 1];
+      if (next === "\\" || next === "{" || next === "}") { emit(next); i += 2; continue; }
+      if (next === "'") { emit(String.fromCharCode(parseInt(rtf.slice(i + 2, i + 4), 16))); i += 4; continue; }
+      if (next === "*") { skip = true; i += 2; continue; }
+      if (next === "~") { emit("\u00a0"); i += 2; continue; }
+      if (next === "-" || next === "_") { i += 2; continue; }
+      if (next === "\n" || next === "\r") { emit("\n"); i += 2; continue; }
+      const m = /^([a-zA-Z]+)(-?\d+)? ?/.exec(rtf.slice(i + 1, i + 40));
+      if (!m) { i += 2; continue; }
+      const [all, word, num] = m;
+      i += 1 + all.length;
+      if (RTF_SKIP.has(word)) skip = true;
+      else if (word === "par" || word === "line" || word === "row" || word === "sect" || word === "page") emit("\n");
+      else if (word === "tab" || word === "cell") emit("\t");
+      else if (word === "uc") uc = Number(num ?? 1);
+      else if (word === "u") { let n = Number(num ?? 0); if (n < 0) n += 65536; emit(String.fromCharCode(n)); pendingSkip = uc; }
+      else if (word === "bin") { i += Math.max(0, Number(num ?? 0)); }
+      continue;
+    }
+    if (c === "\n" || c === "\r") { i++; continue; }
+    emit(c);
+    i++;
+  }
+  return out;
 }
 
 /** Extract plain text. Never runs macros or embedded content. Scanned PDFs return no_text. Work is bounded by the limits above. */
@@ -73,6 +218,20 @@ export async function extractCvText(bytes: Uint8Array, mime: string): Promise<Ex
       const mammoth = await import("mammoth");
       const out = await withTimeout(mammoth.extractRawText({ buffer: Buffer.from(bytes) }), PARSE_TIMEOUT_MS);
       text = out.value;
+    } else if (mime === DOC_MIME) {
+      const problem = inspectDoc(bytes);
+      if (problem) return { status: "failed", text: "", reason: problem };
+      const { default: WordExtractor } = await import("word-extractor");
+      const doc = await withTimeout(new WordExtractor().extract(Buffer.from(bytes)), PARSE_TIMEOUT_MS);
+      text = doc.getBody();
+    } else if (mime === ODT_MIME) {
+      const problem = inspectOdt(bytes);
+      if (problem) return { status: "failed", text: "", reason: problem };
+      text = odtText(bytes);
+    } else if (mime === RTF_MIME) {
+      text = rtfText(new TextDecoder("latin1").decode(bytes));
+    } else if (mime === TEXT_MIME) {
+      text = new TextDecoder("utf-8").decode(bytes).replace(/^\uFEFF/, "");
     } else {
       return { status: "failed", text: "", reason: "Unsupported file type" };
     }

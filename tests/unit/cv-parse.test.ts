@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
+import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { DOCX_MIME, PDF_MIME, draftProfileFromText, extractCvText, sniffCvType, yearsFromRanges } from "@/lib/cv/parse";
+import { DOC_MIME, DOCX_MIME, ODT_MIME, PDF_MIME, RTF_MIME, TEXT_MIME, draftProfileFromText, extractCvText, inspectCv, inspectDoc, inspectOdt, rtfText, sniffCvType, yearsFromRanges } from "@/lib/cv/parse";
 
 const text = readFileSync("fixtures/synthetic-cv.txt", "utf8");
 const now = new Date("2026-12-10");
@@ -35,14 +36,28 @@ describe("CV files", () => {
   it("sniffs real file types from bytes", () => {
     expect(sniffCvType(readFileSync("fixtures/synthetic-cv.pdf"))).toBe(PDF_MIME);
     expect(sniffCvType(readFileSync("fixtures/synthetic-cv.docx"))).toBe(DOCX_MIME);
-    expect(sniffCvType(new TextEncoder().encode("MZ executable"))).toBeNull();
+    expect(sniffCvType(readFileSync("fixtures/synthetic-cv.doc"))).toBe(DOC_MIME);
+    expect(sniffCvType(readFileSync("fixtures/synthetic-cv.odt"))).toBe(ODT_MIME);
+    expect(sniffCvType(readFileSync("fixtures/synthetic-cv.rtf"))).toBe(RTF_MIME);
+    expect(sniffCvType(readFileSync("fixtures/synthetic-cv.txt"))).toBe(TEXT_MIME);
+    // A program file (contains zero bytes), an image, and a zip that is neither Word nor OpenDocument.
+    expect(sniffCvType(new Uint8Array([0x4d, 0x5a, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00]))).toBeNull();
+    expect(sniffCvType(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]))).toBeNull();
+    expect(sniffCvType(zipSync({ "hello.txt": strToU8("hi") }))).toBeNull();
+    // Text that is not valid UTF-8 (e.g. a binary file with no zero bytes) is not treated as plain text.
+    expect(sniffCvType(new Uint8Array([0xff, 0xfe, 0xc3, 0x28, 0x41, 0x42]))).toBeNull();
   });
 
-  it("extracts text from PDF and DOCX", async () => {
-    for (const [file, mime] of [["fixtures/synthetic-cv.pdf", PDF_MIME], ["fixtures/synthetic-cv.docx", DOCX_MIME]] as const) {
+  it("extracts text from every supported format", async () => {
+    const files = [
+      ["fixtures/synthetic-cv.pdf", PDF_MIME], ["fixtures/synthetic-cv.docx", DOCX_MIME], ["fixtures/synthetic-cv.doc", DOC_MIME],
+      ["fixtures/synthetic-cv.odt", ODT_MIME], ["fixtures/synthetic-cv.rtf", RTF_MIME], ["fixtures/synthetic-cv.txt", TEXT_MIME],
+    ] as const;
+    for (const [file, mime] of files) {
       const out = await extractCvText(new Uint8Array(readFileSync(file)), mime);
-      expect(out.status).toBe("parsed");
-      expect(out.text).toContain("Lumen Payments");
+      expect(out.status, file).toBe("parsed");
+      expect(out.text, file).toContain("Lumen Payments");
+      expect(out.text, file).not.toMatch(/\\rtf|cocoa|<text:|\{|\}/);
     }
   });
 
@@ -62,5 +77,28 @@ describe("Word file inspection (JH-11)", () => {
     expect(inspectDocx(zipSync({ ...base, "word/embeddings/oleObject1.bin": strToU8("x") }))).toMatch(/embedded/);
     expect(inspectDocx(zipSync({ "hello.txt": strToU8("hi") }))).toMatch(/not a Word/);
     expect(inspectDocx(new TextEncoder().encode("PK\u0003\u0004 broken"))).toMatch(/not a valid/);
+  });
+});
+
+describe("other formats: safety checks", () => {
+  it("rejects .odt files with macros or embedded objects", () => {
+    const base = { mimetype: strToU8("application/vnd.oasis.opendocument.text"), "content.xml": strToU8("<office:document-content/>") };
+    expect(inspectOdt(new Uint8Array(readFileSync("fixtures/synthetic-cv.odt")))).toBeNull();
+    expect(inspectOdt(zipSync({ ...base, "Basic/Standard/Module1.xml": strToU8("x") }))).toMatch(/macros/);
+    expect(inspectOdt(zipSync({ ...base, "Object 1/content.xml": strToU8("x") }))).toMatch(/embedded/);
+  });
+
+  it("rejects .doc files that carry macros", () => {
+    const doc = new Uint8Array(readFileSync("fixtures/synthetic-cv.doc"));
+    expect(inspectDoc(doc)).toBeNull();
+    const utf16 = (t: string) => Array.from(t).flatMap((c) => [c.charCodeAt(0), 0]);
+    expect(inspectDoc(new Uint8Array([...doc, ...utf16("_VBA_PROJECT")]))).toMatch(/macros/);
+    expect(inspectCv(new Uint8Array([...doc, ...utf16("Macros")]), DOC_MIME)).toMatch(/macros/);
+  });
+
+  it("reads RTF text, unicode and escapes, and skips pictures and font tables", () => {
+    const rtf = String.raw`{\rtf1\ansi{\fonttbl{\f0 Helvetica;}}{\pict\pngblip 89504e47}Priya Shah\par Caf\'e9 \u8364? 5k\par {\*\generator Word;}Line \{braces\}}`;
+    const out = rtfText(rtf);
+    expect(out).toBe("Priya Shah\nCafé € 5k\nLine {braces}");
   });
 });

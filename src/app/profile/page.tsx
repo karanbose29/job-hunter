@@ -1,3 +1,4 @@
+import { CvUpload } from "@/components/CvUpload";
 import { Flash } from "@/components/Flash";
 import { requireUser } from "@/lib/auth";
 import { FACT_KINDS, type Preferences, type ProfileData } from "@/lib/profile";
@@ -13,11 +14,7 @@ function UploadForm({ compact }: { compact?: boolean }) {
   return (
     <form action={uploadCvAction} className={compact ? "flex flex-wrap items-end gap-2" : "card space-y-3"}>
       {!compact && <h2>Upload your CV</h2>}
-      <div>
-        <label htmlFor="cv" className="label">CV file (PDF or Word .docx, up to 5 MB)</label>
-        <input id="cv" name="cv" type="file" required accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
-      </div>
-      <button className="btn btn-primary">Upload and read CV</button>
+      <CvUpload compact={compact} />
       {!compact && <p className="hint">Your file is stored privately. We read the text to draft your profile; you review everything before it is used.</p>}
     </form>
   );
