@@ -26,6 +26,9 @@ export async function runAction(
     await fn();
   } catch (e) {
     if (e instanceof UserError) redirect(withParam(back, "err", e.message));
+    if (e instanceof Error && /account is being deleted/.test(e.message)) {
+      redirect(withParam(back, "err", "Your account is being deleted, so changes are no longer saved. Finish deleting it on the Account page."));
+    }
     console.error("[action failed]", back.split("?")[0], e instanceof Error ? e.message : "unknown");
     redirect(withParam(back, "err", "Something went wrong. Please try again."));
   }

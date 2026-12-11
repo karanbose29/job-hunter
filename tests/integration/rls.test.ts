@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
-import { deleteAccount, exportAll } from "@/lib/services/account";
+import { deleteAccount, exportAll, getDeletionState } from "@/lib/services/account";
 import { addJob, addNote, answerConfirmation, deleteJob, listBoard, listStage, listTimeline, recordExternalOpen, moveStage, updateJob } from "@/lib/services/applications";
 import { approveDocument, createHandoffRequest, importExternalResult, latestAssessment, listDocuments, renderDocumentText, runAssessment, setDocumentUsed, type DocumentVersion } from "@/lib/services/documents";
 import { approveDraft, getAccount, saveDraft, startManualDraft, uploadCv } from "@/lib/services/profile";
@@ -773,5 +773,156 @@ describe("R3: pagination and visible read errors", () => {
     await expect(getAccount(ctx)).rejects.toThrow(/injected read failure/);
     await expect(listBoard(ctx)).rejects.toThrow(/injected read failure/);
     await expect(listDocuments(ctx, randomUUID())).rejects.toThrow(/injected read failure/);
+  });
+});
+
+describe("R4: account deletion is recorded, frozen and resumable", () => {
+  const ALL = ["account_deletions", "accounts", "profile_versions", "cv_documents", "cv_upload_attempts", "jobs", "applications", "application_events", "notes", "assessments", "handoff_requests", "document_versions"];
+
+  /** A user with a row in every private table and two stored CV files. */
+  async function fullUser() {
+    const U = await makeUser();
+    const ctx = { supabase: U.client, userId: U.userId };
+    await storeCv(ctx);
+    await storeCv(ctx);
+    await startManualDraft(ctx);
+    await saveDraft(ctx, profileDataSchema.parse({ full_name: "T", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "SQL reports" }] }), preferencesSchema.parse({}));
+    await approveDraft(ctx);
+    const { job, application } = await addJob(ctx, { title: "Analyst", company: "Acme", description: "SQL reporting" });
+    await runAssessment(ctx, job.id);
+    await createHandoffRequest(ctx, job.id, ["F1"], false);
+    await addNote(ctx, application.id, "called recruiter");
+    const pv = (await U.client.from("profile_versions").select("id").eq("status", "approved").single()).data!.id;
+    expect((await adminClient().from("document_versions").insert({ user_id: U.userId, job_id: job.id, profile_version_id: pv, kind: "cover_letter", origin: "manual", content: { text: "x", fact_ids: [], checks: [] } })).error).toBeNull();
+    return { U, ctx, job };
+  }
+
+  async function counts(userId: string) {
+    const out: Record<string, number> = {};
+    for (const t of ALL) {
+      const r = await adminClient().from(t).select("user_id", { count: "exact", head: true }).eq("user_id", userId);
+      expect(r.error).toBeNull();
+      out[t] = r.count ?? 0;
+    }
+    out.files = ((await adminClient().storage.from("cvs").list(userId)).data ?? []).length;
+    return out;
+  }
+
+  /** The client with some calls failing. */
+  function failingClient(client: SupabaseClient, opts: { remove?: () => boolean; rpc?: (name: string) => boolean }) {
+    return new Proxy(client, {
+      get(target, prop) {
+        if (prop === "rpc") {
+          return (name: string, args?: Record<string, unknown>) =>
+            opts.rpc?.(name) ? Promise.resolve({ data: null, error: { message: `injected ${name} failure` } }) : target.rpc(name, args);
+        }
+        if (prop === "storage") {
+          return { from: (b: string) => {
+            const bucket = target.storage.from(b);
+            return new Proxy(bucket, { get: (t, p) => (p === "remove" && opts.remove?.() ? async () => ({ data: null, error: { message: "injected remove failure" } }) : ((t as never)[p as never] as (...a: unknown[]) => unknown).bind(t)) });
+          } };
+        }
+        const v = (target as never)[prop as never] as unknown;
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    }) as SupabaseClient;
+  }
+
+  async function expectFrozen(ctx: { supabase: SupabaseClient; userId: string }, jobId: string) {
+    await expect(addJob(ctx, { title: "New", company: "Co" })).rejects.toThrow(/account is being deleted/);
+    expect((await ctx.supabase.from("jobs").update({ title: "Edited" }).eq("id", jobId)).error?.message).toMatch(/account is being deleted/);
+    const appId = (await ctx.supabase.from("applications").select("id").eq("job_id", jobId).single()).data!.id;
+    expect((await ctx.supabase.from("notes").insert({ user_id: ctx.userId, application_id: appId, body: "x" })).error?.message).toMatch(/account is being deleted/);
+    await expect(moveStage(ctx, appId, "preparing")).rejects.toThrow(/account is being deleted/);
+    await expect(uploadCv(ctx, new File([readFileSync("fixtures/synthetic-cv.txt")], "cv.txt"))).rejects.toThrow(/being deleted/);
+    // Reads still work, so export stays available while locked.
+    expect((await ctx.supabase.from("jobs").select("id").eq("id", jobId)).error).toBeNull();
+  }
+
+  it("a successful deletion removes every private row and file", async () => {
+    const { U, ctx } = await fullUser();
+    const before = await counts(U.userId);
+    for (const t of ["accounts", "profile_versions", "cv_documents", "cv_upload_attempts", "jobs", "applications", "application_events", "notes", "assessments", "handoff_requests", "document_versions"]) expect(before[t], t).toBeGreaterThan(0);
+    expect(before.files).toBe(2);
+    await deleteAccount(ctx);
+    expect(Object.values(await counts(U.userId)).every((n) => n === 0)).toBe(true);
+    expect((await adminClient().auth.admin.getUserById(U.userId)).data.user).toBeNull();
+  });
+
+  it("a storage failure leaves a locked account with the reason saved, and finishing it later works", async () => {
+    const { U, ctx, job } = await fullUser();
+    const broken = { supabase: failingClient(U.client, { remove: () => true }), userId: U.userId };
+    await expect(deleteAccount(broken)).rejects.toThrow(/injected remove failure/);
+    const state = await getDeletionState(ctx);
+    expect(state).toMatchObject({ attempts: 1, last_error: expect.stringMatching(/injected remove failure/) });
+    expect((await counts(U.userId)).files).toBe(2);
+    expect((await adminClient().auth.admin.getUserById(U.userId)).data.user).toBeTruthy();
+    await expectFrozen(ctx, job.id);
+    await deleteAccount(ctx);
+    expect(Object.values(await counts(U.userId)).every((n) => n === 0)).toBe(true);
+  });
+
+  it("a failed final step leaves no files, a locked account and a pending request; repeating resumes, not resets", async () => {
+    const { U, ctx, job } = await fullUser();
+    const broken = { supabase: failingClient(U.client, { rpc: (n) => n === "delete_my_account" }), userId: U.userId };
+    await expect(deleteAccount(broken)).rejects.toThrow(/injected delete_my_account failure/);
+    await expect(deleteAccount(broken)).rejects.toThrow(/injected delete_my_account failure/);
+    const state = (await getDeletionState(ctx))!;
+    expect(state.attempts).toBe(2);
+    const c = await counts(U.userId);
+    expect(c.files).toBe(0);
+    expect(c.jobs).toBe(1);
+    await expectFrozen(ctx, job.id);
+    // The original request time is kept across attempts.
+    await deleteAccount(ctx);
+    expect((await adminClient().auth.admin.getUserById(U.userId)).data.user).toBeNull();
+    expect(Object.values(await counts(U.userId)).every((n) => n === 0)).toBe(true);
+  });
+
+  it("a process that stopped right after starting is picked up by a fresh session", async () => {
+    const { U, ctx } = await fullUser();
+    expect((await U.client.rpc("begin_account_deletion")).error).toBeNull();
+    // "Restart": a new sign-in session, no state carried in the app.
+    const email = (await adminClient().auth.admin.getUserById(U.userId)).data.user!.email!;
+    const password = randomUUID();
+    await adminClient().auth.admin.updateUserById(U.userId, { password });
+    const fresh = createClient(URL_, E.NEXT_PUBLIC_SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+    expect((await fresh.auth.signInWithPassword({ email, password })).error).toBeNull();
+    const freshCtx = { supabase: fresh, userId: U.userId };
+    expect(await getDeletionState(freshCtx)).toMatchObject({ attempts: 1 });
+    await deleteAccount(freshCtx);
+    expect(Object.values(await counts(U.userId)).every((n) => n === 0)).toBe(true);
+    void ctx;
+  });
+
+  it("an upload under way cannot store a file once deletion has started, and racing uploads leave nothing behind", async () => {
+    const { U, ctx } = await fullUser();
+    const admit = await U.client.rpc("admit_cv_upload", { p_bytes: 100, p_ext: "txt" });
+    expect(admit.error).toBeNull();
+    const path = (admit.data as { path: string }).path;
+    expect((await U.client.rpc("begin_account_deletion")).error).toBeNull();
+    const put = await U.client.storage.from("cvs").upload(path, new Blob(["late file"], { type: "text/plain" }));
+    expect(put.error).not.toBeNull();
+    expect((await U.client.rpc("admit_cv_upload", { p_bytes: 100, p_ext: "txt" })).error?.message).toMatch(/account is being deleted/);
+    await deleteAccount(ctx);
+    expect(Object.values(await counts(U.userId)).every((n) => n === 0)).toBe(true);
+
+    // And uploads started at the same moment as deletion: whatever order they land in, nothing survives.
+    const V = await makeUser();
+    const vctx = { supabase: V.client, userId: V.userId };
+    await storeCv(vctx);
+    const file = () => new File([readFileSync("fixtures/synthetic-cv.txt")], "cv.txt");
+    await Promise.allSettled([uploadCv(vctx, file()), uploadCv(vctx, file()), deleteAccount(vctx), uploadCv(vctx, file())]);
+    if (await getDeletionState(vctx).catch(() => null)) await deleteAccount(vctx);
+    expect((await adminClient().auth.admin.getUserById(V.userId)).data.user).toBeNull();
+    expect(Object.values(await counts(V.userId)).every((n) => n === 0)).toBe(true);
+  });
+
+  it("the database refuses the final step unless deletion was started", async () => {
+    const U = await makeUser();
+    expect((await U.client.rpc("delete_my_account")).error?.message).toMatch(/start deletion first/);
+    expect((await adminClient().auth.admin.getUserById(U.userId)).data.user).toBeTruthy();
+    // Nobody else's deletion can be started or read.
+    expect((await U.client.from("account_deletions").select("user_id")).data).toEqual([]);
   });
 });

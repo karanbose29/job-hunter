@@ -37,8 +37,11 @@ export default function PrivacyPage() {
       <h2>How long we keep it</h2>
       <p>
         We keep your data while you have an account. When you delete your account from the{" "}
-        <Link href="/account" className="link">Account</Link> page, we remove your CV files and every record linked to your account straight away.
-        Copies may remain in our providers&apos; backups and logs for a limited time until they are overwritten.
+        <Link href="/account" className="link">Account</Link> page, we first lock the account so nothing new is saved, then remove your
+        CV files, then your login together with every record linked to it. This normally finishes in seconds. If it is interrupted, the
+        account stays locked and the Account page lets you finish it; until then the remaining records are kept, and we do not restore
+        files that were already removed. Copies may remain in our providers&apos; backups and logs until those
+        expire on the provider&apos;s schedule; we do not restore deleted accounts from them. Email hello@job-hunter.tech if deletion does not finish.
       </p>
 
       <h2>Your choices</h2>

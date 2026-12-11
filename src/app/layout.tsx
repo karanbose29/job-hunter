@@ -15,6 +15,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
   const signedIn = !!data.user;
+  // A deletion that stopped part-way is shown on every page until it is finished.
+  const deleting = data.user ? (await supabase.from("account_deletions").select("user_id").eq("user_id", data.user.id).maybeSingle()).data !== null : false;
   return (
     <html lang="en" className={`${geistSans.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
@@ -32,7 +34,14 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             {!signedIn && <Link href="/login" className="btn ml-auto">Sign in</Link>}
           </nav>
         </header>
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">{children}</main>
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
+          {deleting && (
+            <p className="notice notice-warn mb-4" role="status">
+              Your account deletion has not finished, so nothing new is saved. <Link href="/account" className="link">Finish deleting it</Link>.
+            </p>
+          )}
+          {children}
+        </main>
         <footer className="mx-auto w-full max-w-6xl px-4 py-6 hint">
           <p>Job Hunter helps you organise your search. It does not apply for you or promise interviews.</p>
           <p className="mt-2 flex flex-wrap gap-4">
