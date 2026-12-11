@@ -25,8 +25,8 @@ export type CardData = {
 export type ColumnData = { column: Column; label: string; hint: string; total: number; cards: CardData[] };
 
 const MOVE_TO: { to: Stored | "closed"; label: string }[] = [
-  { to: "saved", label: "Saved" }, { to: "preparing", label: "Tailoring" }, { to: "applied", label: "Applied" },
-  { to: "interviewing", label: "Interviewing" }, { to: "offer", label: "Offer" }, { to: "on_hold", label: "On hold" },
+  { to: "saved", label: "Saved" }, { to: "preparing", label: "Ready" }, { to: "applied", label: "Applied" },
+  { to: "interviewing", label: "Interviewing" }, { to: "offer", label: "Offer" }, { to: "on_hold", label: "Ghosted" },
 ];
 const fmt = (d: string) => new Date(d.length === 10 ? `${d}T12:00:00` : d).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 
@@ -168,7 +168,7 @@ export function TrackBoard({ columns: fromServer }: { columns: ColumnData[] }) {
                   {card.needsConfirm && <div className="mt-1"><ConfirmSubmitted applicationId={card.id} back="/track" compact /></div>}
                   {card.quietDays !== null && card.stage !== "on_hold" && (
                     <p className="text-xs text-muted m-0 mt-1.5 pt-1.5 border-t border-dashed border-[var(--line)]">
-                      No change for {card.quietDays} days. <button type="button" className="text-accent hover:underline" onClick={() => request(card, "on_hold")}>Move to On hold</button>
+                      No change for {card.quietDays} days. <button type="button" className="text-accent hover:underline" onClick={() => request(card, "on_hold")}>Move to Ghosted</button>
                     </p>
                   )}
                   <MoveMenu card={card} open={menu === card.id} onOpen={() => setMenu(menu === card.id ? null : card.id)} onClose={() => setMenu(null)} onPick={(to) => request(card, to)} />

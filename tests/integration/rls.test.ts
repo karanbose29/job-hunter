@@ -1028,7 +1028,7 @@ describe("R5: confirmation control and atomic, retry-safe writes", () => {
   });
 });
 
-describe("Track board: outcomes, On hold, follow-ups and rounds", () => {
+describe("Track board: outcomes, Ghosted, follow-ups and rounds", () => {
   it("closes with an outcome and optional note, reopens into the stage it left, and logs both", async () => {
     const { application } = await addJob(ctxA(), { title: "Board 1", company: "Kite" });
     await moveStage(ctxA(), application.id, "interviewing");
@@ -1040,7 +1040,7 @@ describe("Track board: outcomes, On hold, follow-ups and rounds", () => {
     expect(events.rows.find((e) => e.to_stage === "closed")?.detail).toEqual({ outcome: "rejected", reason: "Went with an internal candidate" });
   });
 
-  it("On hold is a stage of its own, shown in its own column", async () => {
+  it("Ghosted is a stage of its own, shown in its own column", async () => {
     const { application } = await addJob(ctxA(), { title: "Board 2", company: "Gull" });
     await moveStage(ctxA(), application.id, "on_hold");
     const board = await listBoard(ctxA());

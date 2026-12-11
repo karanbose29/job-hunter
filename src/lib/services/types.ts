@@ -6,8 +6,8 @@ export type Ctx = { supabase: SupabaseClient; userId: string };
 export const STAGES = ["saved", "preparing", "applied", "interviewing", "offer", "on_hold", "closed"] as const;
 export type Stage = (typeof STAGES)[number];
 export const STAGE_LABEL: Record<Stage, string> = {
-  saved: "Saved", preparing: "Tailoring", applied: "Applied",
-  interviewing: "Interviewing", offer: "Offer", on_hold: "On hold", closed: "Closed",
+  saved: "Saved", preparing: "Ready", applied: "Applied",
+  interviewing: "Interviewing", offer: "Offer", on_hold: "Ghosted", closed: "Closed",
 };
 
 /** How a closed application ended. Cards closed before outcomes existed may have none, only a note. */

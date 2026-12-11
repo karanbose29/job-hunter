@@ -17,10 +17,10 @@ describe("Track board columns", () => {
     }
   });
 
-  it("suggests On hold after 30 quiet days, only for stages where waiting is the question", () => {
+  it("suggests Ghosted after 30 quiet days, only while waiting on the company", () => {
     expect(isQuiet({ stage: "applied", updated_at: daysAgo(29) }, now)).toBe(false);
     expect(isQuiet({ stage: "applied", updated_at: daysAgo(30) }, now)).toBe(true);
     expect(isQuiet({ stage: "interviewing", updated_at: daysAgo(45) }, now)).toBe(true);
-    for (const stage of ["offer", "on_hold", "closed"] as const) expect(isQuiet({ stage, updated_at: daysAgo(90) }, now)).toBe(false);
+    for (const stage of ["saved", "preparing", "offer", "on_hold", "closed"] as const) expect(isQuiet({ stage, updated_at: daysAgo(90) }, now)).toBe(false);
   });
 });

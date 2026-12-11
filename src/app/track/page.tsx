@@ -16,12 +16,12 @@ import { reopenAction } from "./actions";
 
 const HINT: Record<Column, string> = {
   saved: "Jobs you added and have not started",
-  preparing: "Preparing your CV wording and cover letter",
+  preparing: "Getting your CV and cover letter ready to send",
   applied: "Waiting for a reply",
   followup: "No reply 7 days after applying. Cards arrive here by themselves",
   interviewing: "Screens, assignments and rounds",
   offer: "Offers and negotiation",
-  on_hold: "Paused by the company or gone quiet",
+  on_hold: "No reply for a long time. Suggested after 30 quiet days",
 };
 const DAY = 864e5;
 const fmt = (d: string) => new Date(d.length === 10 ? `${d}T12:00:00` : d).toLocaleDateString("en-IN", { day: "numeric", month: "short" });

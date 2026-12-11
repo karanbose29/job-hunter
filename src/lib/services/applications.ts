@@ -112,15 +112,15 @@ export const COLUMN_LIMIT = 50;
 export const LIST_PAGE = 50;
 /** An Applied card with no follow-up for this long shows in Follow up. */
 export const FOLLOW_UP_DAYS = 7;
-/** A card with no change for this long gets a suggestion to move it to On hold. */
+/** A card with no change for this long gets a suggestion to move it to Ghosted. */
 export const QUIET_DAYS = 30;
 
 /** Board columns: the stored stages, with Follow up (Applied cards past the follow-up clock) after Applied. */
 export const COLUMNS = ["saved", "preparing", "applied", "followup", "interviewing", "offer", "on_hold"] as const;
 export type Column = (typeof COLUMNS)[number];
 export const COLUMN_LABEL: Record<Column, string> = {
-  saved: "Saved", preparing: "Tailoring", applied: "Applied", followup: "Follow up",
-  interviewing: "Interviewing", offer: "Offer", on_hold: "On hold",
+  saved: "Saved", preparing: "Ready", applied: "Applied", followup: "Follow up",
+  interviewing: "Interviewing", offer: "Offer", on_hold: "Ghosted",
 };
 export const ACTIVE_STAGES = STAGES.filter((s) => s !== "closed") as Exclude<Stage, "closed">[];
 const CARD = "*, job:jobs(id,title,company,location,assessments(result,created_at),document_versions(status))";
@@ -137,9 +137,9 @@ export function columnOf(c: Pick<Application, "stage" | "follow_up_from">, now =
   return c.stage;
 }
 
-/** No change for QUIET_DAYS while still active and not already on hold or at offer. */
+/** No reply for QUIET_DAYS after applying or interviewing: suggest Ghosted. Saved and Ready cards are waiting on the candidate, not the company. */
 export function isQuiet(c: Pick<Application, "stage" | "updated_at">, now = new Date()) {
-  return ["saved", "preparing", "applied", "interviewing"].includes(c.stage) && now.getTime() - new Date(c.updated_at).getTime() >= QUIET_DAYS * 864e5;
+  return ["applied", "interviewing"].includes(c.stage) && now.getTime() - new Date(c.updated_at).getTime() >= QUIET_DAYS * 864e5;
 }
 
 // Restrict a query to one board column.
@@ -214,7 +214,7 @@ async function getApp(ctx: Ctx, appId: string) {
 
 /**
  * Move a card and log it in one transaction. Closing needs an outcome; the note is optional.
- * Moving a submitted card back to Saved or Tailoring is a correction: its submission evidence
+ * Moving a submitted card back to Saved or Ready is a correction: its submission evidence
  * is cleared and the change is logged.
  */
 export async function moveStage(ctx: Ctx, appId: string, stage: string, outcome?: string, note?: string) {

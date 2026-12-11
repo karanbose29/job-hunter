@@ -28,13 +28,13 @@ test("the Track board moves, undoes, closes, follows up and reopens cards", asyn
 
   // Move with the keyboard menu, then undo.
   await page.getByRole("button", { name: "Move Head of Strategy, Kite Labs" }).click();
-  await expect(page.getByRole("menuitem", { name: "Tailoring" })).toBeFocused();
+  await expect(page.getByRole("menuitem", { name: "Ready" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("menuitem", { name: "Applied" })).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
-  await expect(col("Tailoring")).toContainText("Head of Strategy");
-  await expect(page.getByRole("status").filter({ hasText: "Moved to Tailoring" })).toBeVisible();
+  await expect(col("Ready")).toContainText("Head of Strategy");
+  await expect(page.getByRole("status").filter({ hasText: "Moved to Ready" })).toBeVisible();
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(col("Saved")).toContainText("Head of Strategy");
   await expect(page.getByRole("button", { name: "Move Head of Strategy, Kite Labs" })).toBeFocused();

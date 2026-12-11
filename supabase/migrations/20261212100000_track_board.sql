@@ -1,4 +1,4 @@
--- Track board: an On hold stage, a recorded outcome when closing, the current interview round,
+-- Track board: an Ghosted stage, a recorded outcome when closing, the current interview round,
 -- and follow-ups. Additive only: move_stage stays as it was, so the app version that is live
 -- while this migration is applied keeps working until the new app version replaces it.
 
