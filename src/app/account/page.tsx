@@ -1,18 +1,10 @@
-import { redirect } from "next/navigation";
 import { Flash } from "@/components/Flash";
 import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
 import { deleteAccount, getDeletionState } from "@/lib/services/account";
 import { getAccount, trialEndsAt } from "@/lib/services/profile";
-import { createClient } from "@/lib/supabase/server";
+import { signOutAction } from "@/app/session-actions";
 import { UserError } from "@/lib/services/types";
-
-async function signOut() {
-  "use server";
-  const supabase = await createClient();
-  await supabase.auth.signOut();
-  redirect("/");
-}
 
 const STOPPED = "We could not finish deleting your account. It stays locked, so nothing new is saved, and nothing is lost by trying again. Press Finish deleting, or email hello@job-hunter.tech if it keeps failing.";
 
@@ -41,7 +33,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
   const fmt = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
   return (
     <section className="max-w-2xl space-y-5">
-      <h1>Account</h1>
+      <h1>Settings</h1>
       <Flash ok={sp.ok} err={sp.err} />
       <div className="card space-y-1">
         <p><strong>Signed in as</strong> {user.email}</p>
@@ -51,7 +43,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
           <p>Your 30-day free period starts when you approve your profile.</p>
         )}
         <p className="hint">Paid plans are not available yet. When your free period ends you will keep your records, export and deletion.</p>
-        <form action={signOut}><button className="btn mt-2">Sign out</button></form>
+        <form action={signOutAction}><button className="btn mt-2">Sign out</button></form>
       </div>
       <div className="card space-y-2">
         <h2>Export your data</h2>
