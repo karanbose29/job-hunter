@@ -47,7 +47,7 @@ function cvWording(doc: DocumentVersion & { content: { items: { original: string
   const accepted = (c.accepted ?? []).filter((i) => c.items[i]);
   return [
     new Paragraph({ children: [new TextRun({ text: "CV wording changes", bold: true, size: 32 })] }),
-    new Paragraph({ spacing: { after: 200 }, children: [new TextRun({ text: `For ${jobTitle} at ${company}`, color: "555555" })] }),
+    new Paragraph({ spacing: { after: 200 }, children: [new TextRun({ text: `For ${jobTitle} at ${company}${doc.content.job ? "" : " (job as listed now; details when prepared were not recorded)"}`, color: "555555" })] }),
     new Paragraph({ spacing: { after: 300 }, children: [new TextRun("Copy these lines into your CV. Each one is based on facts you approved in Job Hunter.")] }),
     ...accepted.flatMap((i, n) => [
       new Paragraph({ spacing: { after: 60 }, children: [new TextRun({ text: `${n + 1}.  `, bold: true }), new TextRun(c.items[i].proposed)] }),

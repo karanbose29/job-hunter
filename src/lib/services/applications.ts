@@ -11,7 +11,7 @@ export type Application = {
   id: string; job_id: string; stage: Stage; closed_reason: string | null; next_action: string | null;
   next_action_due: string | null; employer_url: string | null; awaiting_confirmation: boolean;
   external_opened_at: string | null; applied_at: string | null; applied_provenance: string | null;
-  created_at: string; updated_at: string;
+  confirm_snoozed_until: string | null; created_at: string; updated_at: string;
 };
 export type BoardCard = Application & { job: Pick<Job, "id" | "title" | "company" | "location"> };
 
@@ -23,15 +23,6 @@ const jobInput = z.object({
   compensation: z.string().trim().max(200).optional().default(""),
   description: z.string().trim().max(30000).optional().default(""),
 });
-
-async function logEvent(ctx: Ctx, applicationId: string, kind: string, extra: { from_stage?: Stage | null; to_stage?: Stage | null; provenance?: string; detail?: object } = {}) {
-  const res = await ctx.supabase.from("application_events").insert({
-    user_id: ctx.userId, application_id: applicationId, kind,
-    from_stage: extra.from_stage ?? null, to_stage: extra.to_stage ?? null,
-    provenance: extra.provenance ?? "candidate_reported", detail: extra.detail ?? {},
-  });
-  if (res.error) throw new Error("log event: " + res.error.message);
-}
 
 /**
  * Add a job the candidate pasted, with its Saved card and first timeline entry, in one
@@ -72,34 +63,18 @@ export async function updateJob(ctx: Ctx, jobId: string, input: z.input<typeof j
     if (!check.ok) throw new UserError(check.error);
     sourceUrl = check.url;
   }
-  const found = await getJobWithApplication(ctx, jobId);
-  if (!found) throw new UserError("That job was not found.");
-  const next = {
-    title: v.title, company: v.company, location: v.location || null,
-    source_url: sourceUrl, compensation: v.compensation || null, description: v.description,
-  };
-  const changed = (Object.keys(next) as (keyof typeof next)[]).filter((k) => (found.job[k] ?? null) !== next[k]);
-  if (changed.length === 0) return { job: found.job, changed };
-  const job = must(
-    await ctx.supabase.from("jobs").update(next).eq("id", jobId).eq("user_id", ctx.userId).select("*").single(),
-    "update job",
-  ) as Job;
-  if (changed.some((k) => k === "title" || k === "location" || k === "description")) {
-    // A fit check compares the old title, location and description; it would now be misleading.
-    const del = await ctx.supabase.from("assessments").delete().eq("job_id", jobId).eq("user_id", ctx.userId);
-    if (del.error) throw new Error("clear fit check: " + del.error.message);
-  }
-  if (found.application) {
-    if (changed.includes("source_url")) {
-      must(
-        await ctx.supabase.from("applications").update({ employer_url: sourceUrl, updated_at: new Date().toISOString() })
-          .eq("id", found.application.id).select("id").single(),
-        "update card link",
-      );
-    }
-    await logEvent(ctx, found.application.id, "job_edited", { detail: { fields: changed } });
-  }
-  return { job, changed };
+  if (!(await getJobWithApplication(ctx, jobId))) throw new UserError("That job was not found.");
+  // One transaction: the job, the fit check it invalidates, the card's link and the history entry.
+  // Saving the same values again (a retry or double submit) changes and logs nothing.
+  const res = await ctx.supabase.rpc("update_job", {
+    p_job_id: jobId, p_title: v.title, p_company: v.company, p_location: v.location || null,
+    p_source_url: sourceUrl, p_compensation: v.compensation || null, p_description: v.description,
+  });
+  if (res.error) throw new Error("update job: " + res.error.message);
+  const changed = (res.data ?? []) as string[];
+  const after = await getJobWithApplication(ctx, jobId);
+  if (!after) throw new UserError("That job was not found.");
+  return { job: after.job, changed };
 }
 
 /**
@@ -163,7 +138,9 @@ export async function listStage(ctx: Ctx, stage: string, cursor?: unknown, dir?:
 export async function listAwaitingConfirmation(ctx: Ctx): Promise<BoardCard[]> {
   return must(
     await ctx.supabase.from("applications").select("*, job:jobs(id,title,company,location)")
-      .eq("user_id", ctx.userId).eq("awaiting_confirmation", true).order("external_opened_at", { ascending: false }).limit(100),
+      .eq("user_id", ctx.userId).eq("awaiting_confirmation", true)
+      .or(`confirm_snoozed_until.is.null,confirm_snoozed_until.lt.${new Date().toISOString()}`)
+      .order("external_opened_at", { ascending: false }).limit(100),
     "load pending",
   ) as BoardCard[];
 }
@@ -252,20 +229,19 @@ export type ConfirmationAnswer = "submitted" | "still_working" | "did_not_apply"
 
 export async function answerConfirmation(ctx: Ctx, appId: string, answer: ConfirmationAnswer) {
   await getApp(ctx, appId);
-  if (answer === "submitted") {
-    const res = await ctx.supabase.rpc("confirm_submission", { p_application_id: appId });
-    if (res.error) throw new Error("confirm submission: " + res.error.message);
-    // Which documents were used is asked separately, per document; nothing is relabelled here.
-    return;
-  }
-  if (answer === "did_not_apply") {
-    must(await ctx.supabase.from("applications").update({ awaiting_confirmation: false, updated_at: new Date().toISOString() })
-      .eq("id", appId).eq("user_id", ctx.userId).select("id").single(), "update");
-    await logEvent(ctx, appId, "did_not_apply");
-    return;
-  }
-  // still_working: stop asking for now; the question comes back the next time they open the employer's site.
-  must(await ctx.supabase.from("applications").update({ awaiting_confirmation: false, updated_at: new Date().toISOString() })
-    .eq("id", appId).eq("user_id", ctx.userId).select("id").single(), "update");
-  await logEvent(ctx, appId, "still_working");
+  // One transaction per answer; repeating it (a double click or retry) records nothing more.
+  // "Submitted" is the candidate's own report: it never implies the employer received or reviewed it.
+  const res = await ctx.supabase.rpc("answer_confirmation", { p_application_id: appId, p_answer: answer });
+  if (res.error) throw new Error("answer confirmation: " + res.error.message);
+}
+
+/** Submitted-stage cards the candidate has not confirmed themselves, e.g. moved to Applied by hand. */
+export function needsConfirmation(app: Pick<Application, "stage" | "applied_provenance" | "awaiting_confirmation">) {
+  if (app.applied_provenance === "candidate_confirmed") return false;
+  return app.awaiting_confirmation || app.stage === "applied" || app.stage === "interviewing" || app.stage === "offer";
+}
+
+/** Whether the banner question should show now ("Still working" snoozes it for a few days). */
+export function bannerDue(app: Pick<Application, "awaiting_confirmation" | "confirm_snoozed_until">, now = new Date()) {
+  return app.awaiting_confirmation && (!app.confirm_snoozed_until || new Date(app.confirm_snoozed_until) <= now);
 }

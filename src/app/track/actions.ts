@@ -53,8 +53,8 @@ export async function confirmAction(formData: FormData) {
   const answer = String(formData.get("answer")) as ConfirmationAnswer;
   const messages: Record<ConfirmationAnswer, string> = {
     submitted: "Marked as applied (confirmed by you).",
-    still_working: "OK. We will ask again the next time you open the employer's site.",
-    did_not_apply: "Noted. The card stays in Preparing.",
+    still_working: "OK. We will ask again in a few days. You can confirm on the card any time.",
+    did_not_apply: "Noted. We will not ask about this one unless you open the employer's site again.",
   };
   await runAction(back(formData, "/track"), messages[answer] ?? "Saved.", async () => {
     if (!(answer in messages)) throw new UserError("Unknown answer.");

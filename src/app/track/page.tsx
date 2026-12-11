@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ConfirmBanner } from "@/components/ConfirmBanner";
+import { ConfirmBanner, ConfirmSubmitted } from "@/components/ConfirmBanner";
 import { Flash } from "@/components/Flash";
 import { StageForm } from "@/components/StageForm";
 import { requireUser } from "@/lib/auth";
 import { Pager } from "@/components/Pager";
-import { listAwaitingConfirmation, listBoard, listStage, type BoardCard } from "@/lib/services/applications";
+import { bannerDue, listAwaitingConfirmation, listBoard, listStage, needsConfirmation, type BoardCard } from "@/lib/services/applications";
 import { getAccount, getProfileState, trialEndsAt } from "@/lib/services/profile";
 import { STAGE_LABEL, STAGES, type Stage } from "@/lib/services/types";
 
@@ -17,6 +17,7 @@ function Card({ c, today, back }: { c: BoardCard; today: string; back: string })
       <p className="hint">{c.job.company}{c.job.location ? ` · ${c.job.location}` : ""}</p>
       {c.closed_reason && <p className="hint">Closed: {c.closed_reason}</p>}
       {c.applied_provenance === "candidate_confirmed" && <span className="pill">Submission confirmed by you</span>}
+      {needsConfirmation(c) && !bannerDue(c) && <ConfirmSubmitted applicationId={c.id} back={back} compact />}
       {c.next_action && (
         <p className={overdue ? "text-bad" : ""}>Next: {c.next_action}{c.next_action_due ? ` (by ${c.next_action_due})` : ""}</p>
       )}

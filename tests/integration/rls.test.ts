@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
 import { deleteAccount, exportAll, getDeletionState } from "@/lib/services/account";
-import { addJob, addNote, answerConfirmation, deleteJob, listBoard, listStage, listTimeline, recordExternalOpen, moveStage, updateJob } from "@/lib/services/applications";
+import { addJob, addNote, answerConfirmation, deleteJob, listAwaitingConfirmation, listBoard, listStage, listTimeline, needsConfirmation, recordExternalOpen, moveStage, updateJob } from "@/lib/services/applications";
 import { approveDocument, createHandoffRequest, importExternalResult, latestAssessment, listDocuments, renderDocumentText, runAssessment, setDocumentUsed, type DocumentVersion } from "@/lib/services/documents";
 import { approveDraft, getAccount, saveDraft, startManualDraft, uploadCv } from "@/lib/services/profile";
 import { extractCvText } from "@/lib/cv/parse";
@@ -385,8 +385,11 @@ describe("audit fixes: integrity (JH-12 to JH-14)", () => {
     await recordExternalOpen(ctx, application.id, "https://example.com/a");
     expect((await card()).awaiting_confirmation).toBe(true);
     await answerConfirmation(ctx, application.id, "still_working");
-    expect((await card()).awaiting_confirmation).toBe(false);
+    // R5: "Still working" snoozes the question; it does not withdraw it.
+    expect((await card()).awaiting_confirmation).toBe(true);
+    expect((await card()).confirm_snoozed_until).not.toBeNull();
     await recordExternalOpen(ctx, application.id, "https://example.com/a");
+    expect((await card()).confirm_snoozed_until).toBeNull();
     await answerConfirmation(ctx, application.id, "submitted");
     const c = await card();
     expect([c.stage, c.applied_provenance]).toEqual(["applied", "candidate_confirmed"]);
@@ -924,5 +927,102 @@ describe("R4: account deletion is recorded, frozen and resumable", () => {
     expect((await adminClient().auth.admin.getUserById(U.userId)).data.user).toBeTruthy();
     // Nobody else's deletion can be started or read.
     expect((await U.client.from("account_deletions").select("user_id")).data).toEqual([]);
+  });
+});
+
+describe("R5: confirmation control and atomic, retry-safe writes", () => {
+  async function setup() {
+    const U = await makeUser();
+    const ctx = { supabase: U.client, userId: U.userId };
+    const { job, application } = await addJob(ctx, { title: "Analyst", company: "Acme", location: "Pune", description: "SQL" });
+    const card = async () => (await U.client.from("applications").select("*").eq("id", application.id).single()).data!;
+    const events = async (kind: string) => ((await U.client.from("application_events").select("id").eq("application_id", application.id).eq("kind", kind)).data ?? []).length;
+    return { U, ctx, job, application, card, events };
+  }
+
+  it("a card moved to Applied by hand can be confirmed directly, once", async () => {
+    const { ctx, application, card, events } = await setup();
+    await moveStage(ctx, application.id, "applied");
+    expect(needsConfirmation(await card())).toBe(true);
+    await Promise.all([1, 2, 3].map(() => answerConfirmation(ctx, application.id, "submitted")));
+    expect((await card()).applied_provenance).toBe("candidate_confirmed");
+    expect(needsConfirmation(await card())).toBe(false);
+    expect(await events("submission_confirmed")).toBe(1);
+    // Cards moved straight to Interviewing were never confirmed either.
+    const other = await addJob(ctx, { title: "PM", company: "Beta" });
+    await moveStage(ctx, other.application.id, "interviewing");
+    expect(needsConfirmation((await ctx.supabase.from("applications").select("*").eq("id", other.application.id).single()).data!)).toBe(true);
+  });
+
+  it("Still working snoozes the banner, keeps the question, and logs once", async () => {
+    const { ctx, application, card, events } = await setup();
+    await recordExternalOpen(ctx, application.id, "https://example.com/job");
+    expect((await listAwaitingConfirmation(ctx)).map((c) => c.id)).toEqual([application.id]);
+    await answerConfirmation(ctx, application.id, "still_working");
+    await answerConfirmation(ctx, application.id, "still_working");
+    expect(await events("still_working")).toBe(1);
+    expect((await listAwaitingConfirmation(ctx))).toEqual([]);
+    const c = await card();
+    expect(c.awaiting_confirmation).toBe(true);
+    expect(needsConfirmation(c)).toBe(true);
+    // Confirming while snoozed works without reopening the employer's site.
+    await answerConfirmation(ctx, application.id, "submitted");
+    expect((await card())).toMatchObject({ stage: "applied", applied_provenance: "candidate_confirmed", confirm_snoozed_until: null });
+  });
+
+  it("Didn't apply withdraws the question once and never changes the stage", async () => {
+    const { ctx, application, card, events } = await setup();
+    await recordExternalOpen(ctx, application.id, "https://example.com/job");
+    await answerConfirmation(ctx, application.id, "did_not_apply");
+    await answerConfirmation(ctx, application.id, "did_not_apply");
+    expect(await events("did_not_apply")).toBe(1);
+    expect(await card()).toMatchObject({ stage: "preparing", awaiting_confirmation: false, applied_provenance: null });
+    await expect(answerConfirmation(ctx, application.id, "maybe" as never)).rejects.toThrow(/unknown answer/);
+  });
+
+  it("marking a document as used changes the label and history together, once per change", async () => {
+    const { U, ctx, job, events } = await setup();
+    const pv = (await adminClient().from("profile_versions").insert({ user_id: U.userId, version: 1, status: "draft", data: {} }).select("id").single()).data!.id;
+    const ins = await adminClient().from("document_versions").insert([
+      { user_id: U.userId, job_id: job.id, profile_version_id: pv, kind: "cover_letter", origin: "manual", status: "approved", content: { text: "x", fact_ids: [], checks: [] } },
+      { user_id: U.userId, job_id: job.id, profile_version_id: pv, kind: "cv_wording", origin: "manual", status: "draft", content: { items: [], fact_ids: [], checks: [] } },
+    ]).select("id, status");
+    expect(ins.error).toBeNull();
+    const approved = ins.data!.find((d) => d.status === "approved")!.id;
+    const draft = ins.data!.find((d) => d.status === "draft")!.id;
+    await Promise.all([1, 2, 3, 4].map(() => setDocumentUsed(ctx, approved, true)));
+    expect(await events("document_marked_used")).toBe(1);
+    await setDocumentUsed(ctx, approved, false);
+    await setDocumentUsed(ctx, approved, false);
+    expect(await events("document_unmarked")).toBe(1);
+    expect((await U.client.from("document_versions").select("usage_label").eq("id", approved).single()).data!.usage_label).toBe("prepared");
+    await expect(setDocumentUsed(ctx, draft, true)).rejects.toThrow(/Approve this document first/);
+    // Another user cannot touch it.
+    const V = await makeUser();
+    await expect(setDocumentUsed({ supabase: V.client, userId: V.userId }, approved, true)).rejects.toThrow(/Document not found/);
+  });
+
+  it("a job edit is one transaction: retries log once, and the fit check and link follow", async () => {
+    const { U, ctx, job, application, card, events } = await setup();
+    expect((await adminClient().from("assessments").insert({ user_id: U.userId, job_id: job.id, profile_version_id: (await adminClient().from("profile_versions").insert({ user_id: U.userId, version: 1, status: "draft", data: {} }).select("id").single()).data!.id, method: "test", result: {} })).error).toBeNull();
+    const edit = { title: "Senior Analyst", company: "Acme", location: "Pune", description: "SQL", source_url: "https://example.com/new" };
+    const results = await Promise.all([1, 2, 3].map(() => updateJob(ctx, job.id, edit)));
+    expect(results.filter((r) => r.changed.length > 0)).toHaveLength(1);
+    expect(results.find((r) => r.changed.length > 0)!.changed.sort()).toEqual(["source_url", "title"]);
+    expect(await events("job_edited")).toBe(1);
+    expect((await U.client.from("assessments").select("id").eq("job_id", job.id)).data).toEqual([]);
+    expect((await card()).employer_url).toBe("https://example.com/new");
+    expect((await updateJob(ctx, job.id, edit)).changed).toEqual([]);
+    // Changing only the company keeps the fit check rule (company is not compared) and still logs.
+    await updateJob(ctx, job.id, { ...edit, company: "Acme Labs" });
+    expect(await events("job_edited")).toBe(2);
+    void application;
+    const V = await makeUser();
+    await expect(updateJob({ supabase: V.client, userId: V.userId }, job.id, edit)).rejects.toThrow(/not found/);
+  });
+
+  it("documents from before job details were recorded say so instead of borrowing today's details", () => {
+    const legacy = { kind: "cover_letter", origin: "manual", usage_label: "prepared", reported_provider: null, content: { text: "Dear team", fact_ids: [], checks: [] } } as unknown as DocumentVersion;
+    expect(renderDocumentText(legacy, "Senior Analyst", "Acme")).toMatch(/^Cover letter for Senior Analyst at Acme \(the job as it is listed now; its details when this was prepared were not recorded\)/);
   });
 });

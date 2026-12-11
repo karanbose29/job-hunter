@@ -21,3 +21,19 @@ export function ConfirmBanner({ cards, back }: { cards: BoardCard[]; back: strin
     </section>
   );
 }
+
+/**
+ * Always-available confirmation for a submitted-stage card the candidate has not confirmed
+ * (moved to Applied by hand, or snoozed with "Still working"). No need to move stages or reopen the site.
+ */
+export function ConfirmSubmitted({ applicationId, back, compact = false }: { applicationId: string; back: string; compact?: boolean }) {
+  return (
+    <form action={confirmAction} className={compact ? "" : "space-y-1"}>
+      <input type="hidden" name="application_id" value={applicationId} />
+      <input type="hidden" name="back" value={back} />
+      <input type="hidden" name="answer" value="submitted" />
+      {!compact && <p className="hint">Not yet confirmed by you.</p>}
+      <button className="btn text-sm">Confirm I submitted</button>
+    </form>
+  );
+}
