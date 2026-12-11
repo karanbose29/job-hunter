@@ -9,7 +9,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
 import { deleteAccount, exportAll } from "@/lib/services/account";
 import { addJob, addNote, answerConfirmation, deleteJob, recordExternalOpen, moveStage, updateJob } from "@/lib/services/applications";
-import { runAssessment } from "@/lib/services/documents";
+import { approveDocument, importExternalResult, jobFingerprint, renderDocumentText, runAssessment, setDocumentUsed, type DocumentVersion } from "@/lib/services/documents";
 import { approveDraft, saveDraft, startManualDraft } from "@/lib/services/profile";
 import { preferencesSchema, profileDataSchema } from "@/lib/profile";
 
@@ -219,6 +219,75 @@ describe("editing and deleting jobs", () => {
       expect((await U.client.from(table).select("id").eq(col, id)).data, table).toEqual([]);
     }
     await expect(deleteJob(ctx, job.id)).rejects.toThrow("not found");
+  });
+});
+
+describe("audit fixes: provenance and truthfulness", () => {
+  async function setup() {
+    const U = await makeUser();
+    const ctx = { supabase: U.client, userId: U.userId };
+    await startManualDraft(ctx);
+    await saveDraft(ctx, profileDataSchema.parse({ full_name: "Test Person", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "Prepared weekly SQL reports for the sales team" }] }), preferencesSchema.parse({}));
+    await approveDraft(ctx);
+    const pv = (await U.client.from("profile_versions").select("id").eq("status", "approved").single()).data!.id as string;
+    const { job, application } = await addJob(ctx, { title: "Analyst", company: "Acme", location: "Bengaluru", description: "Needs SQL reporting" });
+    const binding = { profileVersionId: pv, jobFingerprint: jobFingerprint(job) };
+    const reply = JSON.stringify({ suggestions: [{ original: "Prepared weekly SQL reports for the sales team", proposed: "Prepared weekly SQL reports for sales", fact_ids: ["F1"] }], cover_letter: { text: "I prepared weekly SQL reports for the sales team.", fact_ids: ["F1"] } });
+    const docs = async () => (await U.client.from("document_versions").select("*").order("kind")).data as DocumentVersion[];
+    return { U, ctx, job, application, binding, reply, docs, pv };
+  }
+
+  it("JH-04: rejects a reply made for an older profile or an edited job", async () => {
+    const { ctx, job, binding, reply } = await setup();
+    await expect(importExternalResult(ctx, job.id, reply, "claude", ["F1"], { ...binding, profileVersionId: randomUUID() })).rejects.toThrow(/profile changed/);
+    await expect(importExternalResult(ctx, job.id, reply, "claude", ["F1"], { ...binding, jobFingerprint: "stale" })).rejects.toThrow(/job was edited/);
+    await importExternalResult(ctx, job.id, reply, "claude", ["F1"], binding);
+  });
+
+  it("JH-02: an edited cover letter is re-checked before it can be approved", async () => {
+    const { ctx, job, binding, reply, docs } = await setup();
+    await importExternalResult(ctx, job.id, reply, "claude", ["F1"], binding);
+    const letter = (await docs()).find((d) => d.kind === "cover_letter")!;
+    const edited = "I managed 500 people and earned a PhD.";
+    expect(await approveDocument(ctx, letter.id, [], edited)).toBe("needs_review");
+    const saved = (await docs()).find((d) => d.id === letter.id)!;
+    expect(saved.status).toBe("draft");
+    const content = saved.content as { text: string; checks: { message: string }[] };
+    expect(content.text).toBe(edited);
+    expect(content.checks.map((c) => c.message).join(" ")).toMatch(/500.*|phd/i);
+    // Approving again, having seen the checks, stores them with exactly that text.
+    expect(await approveDocument(ctx, letter.id, [], edited)).toBe("approved");
+    const approved = (await docs()).find((d) => d.id === letter.id)!;
+    expect(approved.status).toBe("approved");
+    expect((approved.content as { checks: unknown[] }).checks.length).toBeGreaterThan(0);
+  });
+
+  it("JH-01: confirming a submission labels no documents; marking one labels only that one", async () => {
+    const { ctx, job, application, binding, reply, docs } = await setup();
+    await importExternalResult(ctx, job.id, reply, "claude", ["F1"], binding);
+    for (const d of await docs()) await approveDocument(ctx, d.id, [0]);
+    await recordExternalOpen(ctx, application.id, "https://example.com/apply");
+    await answerConfirmation(ctx, application.id, "submitted");
+    expect((await docs()).map((d) => d.usage_label)).toEqual(["prepared", "prepared"]);
+    const [letter] = await docs();
+    await setDocumentUsed(ctx, letter.id, true);
+    expect((await docs()).map((d) => [d.kind, d.usage_label])).toEqual([["cover_letter", "submitted"], ["cv_wording", "prepared"]]);
+    // A newer draft prepared later is not relabelled by answering again.
+    await importExternalResult(ctx, job.id, reply, "claude", ["F1"], binding);
+    await answerConfirmation(ctx, application.id, "submitted");
+    expect((await docs()).filter((d) => d.usage_label === "submitted")).toHaveLength(1);
+  });
+
+  it("JH-06: editing location clears the fit check; exports keep the job as it was", async () => {
+    const { U, ctx, job, binding, reply, docs } = await setup();
+    await runAssessment(ctx, job.id);
+    await importExternalResult(ctx, job.id, reply, "claude", ["F1"], binding);
+    const letter = (await docs()).find((d) => d.kind === "cover_letter")!;
+    await approveDocument(ctx, letter.id, []);
+    await updateJob(ctx, job.id, { title: "Senior Analyst", company: "Other Co", location: "Mumbai", description: "Needs SQL reporting" });
+    expect((await U.client.from("assessments").select("id").eq("job_id", job.id)).data).toEqual([]);
+    const approved = (await docs()).find((d) => d.id === letter.id)!;
+    expect(renderDocumentText(approved, "Senior Analyst", "Other Co")).toMatch(/^Cover letter for Analyst at Acme/);
   });
 });
 

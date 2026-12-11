@@ -17,7 +17,9 @@ describe("fit check", () => {
   it("backs strengths with approved facts and lists gaps honestly", () => {
     const r = assessFit(profile, prefs, job);
     const strength = (s: string) => r.strengths.find((x) => x.requirement.includes(s));
-    expect(strength("5+ years")).toBeTruthy();
+    // Total years are not years in product management: that stays unknown, with the related evidence named.
+    expect(strength("5+ years")).toBeFalsy();
+    expect(r.unknowns.find((u) => u.topic.includes("5+ years"))?.note).toMatch(/does not say how many of those years/);
     expect(strength("onboarding")?.evidence[0].fact_id).toMatch(/^F\d+$/);
     expect(strength("Location")).toBeTruthy();
     expect(r.gaps.some((g) => g.requirement.includes("Kubernetes"))).toBe(true);
