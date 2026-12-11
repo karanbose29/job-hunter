@@ -1,13 +1,13 @@
+import path from "node:path";
+import { Worker } from "node:worker_threads";
 import { unzipSync } from "fflate";
 import { emptyProfile, renumberFacts, type Fact, type ProfileData } from "@/lib/profile";
 
-import { DOC_MIME, DOCX_MIME, ODT_MIME, PDF_MIME, RTF_MIME, TEXT_MIME, type CvMime } from "./formats";
+import { CV_FORMATS, DOC_MIME, DOCX_MIME, ODT_MIME, PDF_MIME, RTF_MIME, TEXT_MIME, type CvMime } from "./formats";
 export * from "./formats";
 
-export type ExtractResult =
-  | { status: "parsed"; text: string }
-  | { status: "no_text"; text: "" }
-  | { status: "failed"; text: ""; reason: string };
+export type { ExtractResult } from "./extract-core.mjs";
+import type { ExtractResult } from "./extract-core.mjs";
 
 // Limits that bound how much work one upload can cause.
 export const MAX_DOCX_ENTRIES = 1000;
@@ -42,9 +42,6 @@ export function inspectDocx(bytes: Uint8Array): string | null {
   return null;
 }
 
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
-  return Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error("timed out")), ms))]);
-}
 
 /** Detect the format from the bytes themselves, never the declared type or file name. */
 export function sniffCvType(bytes: Uint8Array): CvMime | null {
@@ -133,113 +130,35 @@ export function inspectCv(bytes: Uint8Array, mime: CvMime): string | null {
   return null;
 }
 
-/** Text of an .odt: paragraphs and headings become lines; tabs, spaces and line breaks are kept. */
-function odtText(bytes: Uint8Array): string {
-  const files = unzipSync(bytes, { filter: (f) => f.name === "content.xml" });
-  const xml = new TextDecoder().decode(files["content.xml"]);
-  const body = xml.replace(/^[\s\S]*?<office:body>/, "");
-  return decodeXml(
-    body
-      .replace(/<text:s(?: text:c="(\d+)")?\s*\/>/g, (_, n) => " ".repeat(Math.min(Number(n ?? 1), 100)))
-      .replace(/<text:tab\s*\/>/g, "\t")
-      .replace(/<text:line-break\s*\/>/g, "\n")
-      .replace(/<\/text:(p|h)>/g, "\n")
-      .replace(/<[^>]+>/g, ""),
-  );
-}
+export { rtfText } from "./extract-core.mjs";
 
-function decodeXml(s: string): string {
-  return s
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
-    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
-}
+/** Where the worker script lives at run time (traced into the deployment by next.config.ts). */
+const WORKER_FILE = path.join(process.cwd(), "src/lib/cv/parse-worker.mjs");
+export const PARSE_MAX_MEMORY_MB = 256;
 
-// RTF groups whose content is formatting or metadata, not document text.
-const RTF_SKIP = new Set(["fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "footer", "headerl", "headerr", "footerl", "footerr", "listtable", "listoverridetable", "rsidtbl", "generator", "themedata", "colorschememapping", "datastore", "latentstyles", "xmlnstbl", "mmathPr", "fldinst"]);
-
-/** Plain text of an RTF document. Embedded objects and pictures are skipped, never decoded. */
-export function rtfText(rtf: string): string {
-  let out = "";
-  const stack: { skip: boolean; uc: number }[] = [];
-  let skip = false;
-  let uc = 1; // characters that follow a \u escape as its fallback
-  let pendingSkip = 0;
-  let i = 0;
-  const emit = (t: string) => {
-    if (skip) return;
-    if (pendingSkip > 0) { const drop = Math.min(pendingSkip, t.length); pendingSkip -= drop; t = t.slice(drop); }
-    out += t;
-  };
-  while (i < rtf.length) {
-    const c = rtf[i];
-    if (c === "{") { stack.push({ skip, uc }); i++; continue; }
-    if (c === "}") { const top = stack.pop(); if (top) { skip = top.skip; uc = top.uc; } i++; continue; }
-    if (c === "\\") {
-      const next = rtf[i + 1];
-      if (next === "\\" || next === "{" || next === "}") { emit(next); i += 2; continue; }
-      if (next === "'") { emit(String.fromCharCode(parseInt(rtf.slice(i + 2, i + 4), 16))); i += 4; continue; }
-      if (next === "*") { skip = true; i += 2; continue; }
-      if (next === "~") { emit("\u00a0"); i += 2; continue; }
-      if (next === "-" || next === "_") { i += 2; continue; }
-      if (next === "\n" || next === "\r") { emit("\n"); i += 2; continue; }
-      const m = /^([a-zA-Z]+)(-?\d+)? ?/.exec(rtf.slice(i + 1, i + 40));
-      if (!m) { i += 2; continue; }
-      const [all, word, num] = m;
-      i += 1 + all.length;
-      if (RTF_SKIP.has(word)) skip = true;
-      else if (word === "par" || word === "line" || word === "row" || word === "sect" || word === "page") emit("\n");
-      else if (word === "tab" || word === "cell") emit("\t");
-      else if (word === "uc") uc = Number(num ?? 1);
-      else if (word === "u") { let n = Number(num ?? 0); if (n < 0) n += 65536; emit(String.fromCharCode(n)); pendingSkip = uc; }
-      else if (word === "bin") { i += Math.max(0, Number(num ?? 0)); }
-      continue;
-    }
-    if (c === "\n" || c === "\r") { i++; continue; }
-    emit(c);
-    i++;
-  }
-  return out;
-}
-
-/** Extract plain text. Never runs macros or embedded content. Scanned PDFs return no_text. Work is bounded by the limits above. */
-export async function extractCvText(bytes: Uint8Array, mime: string): Promise<ExtractResult> {
+/**
+ * Extract text in a worker thread with a memory cap. On timeout the worker is terminated, which stops
+ * its work (a plain Promise timeout would only stop waiting). The timer is always cleared.
+ */
+export async function extractCvText(bytes: Uint8Array, mime: string, timeoutMs = PARSE_TIMEOUT_MS): Promise<ExtractResult> {
+  const ext = CV_FORMATS[mime as CvMime];
+  if (!ext) return { status: "failed", text: "", reason: "Unsupported file type" };
+  const worker = new Worker(/* turbopackIgnore: true */ WORKER_FILE, {
+    workerData: { bytes, ext, limits: { maxPdfPages: MAX_PDF_PAGES, maxTextChars: MAX_TEXT_CHARS } },
+    resourceLimits: { maxOldGenerationSizeMb: PARSE_MAX_MEMORY_MB, maxYoungGenerationSizeMb: 32 },
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    let text = "";
-    if (mime === PDF_MIME) {
-      const { extractText, getDocumentProxy } = await import("unpdf");
-      const pdf = await withTimeout(getDocumentProxy(new Uint8Array(bytes)), PARSE_TIMEOUT_MS);
-      if (pdf.numPages > MAX_PDF_PAGES) return { status: "failed", text: "", reason: `More than ${MAX_PDF_PAGES} pages` };
-      const out = await withTimeout(extractText(pdf, { mergePages: false }), PARSE_TIMEOUT_MS);
-      text = (out.text as string[]).join("\n");
-    } else if (mime === DOCX_MIME) {
-      const problem = inspectDocx(bytes);
-      if (problem) return { status: "failed", text: "", reason: problem };
-      const mammoth = await import("mammoth");
-      const out = await withTimeout(mammoth.extractRawText({ buffer: Buffer.from(bytes) }), PARSE_TIMEOUT_MS);
-      text = out.value;
-    } else if (mime === DOC_MIME) {
-      const problem = inspectDoc(bytes);
-      if (problem) return { status: "failed", text: "", reason: problem };
-      const { default: WordExtractor } = await import("word-extractor");
-      const doc = await withTimeout(new WordExtractor().extract(Buffer.from(bytes)), PARSE_TIMEOUT_MS);
-      text = doc.getBody();
-    } else if (mime === ODT_MIME) {
-      const problem = inspectOdt(bytes);
-      if (problem) return { status: "failed", text: "", reason: problem };
-      text = odtText(bytes);
-    } else if (mime === RTF_MIME) {
-      text = rtfText(new TextDecoder("latin1").decode(bytes));
-    } else if (mime === TEXT_MIME) {
-      text = new TextDecoder("utf-8").decode(bytes).replace(/^\uFEFF/, "");
-    } else {
-      return { status: "failed", text: "", reason: "Unsupported file type" };
-    }
-    text = text.replace(/\u0000/g, "").replace(/\r\n?/g, "\n").slice(0, MAX_TEXT_CHARS);
-    if (text.replace(/\s+/g, "").length < 40) return { status: "no_text", text: "" };
-    return { status: "parsed", text };
-  } catch (e) {
-    return { status: "failed", text: "", reason: e instanceof Error ? e.message : "Could not read file" };
+    return await new Promise<ExtractResult>((resolve) => {
+      timer = setTimeout(() => resolve({ status: "failed", text: "", reason: "timed out" }), timeoutMs);
+      worker.once("message", (r: ExtractResult) => resolve(r));
+      worker.once("error", (e: Error & { code?: string }) =>
+        resolve({ status: "failed", text: "", reason: e.code === "ERR_WORKER_OUT_OF_MEMORY" ? "used too much memory" : e.message }));
+      worker.once("exit", (code) => resolve({ status: "failed", text: "", reason: `stopped (exit ${code})` }));
+    });
+  } finally {
+    clearTimeout(timer);
+    await worker.terminate();
   }
 }
 

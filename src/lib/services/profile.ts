@@ -1,6 +1,6 @@
-import { randomUUID } from "node:crypto";
 import { CV_FORMATS, CV_FORMATS_LABEL, draftProfileFromText, extractCvText, inspectCv, MAX_CV_BYTES, sniffCvType } from "@/lib/cv/parse";
 import { emptyProfile, preferencesSchema, profileDataSchema, type Preferences, type ProfileData } from "@/lib/profile";
+import { listCvFiles } from "./account";
 import { must, UserError, type Ctx } from "./types";
 
 export type ProfileVersion = {
@@ -40,12 +40,56 @@ async function writeDraft(ctx: Ctx, data: ProfileData, preferences: Preferences,
   return hydrate(res.data as Record<string, unknown>);
 }
 
-/** Per-user limits, also enforced by the database and storage policies (see the account-safety migration). */
+/** Per-user limits. The database enforces them (cv_limits() and admit_cv_upload()); these copies are for messages. */
 export const MAX_CV_FILES = 30;
 export const MAX_UPLOADS_PER_HOUR = 10;
 
-export type UploadOutcome = { status: "parsed" | "no_text" | "failed"; message: string };
+export type UploadOutcome = { status: "parsed" | "no_text"; message: string };
 
+type Attempt = { id: string; path: string };
+
+/** Map admission refusals from the database to messages. */
+function admissionError(message: string): UserError | Error {
+  if (/too many uploads/.test(message)) return new UserError("You have tried several uploads recently. Please wait an hour and try again, or fill in your profile by hand.");
+  if (/file limit/.test(message)) return new UserError(`You have uploaded the maximum of ${MAX_CV_FILES} CV files. Contact hello@job-hunter.tech if you need more.`);
+  if (/storage limit/.test(message)) return new UserError("Your CV files use all of your storage allowance. Contact hello@job-hunter.tech if you need more.");
+  if (/file too large/.test(message)) return new UserError("That file is larger than 5 MB.");
+  if (/account is being deleted/.test(message)) return new UserError("Your account is being deleted, so no new files can be added.");
+  return new Error("admit upload: " + message);
+}
+
+async function endAttempt(ctx: Ctx, attempt: Attempt, status: "rejected" | "failed", reason: string) {
+  const res = await ctx.supabase.rpc("end_cv_upload", { p_attempt: attempt.id, p_status: status, p_reason: reason });
+  if (res.error) console.error("end upload attempt", attempt.id, res.error.message);
+}
+
+/**
+ * Remove stored CV files that have no CV record and no open reservation, e.g. left behind when an
+ * earlier upload stored its file but failed to record it and also failed to clean up. Bounded by the
+ * per-user file limit.
+ */
+export async function reconcileCvFiles(ctx: Ctx): Promise<string[]> {
+  const files = await listCvFiles(ctx);
+  if (files.length === 0) return [];
+  const recorded = must(await ctx.supabase.from("cv_documents").select("storage_path").eq("user_id", ctx.userId), "load CV records") as { storage_path: string }[];
+  const open = must(await ctx.supabase.from("cv_upload_attempts").select("path").eq("user_id", ctx.userId)
+    .eq("status", "reserved").gt("expires_at", new Date().toISOString()), "load upload reservations") as { path: string }[];
+  const keep = new Set([...recorded.map((r) => r.storage_path), ...open.map((r) => r.path)]);
+  const orphans = files.filter((f) => !keep.has(f));
+  if (orphans.length) {
+    const { error } = await ctx.supabase.storage.from("cvs").remove(orphans);
+    if (error) throw new Error("remove orphaned CV files: " + error.message);
+  }
+  return orphans;
+}
+
+/**
+ * Upload a CV. In order: cheap checks; tidy up leftovers; admission by the database (counted
+ * before any parsing, under a per-user lock, reserving the storage path); safety inspection;
+ * text extraction in a worker that is terminated on timeout; then store and record.
+ * A file that is refused, cannot be read or times out is never stored. A readable file with no
+ * text (e.g. a scanned image) is kept, and the candidate is told so.
+ */
 export async function uploadCv(ctx: Ctx, file: File): Promise<UploadOutcome> {
   if (!file || file.size === 0) throw new UserError("Choose a CV file to upload.");
   if (file.size > MAX_CV_BYTES) throw new UserError("That file is larger than 5 MB.");
@@ -55,27 +99,38 @@ export async function uploadCv(ctx: Ctx, file: File): Promise<UploadOutcome> {
     throw new UserError(`We can read ${CV_FORMATS_LABEL} files. Apple Pages and image files are not supported: export your CV as PDF or Word first, or fill in your profile by hand.`);
   }
 
-  // Reject unsafe files (macros, embedded objects, oversized archives) before anything is stored.
-  const problem = inspectCv(bytes, mime);
-  if (problem) throw new UserError(problem);
-  // Read the file first, in memory; only then store it, so a failed read leaves nothing behind.
-  const extracted = await extractCvText(bytes, mime);
+  await reconcileCvFiles(ctx);
+  const admitted = await ctx.supabase.rpc("admit_cv_upload", { p_bytes: bytes.length, p_ext: CV_FORMATS[mime] });
+  if (admitted.error) throw admissionError(admitted.error.message);
+  const attempt = admitted.data as Attempt;
 
-  const ext = CV_FORMATS[mime];
-  const path = `${ctx.userId}/${randomUUID()}.${ext}`;
-  const up = await ctx.supabase.storage.from("cvs").upload(path, bytes, { contentType: mime, upsert: false });
+  const problem = inspectCv(bytes, mime);
+  if (problem) {
+    await endAttempt(ctx, attempt, "rejected", problem);
+    throw new UserError(problem);
+  }
+  const extracted = await extractCvText(bytes, mime);
+  if (extracted.status === "failed") {
+    await endAttempt(ctx, attempt, "failed", extracted.reason);
+    throw new UserError(extracted.reason === "timed out" || extracted.reason === "used too much memory"
+      ? "This file took too long to read, so it was not saved. Try saving it as a simpler PDF or Word file, or fill in your profile by hand."
+      : "We could not read this file, so it was not saved. It may be damaged or password-protected. Try another copy, or fill in your profile by hand.");
+  }
+
+  const up = await ctx.supabase.storage.from("cvs").upload(attempt.path, bytes, { contentType: mime, upsert: false });
   if (up.error) {
-    if (/row-level security|policy/i.test(up.error.message)) throw new UserError(`You have uploaded the maximum of ${MAX_CV_FILES} CV files. Contact hello@job-hunter.tech if you need more.`);
+    await endAttempt(ctx, attempt, "failed", "storage: " + up.error.message);
     throw new Error("upload CV: " + up.error.message);
   }
-  const rec = await ctx.supabase.from("cv_documents").insert({
-    user_id: ctx.userId, storage_path: path, filename: file.name.slice(0, 200) || `cv.${ext}`, mime_type: mime,
-    size_bytes: file.size, parse_status: extracted.status, extracted_text: extracted.text || null,
-  }).select("id").single();
+  const rec = await ctx.supabase.rpc("complete_cv_upload", {
+    p_attempt: attempt.id, p_filename: file.name, p_mime: mime, p_parse_status: extracted.status, p_text: extracted.text || null,
+  });
   if (rec.error) {
-    // Do not leave an orphaned file in storage if the record could not be saved.
-    await ctx.supabase.storage.from("cvs").remove([path]);
-    if (/too many uploads/i.test(rec.error.message)) throw new UserError("You have uploaded several CVs in the last hour. Please wait a while and try again.");
+    // Do not leave a file without a record. If this removal also fails, reconcileCvFiles() removes it
+    // on the next upload (the reservation is closed here, so the file is no longer protected).
+    const removed = await ctx.supabase.storage.from("cvs").remove([attempt.path]);
+    await endAttempt(ctx, attempt, "failed", "record: " + rec.error.message);
+    if (removed.error) console.error("remove unrecorded CV", attempt.path, removed.error.message);
     throw new Error("record CV: " + rec.error.message);
   }
   const cv = rec.data as { id: string };
@@ -87,11 +142,9 @@ export async function uploadCv(ctx: Ctx, file: File): Promise<UploadOutcome> {
     await writeDraft(ctx, draft.data, prefs, draft.warnings, cv.id);
     return { status: "parsed", message: "We read your CV and drafted a profile. Check every field before approving." };
   }
-  const reason = extracted.status === "no_text"
-    ? "We could not find any text in this file. It may be a scanned image. Please fill in your profile by hand."
-    : "We could not read this file. Please fill in your profile by hand.";
+  const reason = "We kept your file, but could not find any text in it. It may be a scanned image. Please fill in your profile by hand. The file is private to you and is removed if you delete your account.";
   await writeDraft(ctx, current.approved?.data ?? emptyProfile(), prefs, [reason], cv.id);
-  return { status: extracted.status, message: reason };
+  return { status: "no_text", message: reason };
 }
 
 export async function startManualDraft(ctx: Ctx) {

@@ -11,6 +11,7 @@ import { deleteAccount, exportAll } from "@/lib/services/account";
 import { addJob, addNote, answerConfirmation, deleteJob, recordExternalOpen, moveStage, updateJob } from "@/lib/services/applications";
 import { approveDocument, createHandoffRequest, importExternalResult, renderDocumentText, runAssessment, setDocumentUsed, type DocumentVersion } from "@/lib/services/documents";
 import { approveDraft, saveDraft, startManualDraft, uploadCv } from "@/lib/services/profile";
+import { extractCvText } from "@/lib/cv/parse";
 import { preferencesSchema, profileDataSchema } from "@/lib/profile";
 
 function env() {
@@ -42,6 +43,12 @@ async function makeUser(): Promise<{ client: SupabaseClient; userId: string }> {
 let A: { client: SupabaseClient; userId: string };
 let B: { client: SupabaseClient; userId: string };
 const ctxA = () => ({ supabase: A.client, userId: A.userId });
+/** Upload a real CV through the app's upload path; returns its storage path. */
+async function storeCv(ctx: { supabase: SupabaseClient; userId: string }, fixture = "fixtures/synthetic-cv.txt") {
+  await uploadCv(ctx, new File([readFileSync(fixture)], fixture.split("/").pop()!));
+  const rows = (await ctx.supabase.from("cv_documents").select("storage_path").order("created_at", { ascending: false }).limit(1)).data!;
+  return rows[0].storage_path as string;
+}
 
 beforeAll(async () => {
   A = await makeUser();
@@ -72,9 +79,7 @@ describe("tenant isolation", () => {
   });
 
   it("user B cannot read user A's CV files", async () => {
-    const path = `${A.userId}/${randomUUID()}.pdf`;
-    const up = await A.client.storage.from("cvs").upload(path, readFileSync("fixtures/synthetic-cv.pdf"), { contentType: "application/pdf" });
-    expect(up.error).toBeNull();
+    const path = await storeCv(ctxA());
     const dl = await B.client.storage.from("cvs").download(path);
     expect(dl.data).toBeNull();
     const intoA = await B.client.storage.from("cvs").upload(`${A.userId}/evil.pdf`, readFileSync("fixtures/synthetic-cv.pdf"), { contentType: "application/pdf" });
@@ -297,7 +302,6 @@ describe("audit fixes: provenance and truthfulness", () => {
 });
 
 describe("audit fixes: export, deletion and upload limits", () => {
-  const pdf = (n: number) => new TextEncoder().encode(`%PDF-1.4 test file ${n}`);
 
   it("JH-08: export includes every row past the 1,000-row cap, and links to original CV files", async () => {
     const U = await makeUser();
@@ -307,18 +311,18 @@ describe("audit fixes: export, deletion and upload limits", () => {
       const rows = Array.from({ length: 275 }, (_, k) => ({ user_id: U.userId, application_id: application.id, body: `note ${i + k}` }));
       expect((await U.client.from("notes").insert(rows)).error).toBeNull();
     }
-    expect((await U.client.storage.from("cvs").upload(`${U.userId}/cv.pdf`, pdf(1), { contentType: "application/pdf" })).error).toBeNull();
+    await storeCv(ctx);
     const out = await exportAll(ctx) as { notes: unknown[]; cv_files: { path: string; download_url: string }[] };
     expect(out.notes).toHaveLength(1100);
     expect(out.cv_files).toHaveLength(1);
     const res = await fetch(out.cv_files[0].download_url);
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain("%PDF-1.4 test file 1");
+    expect(await res.text()).toContain("Lumen Payments");
   });
 
   it("JH-09: the database refuses to delete an account while files remain; the app removes files first", async () => {
     const U = await makeUser();
-    expect((await U.client.storage.from("cvs").upload(`${U.userId}/a.pdf`, pdf(2), { contentType: "application/pdf" })).error).toBeNull();
+    await storeCv({ supabase: U.client, userId: U.userId });
     const direct = await U.client.rpc("delete_my_account");
     expect(direct.error?.message).toMatch(/remove CV files/);
     expect((await adminClient().auth.admin.getUserById(U.userId)).data.user).toBeTruthy();
@@ -327,16 +331,6 @@ describe("audit fixes: export, deletion and upload limits", () => {
     expect((await adminClient().storage.from("cvs").list(U.userId)).data).toEqual([]);
   });
 
-  it("JH-11: storage caps files per user and the database caps uploads per hour", async () => {
-    const U = await makeUser();
-    for (let i = 0; i < 30; i++) {
-      expect((await U.client.storage.from("cvs").upload(`${U.userId}/f${i}.pdf`, pdf(i), { contentType: "application/pdf" })).error).toBeNull();
-    }
-    expect((await U.client.storage.from("cvs").upload(`${U.userId}/f30.pdf`, pdf(30), { contentType: "application/pdf" })).error).toBeTruthy();
-    const row = (i: number) => ({ user_id: U.userId, storage_path: `${U.userId}/f${i}.pdf`, filename: "cv.pdf", mime_type: "application/pdf", size_bytes: 10, parse_status: "parsed" });
-    for (let i = 0; i < 10; i++) expect((await U.client.from("cv_documents").insert(row(i))).error).toBeNull();
-    expect((await U.client.from("cv_documents").insert(row(10))).error?.message).toMatch(/too many uploads/);
-  });
 });
 
 describe("audit fixes: integrity (JH-12 to JH-14)", () => {
@@ -423,7 +417,8 @@ describe("audit fixes: integrity (JH-12 to JH-14)", () => {
 
   it("JH-14: a profile cannot point at another user's CV", async () => {
     const other = await user();
-    const cv = (await other.U.client.from("cv_documents").insert({ user_id: other.U.userId, storage_path: `${other.U.userId}/x.pdf`, filename: "x.pdf", mime_type: "application/pdf", size_bytes: 1, parse_status: "parsed" }).select("id").single()).data!;
+    await storeCv(other.ctx);
+    const cv = (await other.U.client.from("cv_documents").select("id").single()).data!;
     const { U } = await user();
     const res = await U.client.rpc("replace_profile_draft", { p_data: {}, p_preferences: {}, p_warnings: [], p_source_cv_id: cv.id });
     expect(res.error?.message).toMatch(/not owned/);
@@ -577,5 +572,124 @@ describe("R1: requests in export and deletion", () => {
     expect(out.handoff_requests.map((r) => r.id)).toEqual([request.id]);
     await deleteAccount(ctx);
     expect((await adminClient().from("handoff_requests").select("id").eq("user_id", U.userId)).data).toEqual([]);
+  });
+});
+
+describe("R2: upload failures and limits", () => {
+  const corruptPdf = () => new File([new TextEncoder().encode("%PDF-1.4 this is not really a PDF")], "broken.pdf");
+  const textFile = (body = readFileSync("fixtures/synthetic-cv.txt", "utf8")) => new File([body], "cv.txt");
+  async function fresh() {
+    const U = await makeUser();
+    const ctx = { supabase: U.client, userId: U.userId };
+    const state = async () => ({
+      files: ((await adminClient().storage.from("cvs").list(U.userId)).data ?? []).map((f) => f.name),
+      records: ((await adminClient().from("cv_documents").select("id").eq("user_id", U.userId)).data ?? []).length,
+      attempts: ((await adminClient().from("cv_upload_attempts").select("status").eq("user_id", U.userId).order("created_at")).data ?? []).map((a) => a.status),
+    });
+    return { U, ctx, state };
+  }
+
+  it("a corrupt PDF and a Word file with macros are not stored; a readable file with no text is kept", async () => {
+    const { ctx, state } = await fresh();
+    await expect(uploadCv(ctx, corruptPdf())).rejects.toThrow(/could not read this file, so it was not saved/);
+    const { zipSync, strToU8 } = await import("fflate");
+    const macro = zipSync({ "[Content_Types].xml": strToU8("<Types/>"), "word/document.xml": strToU8("<w:document/>"), "word/vbaProject.bin": strToU8("x") });
+    await expect(uploadCv(ctx, new File([macro], "cv.docx"))).rejects.toThrow(/macros/);
+    expect(await state()).toEqual({ files: [], records: 0, attempts: ["failed", "rejected"] });
+
+    const out = await uploadCv(ctx, textFile("Name only"));
+    expect(out.status).toBe("no_text");
+    expect(out.message).toMatch(/We kept your file/);
+    const after = await state();
+    expect([after.files.length, after.records, after.attempts]).toEqual([1, 1, ["failed", "rejected", "stored"]]);
+  });
+
+  it("rejected attempts count: after ten failed parses the eleventh upload is refused before parsing", async () => {
+    const { ctx, state } = await fresh();
+    for (let i = 0; i < 10; i++) await expect(uploadCv(ctx, corruptPdf())).rejects.toThrow(/not saved/);
+    await expect(uploadCv(ctx, textFile())).rejects.toThrow(/wait an hour/);
+    const s = await state();
+    expect(s.attempts).toHaveLength(10);
+    expect(s.files).toEqual([]);
+  });
+
+  it("the file cap holds under parallel uploads", async () => {
+    const { U, ctx, state } = await fresh();
+    // 28 files already stored (seeded directly, as service role).
+    for (let i = 0; i < 28; i++) {
+      expect((await adminClient().storage.from("cvs").upload(`${U.userId}/seed-${i}.txt`, `seed ${i}`, { contentType: "text/plain" })).error).toBeNull();
+      expect((await adminClient().from("cv_documents").insert({ user_id: U.userId, storage_path: `${U.userId}/seed-${i}.txt`, filename: "s.txt", mime_type: "text/plain", size_bytes: 6, parse_status: "no_text" })).error).toBeNull();
+    }
+    const results = await Promise.allSettled([1, 2, 3, 4, 5].map(() => uploadCv(ctx, textFile())));
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(2);
+    for (const r of results.filter((r) => r.status === "rejected")) expect(String((r as PromiseRejectedResult).reason)).toMatch(/maximum of 30/);
+    expect((await state()).files).toHaveLength(30);
+  });
+
+  it("the total storage cap counts stored bytes", async () => {
+    const { U, ctx } = await fresh();
+    const big = new Uint8Array(5 * 1024 * 1024).fill(97);
+    for (let i = 0; i < 10; i++) {
+      expect((await adminClient().storage.from("cvs").upload(`${U.userId}/big-${i}.txt`, big, { contentType: "text/plain" })).error).toBeNull();
+      expect((await adminClient().from("cv_documents").insert({ user_id: U.userId, storage_path: `${U.userId}/big-${i}.txt`, filename: "b.txt", mime_type: "text/plain", size_bytes: big.length, parse_status: "no_text" })).error).toBeNull();
+    }
+    await expect(uploadCv(ctx, textFile())).rejects.toThrow(/storage allowance/);
+  });
+
+  it("users cannot skip admission: no direct file writes, CV records or ledger edits", async () => {
+    const { U, ctx, state } = await fresh();
+    const direct = await U.client.storage.from("cvs").upload(`${U.userId}/${randomUUID()}.pdf`, readFileSync("fixtures/synthetic-cv.pdf"), { contentType: "application/pdf" });
+    expect(direct.error).toBeTruthy();
+    expect((await U.client.from("cv_documents").insert({ user_id: U.userId, storage_path: `${U.userId}/x.pdf`, filename: "x", mime_type: "application/pdf", size_bytes: 1, parse_status: "parsed" })).error).toBeTruthy();
+    await uploadCv(ctx, corruptPdf()).catch(() => undefined);
+    const [attempt] = (await U.client.from("cv_upload_attempts").select("id")).data!;
+    expect((await U.client.from("cv_upload_attempts").insert({ user_id: U.userId, path: `${U.userId}/y.pdf`, bytes: 1 })).error).toBeTruthy();
+    await U.client.from("cv_upload_attempts").update({ created_at: "2000-01-01" }).eq("id", attempt.id);
+    await U.client.from("cv_upload_attempts").delete().eq("id", attempt.id);
+    expect((await state()).attempts).toEqual(["failed"]);
+    // A closed attempt's path cannot be written to afterwards.
+    const closed = (await adminClient().from("cv_upload_attempts").select("path").eq("id", attempt.id).single()).data!.path as string;
+    expect((await U.client.storage.from("cvs").upload(closed, "x", { contentType: "text/plain" })).error).toBeTruthy();
+  });
+
+  it("if recording fails the file is removed; if that removal also fails, the next upload removes it", async () => {
+    const { U, ctx, state } = await fresh();
+    let failRemove = false;
+    const failing = new Proxy(U.client, {
+      get(target, prop) {
+        if (prop === "rpc") {
+          return (name: string, args: Record<string, unknown>) =>
+            name === "complete_cv_upload" ? Promise.resolve({ data: null, error: { message: "injected failure" } }) : target.rpc(name, args);
+        }
+        if (prop === "storage") {
+          return { from: (b: string) => {
+            const bucket = target.storage.from(b);
+            return new Proxy(bucket, { get: (t, p) => (p === "remove" && failRemove ? async () => ({ data: null, error: { message: "injected remove failure" } }) : (t as never)[p as never] && ((t as never)[p as never] as (...a: unknown[]) => unknown).bind(t)) });
+          } };
+        }
+        const v = (target as never)[prop as never] as unknown;
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    }) as SupabaseClient;
+    const broken = { supabase: failing, userId: U.userId };
+
+    await expect(uploadCv(broken, textFile())).rejects.toThrow(/record CV/);
+    expect(await state()).toEqual({ files: [], records: 0, attempts: ["failed"] });
+
+    failRemove = true;
+    await expect(uploadCv(broken, textFile())).rejects.toThrow(/record CV/);
+    expect((await state()).files).toHaveLength(1); // left behind, with no record and a closed reservation
+
+    await uploadCv(ctx, textFile());
+    const after = await state();
+    expect(after.files).toHaveLength(1);
+    expect(after.records).toBe(1);
+  });
+
+  it("a parse that runs too long is stopped, not just abandoned", async () => {
+    const started = Date.now();
+    const out = await extractCvText(new Uint8Array(readFileSync("fixtures/synthetic-cv.pdf")), "application/pdf", 1);
+    expect(out).toMatchObject({ status: "failed", reason: "timed out" });
+    expect(Date.now() - started).toBeLessThan(5000);
   });
 });
