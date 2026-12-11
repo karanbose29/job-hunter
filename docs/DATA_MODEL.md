@@ -19,4 +19,10 @@ All tables are in `supabase/migrations/`. Every user-owned row has `user_id` ref
 ## Lifecycle and deletion
 
 - `confirm_submission()` moves a card to Applied once, inside a row lock, and logs one event; repeats are no-ops.
-- Account deletion: the app removes the user's CV files through the Storage API, then calls `delete_my_account()`, which deletes the auth user; every row cascades. Database backups held by the hosting provider expire on the provider's schedule; this is not instant global erasure.
+- Account deletion is a recorded process (`account_deletions`, one row per user):
+  1. `begin_account_deletion()` saves the request (repeating it counts an attempt, never resets it) and closes open upload reservations.
+  2. While the row exists, trigger `refuse_while_deleting` rejects inserts and updates on every user table ("account is being deleted"), and the storage insert policy refuses new CV files.
+  3. The app removes CV files through the Storage API, repeating until none remain.
+  4. `delete_my_account()` refuses unless deletion was started and no files remain, then deletes the auth user; every row cascades, including the request. It sets a transaction-local flag so the cascade's `set null` updates pass the freeze.
+  5. On any failure `note_deletion_error()` records the reason. The account stays locked; every page shows a banner, and the Account page's "Finish deleting" resumes from step 1. Deletion cannot be cancelled once started, because files may already be gone.
+- Backups held by the hosting provider expire on the provider's schedule, separately from live deletion; this is not instant global erasure. Retention depends on the Supabase plan (see BUDGET.md); it is not configured by the app.
