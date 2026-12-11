@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { DOC_MIME, DOCX_MIME, ODT_MIME, PDF_MIME, RTF_MIME, TEXT_MIME, draftProfileFromText, extractCvText, inspectCv, inspectDoc, inspectOdt, rtfText, sniffCvType, yearsFromRanges } from "@/lib/cv/parse";
+import { DOC_MIME, DOCX_MIME, ODT_MIME, PDF_MIME, RTF_MIME, TEXT_MIME, draftProfileFromText, extractCvText, inspectCv, inspectDoc, inspectOdt, pdfPageText, rtfText, sniffCvType, yearsFromRanges } from "@/lib/cv/parse";
 
 const text = readFileSync("fixtures/synthetic-cv.txt", "utf8");
 const now = new Date("2026-12-10");
@@ -59,6 +59,54 @@ describe("CV files", () => {
       expect(out.text, file).toContain("Lumen Payments");
       expect(out.text, file).not.toMatch(/\\rtf|cocoa|<text:|\{|\}/);
     }
+  });
+
+  it("rejoins words a fixed-width PDF wrapped mid-word at the right margin", async () => {
+    // The fixture was printed from plain text by cupsfilter, which wraps at a fixed column
+    // even inside a word ("engi" / "neering", "flo" / "w", "Paymen" / "ts").
+    const out = await extractCvText(new Uint8Array(readFileSync("fixtures/synthetic-cv.pdf")), PDF_MIME);
+    expect(out.status).toBe("parsed");
+    expect(out.text).toContain("engineering, design and sales.");
+    expect(out.text).toContain("self-serve KYC flow");
+    expect(out.text).toContain("Stakeholder management, Payments, B2B SaaS, Jira");
+    // A wrap that fell on a space stays a line break; the profile rules join it with a space.
+    expect(out.text).toContain("from 9 days to 4\ndays");
+
+    const { data } = draftProfileFromText(out.text, new Date("2026-01-01"));
+    expect(data.skills).toContain("Payments");
+    expect(data.skills).not.toContain("Paymen");
+    expect(data.skills).not.toContain("ts");
+    const facts = data.facts.map((f) => f.text);
+    expect(facts).toContain("Product manager with B2B SaaS and payments experience, working closely with engineering, design and sales.");
+    expect(facts).toContain("Worked with a team of 8 engineers and 2 designers to ship a self-serve KYC flow");
+    expect(facts).toContain("Owned the merchant onboarding roadmap and cut onboarding time from 9 days to 4 days");
+    // Same profile as the plain-text source the PDF was printed from.
+    const fromTxt = draftProfileFromText(readFileSync("fixtures/synthetic-cv.txt", "utf8"), new Date("2026-01-01")).data;
+    expect(data.skills).toEqual(fromTxt.skills);
+    expect(facts).toEqual(fromTxt.facts.map((f) => f.text));
+  });
+
+  it("leaves line breaks alone in PDFs set in a proportional font", () => {
+    // Justified text in a proportional font: lines end flush at the margin, but the breaks
+    // fall between words, so they must not be glued together.
+    const line = (words: string[], y: number, eol = true) => {
+      let x = 72;
+      return words.flatMap((w, i) => {
+        const width = [...w].reduce((s, c) => s + (/[mw]/.test(c) ? 9 : /[il.,]/.test(c) ? 3 : 6), 0);
+        const last = i === words.length - 1;
+        const word = { str: w, transform: [12, 0, 0, 12, x, y], width, hasEOL: eol && last };
+        x += width + 4;
+        return last ? [word] : [word, { str: " ", transform: [12, 0, 0, 12, x - 4, y], width: 0.5, hasEOL: false }];
+      });
+    };
+    const items = [
+      ...line(["Led", "the", "payments", "team", "and", "worked", "with"], 700),
+      ...line(["design", "and", "sales", "on", "a", "new", "onboarding", "flow"], 686),
+      ...line(["across", "markets", "in", "India", "and", "beyond."], 672, false),
+    ];
+    expect(pdfPageText(items, 612)).toBe(
+      "Led the payments team and worked with\ndesign and sales on a new onboarding flow\nacross markets in India and beyond.",
+    );
   });
 
   it("reports corrupt files as failed, not as an empty profile", async () => {

@@ -130,7 +130,7 @@ export function inspectCv(bytes: Uint8Array, mime: CvMime): string | null {
   return null;
 }
 
-export { rtfText } from "./extract-core.mjs";
+export { pdfPageText, rtfText } from "./extract-core.mjs";
 
 /** Where the worker script lives at run time (traced into the deployment by next.config.ts). */
 const WORKER_FILE = path.join(process.cwd(), "src/lib/cv/parse-worker.mjs");
