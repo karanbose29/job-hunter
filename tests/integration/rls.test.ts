@@ -88,6 +88,16 @@ describe("tenant isolation", () => {
       expect(r.data ?? []).toEqual([]);
     }
   });
+
+  it("signed-in users can read every app table (live projects do not grant this by default)", async () => {
+    const tables = ["accounts", "application_events", "applications", "assessments", "cv_documents", "document_versions", "jobs", "notes", "profile_versions"];
+    for (const t of tables) {
+      const r = await A.client.from(t).select("*").limit(1);
+      expect(r.error, t).toBeNull();
+    }
+    const anon = createClient(URL_, E.NEXT_PUBLIC_SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+    for (const t of tables) expect((await anon.from(t).select("*").limit(1)).error, t).toBeTruthy();
+  });
 });
 
 describe("external application flow", () => {
