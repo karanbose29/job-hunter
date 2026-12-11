@@ -1,6 +1,6 @@
 import type { Ctx } from "./types";
 
-const TABLES = ["accounts", "profile_versions", "cv_documents", "jobs", "applications", "application_events", "notes", "assessments", "document_versions"] as const;
+const TABLES = ["accounts", "profile_versions", "cv_documents", "jobs", "applications", "application_events", "notes", "assessments", "handoff_requests", "document_versions"] as const;
 const PAGE = 500;
 const BUCKET = "cvs";
 /** How long the CV download links in an export work. */

@@ -9,7 +9,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
 import { deleteAccount, exportAll } from "@/lib/services/account";
 import { addJob, addNote, answerConfirmation, deleteJob, recordExternalOpen, moveStage, updateJob } from "@/lib/services/applications";
-import { approveDocument, importExternalResult, jobFingerprint, renderDocumentText, runAssessment, setDocumentUsed, type DocumentVersion } from "@/lib/services/documents";
+import { approveDocument, createHandoffRequest, importExternalResult, renderDocumentText, runAssessment, setDocumentUsed, type DocumentVersion } from "@/lib/services/documents";
 import { approveDraft, saveDraft, startManualDraft, uploadCv } from "@/lib/services/profile";
 import { preferencesSchema, profileDataSchema } from "@/lib/profile";
 
@@ -241,22 +241,17 @@ describe("audit fixes: provenance and truthfulness", () => {
     await approveDraft(ctx);
     const pv = (await U.client.from("profile_versions").select("id").eq("status", "approved").single()).data!.id as string;
     const { job, application } = await addJob(ctx, { title: "Analyst", company: "Acme", location: "Bengaluru", description: "Needs SQL reporting" });
-    const binding = { profileVersionId: pv, jobFingerprint: jobFingerprint(job) };
-    const reply = JSON.stringify({ suggestions: [{ original: "Prepared weekly SQL reports for the sales team", proposed: "Prepared weekly SQL reports for sales", fact_ids: ["F1"] }], cover_letter: { text: "I prepared weekly SQL reports for the sales team.", fact_ids: ["F1"] } });
+    const body = { suggestions: [{ original: "Prepared weekly SQL reports for the sales team", proposed: "Prepared weekly SQL reports for sales", fact_ids: ["F1"] }], cover_letter: { text: "I prepared weekly SQL reports for the sales team.", fact_ids: ["F1"] } };
+    const reply = (requestId: string) => JSON.stringify({ request_id: requestId, ...body });
+    /** Create a saved request, then import a reply that names it. */
+    const importFresh = async () => importExternalResult(ctx, job.id, reply((await createHandoffRequest(ctx, job.id, ["F1"], false)).request.id), "claude");
     const docs = async () => (await U.client.from("document_versions").select("*").order("kind")).data as DocumentVersion[];
-    return { U, ctx, job, application, binding, reply, docs, pv };
+    return { U, ctx, job, application, body, reply, importFresh, docs, pv };
   }
 
-  it("JH-04: rejects a reply made for an older profile or an edited job", async () => {
-    const { ctx, job, binding, reply } = await setup();
-    await expect(importExternalResult(ctx, job.id, reply, "claude", ["F1"], { ...binding, profileVersionId: randomUUID() })).rejects.toThrow(/profile changed/);
-    await expect(importExternalResult(ctx, job.id, reply, "claude", ["F1"], { ...binding, jobFingerprint: "stale" })).rejects.toThrow(/job was edited/);
-    await importExternalResult(ctx, job.id, reply, "claude", ["F1"], binding);
-  });
-
   it("JH-02: an edited cover letter is re-checked before it can be approved", async () => {
-    const { ctx, job, binding, reply, docs } = await setup();
-    await importExternalResult(ctx, job.id, reply, "claude", ["F1"], binding);
+    const { ctx, importFresh, docs } = await setup();
+    await importFresh();
     const letter = (await docs()).find((d) => d.kind === "cover_letter")!;
     const edited = "I managed 500 people and earned a PhD.";
     expect(await approveDocument(ctx, letter.id, [], edited)).toBe("needs_review");
@@ -273,8 +268,8 @@ describe("audit fixes: provenance and truthfulness", () => {
   });
 
   it("JH-01: confirming a submission labels no documents; marking one labels only that one", async () => {
-    const { ctx, job, application, binding, reply, docs } = await setup();
-    await importExternalResult(ctx, job.id, reply, "claude", ["F1"], binding);
+    const { ctx, application, importFresh, docs } = await setup();
+    await importFresh();
     for (const d of await docs()) await approveDocument(ctx, d.id, [0]);
     await recordExternalOpen(ctx, application.id, "https://example.com/apply");
     await answerConfirmation(ctx, application.id, "submitted");
@@ -283,15 +278,15 @@ describe("audit fixes: provenance and truthfulness", () => {
     await setDocumentUsed(ctx, letter.id, true);
     expect((await docs()).map((d) => [d.kind, d.usage_label])).toEqual([["cover_letter", "submitted"], ["cv_wording", "prepared"]]);
     // A newer draft prepared later is not relabelled by answering again.
-    await importExternalResult(ctx, job.id, reply, "claude", ["F1"], binding);
+    await importFresh();
     await answerConfirmation(ctx, application.id, "submitted");
     expect((await docs()).filter((d) => d.usage_label === "submitted")).toHaveLength(1);
   });
 
   it("JH-06: editing location clears the fit check; exports keep the job as it was", async () => {
-    const { U, ctx, job, binding, reply, docs } = await setup();
+    const { U, ctx, job, importFresh, docs } = await setup();
     await runAssessment(ctx, job.id);
-    await importExternalResult(ctx, job.id, reply, "claude", ["F1"], binding);
+    await importFresh();
     const letter = (await docs()).find((d) => d.kind === "cover_letter")!;
     await approveDocument(ctx, letter.id, []);
     await updateJob(ctx, job.id, { title: "Senior Analyst", company: "Other Co", location: "Mumbai", description: "Needs SQL reporting" });
@@ -405,10 +400,9 @@ describe("audit fixes: integrity (JH-12 to JH-14)", () => {
 
   it("JH-14: approved documents are frozen except their use label; history is append-only; approved profiles stay", async () => {
     const { U, ctx } = await withProfile();
-    const pv = (await U.client.from("profile_versions").select("id").eq("status", "approved").single()).data!.id as string;
     const { job, application } = await addJob(ctx, { title: "PM", company: "Acme", description: "SQL" });
-    const reply = JSON.stringify({ cover_letter: { text: "I wrote SQL reports.", fact_ids: ["F1"] } });
-    await importExternalResult(ctx, job.id, reply, "", ["F1"], { profileVersionId: pv, jobFingerprint: jobFingerprint(job) });
+    const req = (await createHandoffRequest(ctx, job.id, ["F1"], false)).request;
+    await importExternalResult(ctx, job.id, JSON.stringify({ request_id: req.id, cover_letter: { text: "I wrote SQL reports.", fact_ids: ["F1"] } }), "");
     const doc = (await U.client.from("document_versions").select("id").single()).data!;
     await approveDocument(ctx, doc.id, []);
     expect((await U.client.from("document_versions").update({ content: { text: "Changed", fact_ids: [], checks: [] } }).eq("id", doc.id)).error?.message).toMatch(/cannot be changed/);
@@ -419,6 +413,7 @@ describe("audit fixes: integrity (JH-12 to JH-14)", () => {
     await U.client.from("application_events").delete().eq("id", ev.id);
     expect((await U.client.from("application_events").select("kind").eq("id", ev.id).single()).data!.kind).toBe("created");
 
+    const pv = req.profile_version_id;
     await U.client.from("profile_versions").delete().eq("id", pv);
     expect((await U.client.from("profile_versions").select("id").eq("id", pv)).data).toHaveLength(1);
     // Deleting the whole account still removes everything.
@@ -450,5 +445,137 @@ describe("CV formats", () => {
 
     const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])], "scan.png");
     await expect(uploadCv(ctx, png)).rejects.toThrow(/Apple Pages and image files are not supported/);
+  });
+});
+
+describe("R1: saved handoff requests", () => {
+  const FACTS = [
+    { id: "F1", kind: "experience", text: "Prepared weekly SQL reports for the sales team" },
+    { id: "F2", kind: "experience", text: "Built a Tableau dashboard for finance" },
+  ];
+  async function setup() {
+    const U = await makeUser();
+    const ctx = { supabase: U.client, userId: U.userId };
+    await startManualDraft(ctx);
+    await saveDraft(ctx, profileDataSchema.parse({ full_name: "Test Person", skills: ["SQL"], facts: FACTS }), preferencesSchema.parse({}));
+    await approveDraft(ctx);
+    const { job } = await addJob(ctx, { title: "Analyst", company: "Acme", location: "Bengaluru", description: "Needs \"SQL\"\nand dashboards\tin ₹ budgets" });
+    const reply = (requestId: string | undefined, factIds = ["F1"]) => JSON.stringify({
+      ...(requestId ? { request_id: requestId } : {}),
+      cover_letter: { text: "I prepared weekly SQL reports for the sales team.", fact_ids: factIds },
+    });
+    const docs = async () => (await U.client.from("document_versions").select("*")).data as DocumentVersion[];
+    return { U, ctx, job, reply, docs };
+  }
+
+  it("records exactly what was shared, and only the database function can write requests", async () => {
+    const { U, ctx, job } = await setup();
+    const { request, text } = await createHandoffRequest(ctx, job.id, ["F2"], false);
+    expect(request.facts).toEqual([FACTS[1]]);
+    expect(request.job_snapshot).toEqual({ title: "Analyst", company: "Acme", location: "Bengaluru", description: job.description });
+    expect(request.profile_header.full_name).toBeNull();
+    expect(request.inputs_sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(text).toContain(`REQUEST ID: ${request.id}`);
+    expect(text).toContain("F2 [experience]");
+    expect(text).not.toContain("F1 [");
+    expect(text).not.toContain("Test Person");
+    expect((await createHandoffRequest(ctx, job.id, ["F1"], true)).text).toContain("Name: Test Person");
+
+    // No direct writes: insert, update and delete are refused or change nothing.
+    expect((await U.client.from("handoff_requests").insert({ user_id: U.userId, job_id: job.id, profile_version_id: request.profile_version_id, package_version: "x", job_snapshot: {}, profile_header: {}, facts: [], include_contact: false, inputs_sha256: "x" })).error).toBeTruthy();
+    await U.client.from("handoff_requests").update({ facts: [{ id: "F9", kind: "experience", text: "Invented" }] }).eq("id", request.id);
+    await U.client.from("handoff_requests").delete().eq("id", request.id);
+    const stored = (await U.client.from("handoff_requests").select("facts").eq("id", request.id).single()).data!;
+    expect(stored.facts).toEqual([FACTS[1]]);
+
+    await expect(createHandoffRequest(ctx, job.id, ["F7"], false)).rejects.toThrow(/no longer in your profile/);
+    await expect(createHandoffRequest(ctx, job.id, [], false)).rejects.toThrow(/at least one fact/);
+  });
+
+  it("two tabs: each reply binds to its own request and its own shared facts", async () => {
+    const { ctx, job, reply, docs } = await setup();
+    const [a, b] = await Promise.all([createHandoffRequest(ctx, job.id, ["F1"], false), createHandoffRequest(ctx, job.id, ["F1", "F2"], false)]);
+    expect(a.request.id).not.toBe(b.request.id);
+    expect(await importExternalResult(ctx, job.id, reply(a.request.id, ["F2"]), "")).toBe("imported");
+    expect(await importExternalResult(ctx, job.id, reply(b.request.id, ["F2"]), "")).toBe("imported");
+    const byRequest = new Map((await docs()).map((d) => [d.handoff_request_id, d]));
+    const fromA = byRequest.get(a.request.id)!.content as { checks: { message: string }[]; binding: { shared_fact_ids: string[]; request_id: string } };
+    const fromB = byRequest.get(b.request.id)!.content as { checks: { message: string }[]; binding: { shared_fact_ids: string[] } };
+    // F2 was not shared in request A, so citing it there is blocked; in B it is fine.
+    expect(fromA.checks.map((c) => c.message).join(" ")).toMatch(/not shared: F2/);
+    expect(fromB.checks.map((c) => c.message).join(" ")).not.toMatch(/not shared/);
+    expect(fromA.binding).toMatchObject({ shared_fact_ids: ["F1"], request_id: a.request.id });
+    expect(fromB.binding.shared_fact_ids).toEqual(["F1", "F2"]);
+  });
+
+  it("an old reply is refused after the profile changes, even from a refreshed page", async () => {
+    const { ctx, job, reply, docs } = await setup();
+    const old = await createHandoffRequest(ctx, job.id, ["F1"], false);
+    await startManualDraft(ctx);
+    await saveDraft(ctx, profileDataSchema.parse({ full_name: "Test Person", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "Led a team of 40 analysts" }] }), preferencesSchema.parse({}));
+    await approveDraft(ctx);
+    // The page is refreshed and now shows the new profile; the reply still names the old request.
+    await expect(importExternalResult(ctx, job.id, reply(old.request.id), "")).rejects.toThrow(/profile changed/);
+    expect(await docs()).toEqual([]);
+    const fresh = await createHandoffRequest(ctx, job.id, ["F1"], false);
+    expect(fresh.request.facts[0].text).toBe("Led a team of 40 analysts");
+    expect(await importExternalResult(ctx, job.id, reply(fresh.request.id), "")).toBe("imported");
+  });
+
+  it("an old reply is refused after the job is edited", async () => {
+    const { ctx, job, reply } = await setup();
+    const old = await createHandoffRequest(ctx, job.id, ["F1"], false);
+    await updateJob(ctx, job.id, { title: "Analyst", company: "Acme", location: "Bengaluru", description: "Different description" });
+    await expect(importExternalResult(ctx, job.id, reply(old.request.id), "")).rejects.toThrow(/job was edited/);
+  });
+
+  it("refuses a reply with no request id, another user's request, or a request for another job", async () => {
+    const { ctx, job, reply } = await setup();
+    await expect(importExternalResult(ctx, job.id, reply(undefined), "")).rejects.toThrow(/no request_id/);
+    await expect(importExternalResult(ctx, job.id, reply(randomUUID()), "")).rejects.toThrow(/not found in your account/);
+
+    const other = await setup();
+    const theirs = await createHandoffRequest(other.ctx, other.job.id, ["F1"], false);
+    await expect(importExternalResult(ctx, job.id, reply(theirs.request.id), "")).rejects.toThrow(/not found in your account/);
+
+    const { job: second } = await addJob(ctx, { title: "Designer", company: "Beta", description: "Figma" });
+    const forSecond = await createHandoffRequest(ctx, second.id, ["F1"], false);
+    await expect(importExternalResult(ctx, job.id, reply(forSecond.request.id), "")).rejects.toThrow(/different job \(Designer at Beta\)/);
+  });
+
+  it("importing the same reply again, even at the same time, creates no duplicates", async () => {
+    const { ctx, job, reply, docs } = await setup();
+    const { request } = await createHandoffRequest(ctx, job.id, ["F1"], false);
+    const outcomes = await Promise.all([1, 2, 3].map(() => importExternalResult(ctx, job.id, reply(request.id), "")));
+    expect(outcomes.filter((o) => o === "imported")).toHaveLength(1);
+    expect(await importExternalResult(ctx, job.id, reply(request.id), "")).toBe("already_imported");
+    expect(await docs()).toHaveLength(1);
+  });
+
+  it("a document cannot claim a request for another job or profile", async () => {
+    const { U, ctx, job } = await setup();
+    const { request } = await createHandoffRequest(ctx, job.id, ["F1"], false);
+    const { job: second } = await addJob(ctx, { title: "Designer", company: "Beta", description: "Figma" });
+    const forged = await U.client.from("document_versions").insert({
+      user_id: U.userId, job_id: second.id, profile_version_id: request.profile_version_id, kind: "cover_letter",
+      content: { text: "x", fact_ids: [], checks: [] }, origin: "external_ai", handoff_request_id: request.id,
+    });
+    expect(forged.error?.message).toMatch(/does not match/);
+  });
+});
+
+describe("R1: requests in export and deletion", () => {
+  it("export includes saved requests and account deletion removes them", async () => {
+    const U = await makeUser();
+    const ctx = { supabase: U.client, userId: U.userId };
+    await startManualDraft(ctx);
+    await saveDraft(ctx, profileDataSchema.parse({ full_name: "T", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "SQL reports" }] }), preferencesSchema.parse({}));
+    await approveDraft(ctx);
+    const { job } = await addJob(ctx, { title: "PM", company: "Acme", description: "SQL" });
+    const { request } = await createHandoffRequest(ctx, job.id, ["F1"], false);
+    const out = await exportAll(ctx) as { handoff_requests: { id: string }[] };
+    expect(out.handoff_requests.map((r) => r.id)).toEqual([request.id]);
+    await deleteAccount(ctx);
+    expect((await adminClient().from("handoff_requests").select("id").eq("user_id", U.userId)).data).toEqual([]);
   });
 });

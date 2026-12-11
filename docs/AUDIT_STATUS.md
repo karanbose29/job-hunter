@@ -1,0 +1,57 @@
+# Audit status
+
+Tracks every finding from the 10 Dec 2026 audit (JH-01 to JH-18) and the 11 Dec recheck (R1 to R6).
+Update this file in the same pull request as each fix.
+
+Each row keeps separate facts apart:
+
+- **Code:** merged into `main`, with a targeted test.
+- **CI:** that test passes in GitHub Actions on the merge commit.
+- **Live:** deployed to job-hunter.tech, with any migration applied to the live database.
+- **Verified live:** someone exercised the behaviour on job-hunter.tech itself. Without this, "Live" only means the code is there.
+
+## Baseline (11 Dec 2026)
+
+| Fact | Evidence |
+| --- | --- |
+| `main` | `0b909d6` (PRs #8 to #13 merged) |
+| CI on `main` | run 48704550116: lint, types, unit, build, database and browser jobs passed |
+| Live database migrations | `supabase migration list --remote`: all 6 repository migrations applied (`20261210120000`, `20261211080000`, `20261211090000`, `20261211100000`, `20261211120000`, `20261211130000`) |
+| Deploy | Vercel production deploy of `0b909d6` succeeded |
+| Verified live | Sign-up, email confirmation, sign-in (10 Dec). Signed-in profile page loads after the table-access fix (founder, 11 Dec). Everything else is unverified on live. |
+| Branch protection | Not enabled: `GET /branches/main/protection` returns 404 and there are no rulesets. CI runs, but nothing requires it to pass before a merge. |
+| Previews | Use the production Supabase project (see DEPLOYMENT.md). |
+| CI "destination stream errored" log line | Explained: printed when a browser test finishes and closes the page while the server is still streaming the page it just opened (reproduced locally after the password-reset test's final page load). It is a client disconnect, not an app error. The tests now wait for that page to finish. |
+
+## Findings
+
+Status: **Closed** (code, CI and live, nothing material left) · **Code done** (merged and in CI; live verification or follow-up outstanding) · **Partial** · **Open**.
+
+| ID | Finding | Status | Evidence | Remaining |
+| --- | --- | --- | --- | --- |
+| JH-01 | All documents marked submitted | Code done | PR #8; migration `20261211080000` live; test "documents are marked used one at a time" | The use label and its history event are two writes (R5) |
+| JH-02 | Edited letters keep old checks | Code done | PR #8; `approveDocument` rechecks; test | Approval can still accept warnings, by design |
+| JH-03 | Unsupported achievements pass | Code done | PR #8; `tests/unit/audit-truthfulness.test.ts` | Rule-based checks can miss claims; review stays required |
+| JH-04 | Handoff not pinned to inputs | Code done | PR #8; R1 below | See R1 |
+| JH-05 | Misleading years and location matching | Code done | PR #8; `fit.test.ts` | Full V1 matching not built |
+| JH-06 | Stale fit, changing export headers | Code done | PR #8; job snapshot on new documents | Older documents have no snapshot and are labelled as such (R5) |
+| JH-07 | No password recovery | Code done | PR #9; `e2e/recovery.spec.ts` | Not verified live (hosted email and redirect) |
+| JH-08 | Truncated export, no CV originals | Code done | PR #9; 1,100-row export test | Original-file links expire after 24 hours |
+| JH-09 | Unsafe account deletion | Partial | PR #9 checks file errors and refuses deletion while files remain | R4 |
+| JH-10 | No privacy or support information | Code done | PR #9; /privacy, /terms, footer | Wording needs founder review; must match R4 behaviour |
+| JH-11 | Upload abuse controls | Partial | PR #9, PR #13 | R2 |
+| JH-12 | Non-atomic writes | Partial | PR #10; RPCs with concurrency tests | Job edit and document use are still separate writes (R5) |
+| JH-13 | Submission correction | Partial | PR #10; retraction works | No confirm control after a manual move (R5) |
+| JH-14 | Database ownership and immutability | Code done | PR #10; integration tests per rule | Owner-written records are not tamper-proof attestations |
+| JH-15 | Pagination, read errors, dates | Partial | PR #10; date validation | Caps instead of pages; document list unpaginated; `latestAssessment` hides errors (R3) |
+| JH-16 | CI and live acceptance | Partial | PR #10; CI passes | Required checks not enforced; full live journey not run (R6) |
+| JH-17 | Hosting, isolation, operations | Open | DEPLOYMENT.md documents the gaps | Founder decisions: hosting plan, preview isolation; restore test; monitoring (R6) |
+| JH-18 | Contradictory documents | Partial | PR #10 | HANDOFF next steps are stale (R6) |
+| R1 | Saved handoff request identity | Code done (A1 PR) | Migration `20261211140000` (not yet applied live). Requests are saved by a database function from database values; replies must name one; checked against stored inputs; one draft set per request. Tests "R1: saved handoff requests": stored inputs and no direct writes, two tabs, changed profile after a refresh, edited job, missing / foreign / other-job request, concurrent replays, forged document link, export and deletion. Browser journey creates and copies a request. | A request id is provenance, not proof the AI used only those facts; claim checks and review remain. No unbound "manual paste" path: a reply without an id is refused. |
+| R2 | Upload failure and resource limits | Open | — | Stage A2 |
+| R3 | Real pagination, visible read errors | Open | — | Stage A3 |
+| R4 | Resumable account deletion | Open | — | Stage A4 |
+| R5 | Confirmation UX, remaining atomic writes | Open | — | Stage A5 |
+| R6 | Release evidence | Open | Migration state reconciled above | Stage A6 |
+| Live-1 | Signed-in pages failed on live (no table grants) | Closed | PR #11; migration `20261211120000`; grants read back from live; founder saw /profile load | — |
+| Live-2 | Only PDF and .docx uploads | Code done | PR #13; migration `20261211130000` live; bucket types read back from live | Live upload not yet verified |

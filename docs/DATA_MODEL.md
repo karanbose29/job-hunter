@@ -12,7 +12,8 @@ All tables are in `supabase/migrations/`. Every user-owned row has `user_id` ref
 | `application_events` | Append-only history with provenance (`candidate_reported`, `candidate_confirmed`, `manual`). |
 | `notes` | Free-text notes on an application. |
 | `assessments` | Fit check results, versioned by profile version and method. |
-| `document_versions` | Prepared CV wording and cover letters. Origin (`external_ai`, `manual`), reported provider, claim checks, `draft`/`approved`, `prepared`/`submitted`. The original CV and profile are never changed. |
+| `handoff_requests` | Each request a candidate copied to their own AI app: approved profile version, job snapshot, the facts shared (word for word), package version, inputs hash. Written only by `create_handoff_request()`; users can read their own. |
+| `document_versions` | Prepared CV wording and cover letters. `handoff_request_id` names the request a reply answered (one wording sheet and one letter per request). Origin (`external_ai`, `manual`), reported provider, claim checks, `draft`/`approved`, `prepared`/`submitted`. The original CV and profile are never changed. |
 
 ## Lifecycle and deletion
 

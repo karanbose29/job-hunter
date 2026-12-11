@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { assessFit, type Assessment } from "@/lib/fit/assess";
-import { checkClaims, checkOriginal, PACKAGE_VERSION, parseImportedResult, type ClaimCheck } from "@/lib/ai/handoff";
+import { buildHandoffPackage, checkClaims, checkOriginal, PACKAGE_VERSION, parseImportedResult, type ClaimCheck, type HandoffRequest } from "@/lib/ai/handoff";
 import { profileDataSchema } from "@/lib/profile";
 import { getApprovedProfile } from "./profile";
 import { getJobWithApplication } from "./applications";
@@ -28,7 +28,7 @@ export async function latestAssessment(ctx: Ctx, jobId: string) {
 export type SourceFact = { id: string; text: string };
 export type DocItem = { original: string; proposed: string; fact_ids: string[]; reason: string; checks: ClaimCheck[]; sources?: SourceFact[] };
 /** What the request was built from, so a reply is only ever checked against those exact inputs. */
-export type Binding = { profile_version_id: string; job_fingerprint: string; shared_fact_ids: string[]; package_version: string };
+export type Binding = { profile_version_id: string; job_fingerprint: string; shared_fact_ids: string[]; package_version: string; request_id?: string; inputs_sha256?: string };
 /** The job as it was when the document was prepared; exports use this, not the job's current wording. */
 export type JobSnapshot = { title: string; company: string; location: string | null };
 type Common = { binding?: Binding; job?: JobSnapshot };
@@ -37,7 +37,7 @@ export type DocContent = Common & ({ items: DocItem[]; accepted?: number[] } | {
 export type DocumentVersion = {
   id: string; job_id: string; profile_version_id: string; kind: "cv_wording" | "cover_letter"; content: DocContent;
   origin: "external_ai" | "manual"; reported_provider: string | null; status: "draft" | "approved";
-  usage_label: "prepared" | "submitted"; created_at: string; approved_at: string | null;
+  usage_label: "prepared" | "submitted"; created_at: string; approved_at: string | null; handoff_request_id: string | null;
 };
 
 /** A short fingerprint of the job fields a request or fit check depends on. */
@@ -45,50 +45,105 @@ export function jobFingerprint(job: { title: string; company: string; location: 
   return createHash("sha256").update(JSON.stringify([job.title, job.company, job.location ?? "", job.description])).digest("hex").slice(0, 16);
 }
 
-export type ImportBinding = { profileVersionId: string; jobFingerprint: string };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Save a request before the candidate copies it: the database records the approved profile version,
+ * the job as it is now, and the chosen facts word for word. Returns the request and the exact text to copy.
+ */
+export async function createHandoffRequest(ctx: Ctx, jobId: string, factIds: string[], includeContact: boolean) {
+  if (!UUID.test(jobId)) throw new UserError("Job not found.");
+  const ids = [...new Set(factIds.filter((id) => /^F\d+$/.test(id)))];
+  if (ids.length === 0) throw new UserError("Choose at least one fact to share.");
+  const res = await ctx.supabase.rpc("create_handoff_request", {
+    p_job_id: jobId, p_fact_ids: ids, p_include_contact: includeContact, p_package_version: PACKAGE_VERSION,
+  });
+  if (res.error) {
+    if (/approve your profile/.test(res.error.message)) throw new UserError("Approve your profile first.");
+    if (/job not found/.test(res.error.message)) throw new UserError("Job not found.");
+    if (/unknown fact/.test(res.error.message)) throw new UserError("Some of the chosen facts are no longer in your profile. Reload the page and choose again.");
+    throw new Error("create request: " + res.error.message);
+  }
+  const request = res.data as HandoffRequest;
+  return { request, text: buildHandoffPackage(request) };
+}
+
+async function getHandoffRequest(ctx: Ctx, requestId: string) {
+  const res = await ctx.supabase.from("handoff_requests").select("*").eq("id", requestId).eq("user_id", ctx.userId).maybeSingle();
+  if (res.error) throw new Error("load request: " + res.error.message);
+  return res.data as HandoffRequest | null;
+}
+
+export type ImportOutcome = "imported" | "already_imported";
 
 /**
  * Save what the candidate pasted back from their own AI app as unapproved drafts, with claim checks.
- * The reply is checked against the exact profile version and job the request was built from;
- * if either changed since, the candidate is asked to copy a fresh request.
+ * The reply must name a saved request (its request_id). It is checked against that request's stored
+ * inputs, never against values from the page: same user, same job, the profile version and job wording
+ * it was made from must still be current, and claims are checked only against the facts it shared.
+ * Importing the same reply again creates nothing new.
  */
-export async function importExternalResult(ctx: Ctx, jobId: string, raw: string, provider: string, sharedFactIds: string[], binding: ImportBinding) {
+export async function importExternalResult(ctx: Ctx, jobId: string, raw: string, provider: string): Promise<ImportOutcome> {
+  const parsed = parseImportedResult(raw);
+  if (!parsed.ok) throw new UserError(parsed.error);
+  const requestId = parsed.value.request_id;
+  if (!requestId) {
+    throw new UserError("This reply has no request_id, so we cannot tell which request it answers. Create a request on this page, copy it to your AI app, and paste that reply.");
+  }
+  const req = await getHandoffRequest(ctx, requestId);
+  if (!req) throw new UserError("This reply's request was not found in your account. Create a new request on this page and ask your AI app again.");
+  if (req.job_id !== jobId) {
+    throw new UserError(`This reply answers a request for a different job (${req.job_snapshot.title} at ${req.job_snapshot.company}). Open that job to import it.`);
+  }
   const profile = await getApprovedProfile(ctx);
   if (!profile) throw new UserError("Approve your profile first.");
   const found = await getJobWithApplication(ctx, jobId);
   if (!found) throw new UserError("Job not found.");
-  if (binding.profileVersionId !== profile.id) {
-    throw new UserError("Your profile changed after this request was made. Reload the page, copy the new request and ask your AI app again.");
+  if (req.profile_version_id !== profile.id) {
+    throw new UserError("Your profile changed after this request was made. Create a new request and ask your AI app again.");
   }
-  if (binding.jobFingerprint !== jobFingerprint(found.job)) {
-    throw new UserError("This job was edited after this request was made. Reload the page, copy the new request and ask your AI app again.");
+  if (jobFingerprint(req.job_snapshot) !== jobFingerprint(found.job)) {
+    throw new UserError("This job was edited after this request was made. Create a new request and ask your AI app again.");
   }
-  const jobNames = [found.job.company, found.job.title];
-  const parsed = parseImportedResult(raw);
-  if (!parsed.ok) throw new UserError(parsed.error);
-  const shared = profile.data.facts.filter((f) => sharedFactIds.includes(f.id));
+
+  const snap = req.job_snapshot;
+  const jobNames = [snap.company, snap.title];
+  const shared = req.facts;
+  const skills = req.profile_header.skills ?? [];
   const sourcesFor = (ids: string[]) => shared.filter((f) => ids.includes(f.id)).map((f) => ({ id: f.id, text: f.text }));
   const reportedProvider = ["chatgpt", "claude", "gemini", "other"].includes(provider) ? provider : null;
   const common: Common = {
-    binding: { profile_version_id: profile.id, job_fingerprint: jobFingerprint(found.job), shared_fact_ids: shared.map((f) => f.id), package_version: PACKAGE_VERSION },
-    job: { title: found.job.title, company: found.job.company, location: found.job.location },
+    binding: {
+      profile_version_id: req.profile_version_id, job_fingerprint: jobFingerprint(snap), shared_fact_ids: shared.map((f) => f.id),
+      package_version: req.package_version, request_id: req.id, inputs_sha256: req.inputs_sha256,
+    },
+    job: { title: snap.title, company: snap.company, location: snap.location },
   };
-  const base = { user_id: ctx.userId, job_id: jobId, profile_version_id: profile.id, origin: "external_ai", reported_provider: reportedProvider };
+  const base = {
+    user_id: ctx.userId, job_id: jobId, profile_version_id: req.profile_version_id, origin: "external_ai",
+    reported_provider: reportedProvider, handoff_request_id: req.id,
+  };
   const rows = [];
   if (parsed.value.suggestions.length) {
     const items: DocItem[] = parsed.value.suggestions.map((s) => ({
       ...s,
       sources: sourcesFor(s.fact_ids),
-      checks: [...checkClaims(s.proposed, s.fact_ids, shared, profile.data.skills, jobNames), ...checkOriginal(s.original, s.fact_ids, shared)],
+      checks: [...checkClaims(s.proposed, s.fact_ids, shared, skills, jobNames), ...checkOriginal(s.original, s.fact_ids, shared)],
     }));
     rows.push({ ...base, kind: "cv_wording", content: { ...common, items }, claim_checks: items.flatMap((i) => i.checks) });
   }
   const cl = parsed.value.cover_letter;
   if (cl) {
-    const checks = checkClaims(cl.text, cl.fact_ids, shared, profile.data.skills, jobNames);
+    const checks = checkClaims(cl.text, cl.fact_ids, shared, skills, jobNames);
     rows.push({ ...base, kind: "cover_letter", content: { ...common, text: cl.text, fact_ids: cl.fact_ids, checks, sources: sourcesFor(cl.fact_ids) }, claim_checks: checks });
   }
-  must(await ctx.supabase.from("document_versions").insert(rows).select("id"), "save drafts");
+  // One insert for all drafts: either all are saved or none. A replay hits the one-per-request rule.
+  const res = await ctx.supabase.from("document_versions").insert(rows).select("id");
+  if (res.error) {
+    if (res.error.code === "23505") return "already_imported";
+    throw new Error("save drafts: " + res.error.message);
+  }
+  return "imported";
 }
 
 export async function listDocuments(ctx: Ctx, jobId: string) {

@@ -47,16 +47,20 @@ test("a candidate goes from CV to a confirmed application", async ({ page, conte
     await expect(page.getByRole("heading", { name: /Gaps \(\d+\)/ })).toBeVisible();
   });
 
-  await test.step("copy the request for the candidate's own AI app", async () => {
+  let requestId = "";
+  await test.step("create and copy the request for the candidate's own AI app", async () => {
+    await page.getByRole("button", { name: "Create request" }).click();
     await page.getByRole("button", { name: "Copy request" }).click();
     await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     expect(copied).toContain("Product Manager - Merchant Growth");
+    requestId = /REQUEST ID: ([0-9a-f-]{36})/.exec(copied)![1];
   });
 
   await test.step("paste the reply back; invented claims are flagged", async () => {
     await page.getByLabel(/Which app did you use/).selectOption("claude");
-    await page.getByLabel("Paste the reply").fill(AI_REPLY);
+    // The AI app echoes the request id back, as the request asks it to.
+    await page.getByLabel("Paste the reply").fill(AI_REPLY.replace("00000000-0000-4000-8000-000000000001", requestId));
     await page.getByRole("button", { name: "Check and import" }).click();
     await expect(page.getByRole("heading", { name: "Prepared documents" })).toBeVisible();
     // The sample reply turns "worked with 8 engineers" into "Led a team of 12": that line must not be pre-ticked.
