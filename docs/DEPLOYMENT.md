@@ -45,8 +45,19 @@ Do not send Job Hunter mail through the Google account: it belongs to a differen
 ### Shipping a change
 
 1. Open a pull request into `main`. GitHub Actions runs lint, types, unit tests and the build, then the database and browser tests against a throwaway local Supabase (`.github/workflows/ci.yml`). Vercel builds a preview and adds its own check.
-2. Merge when all checks pass. Vercel deploys `main` to job-hunter.tech within about a minute.
-3. If the change includes a migration, apply it to production first (below), with the founder's go-ahead.
+2. If the change includes a migration, dry-run it, get the founder's go-ahead, apply it (below), then merge. A pull request that says the migration is not backward-compatible must be merged within minutes of applying it.
+3. Merge when all checks pass. Vercel deploys `main` to job-hunter.tech within about a minute. Check `https://job-hunter.tech/health` shows the new `version`.
+
+### Releasing the closure stack (#14 to the A6 PR)
+
+Four migrations wait: `20261211140000` (R1), `20261211150000` (R2), `20261211160000` (R4), `20261211170000` (R5). Two of them (R2, R4) make the code that is live today stop working for uploads and deletion, so do it in one sitting:
+
+1. `npx supabase db push --remote --dry-run`: lists exactly those four.
+2. With the founder's go-ahead: `npx supabase db push --remote --yes`, then `npx supabase migration list --remote` shows all ten applied.
+3. Merge #14, #15, #16, #17, #18 and the A6 PR in that order (each is based on the one before; after a merge, GitHub retargets the next one to `main`). CI runs again on each.
+4. After the last deploy: `/health` is ok with the new version; upload a synthetic CV; then the hosted reviewer journey (REVIEWER_JOURNEY.md).
+
+**Rolling back code:** Vercel → Deployments → promote the previous production deployment. Do this only together with the database: the new migrations are not reversible by a script, and the old code does not work with R2 and R4 applied. If something is wrong after step 2, fix forward.
 
 ### Changing the database
 
@@ -65,14 +76,51 @@ npx supabase migration list --remote      # confirm local and remote match
 
 ### Not done yet
 
-- Vercel Hobby is non-commercial only. The founder decided (10 Dec) to move to Pro (about US$20/month) when the app is ready, before launch.
-- **Preview deployments use the production database**, because the Preview environment has the same two variables. A preview is only visible to the Vercel account, but its code can read and write live data for whoever signs in to it. Options: a second free Supabase project for previews (needs the founder), or turning previews off. Until then, do not sign in to previews of unreviewed code with a real account.
-- Branch protection (require CI before merge) is a GitHub setting for the founder to turn on.
-- The reviewer journey in ACCEPTANCE.md has been run locally; on production only sign-up, email confirmation and sign-in have been checked so far.
+- **Hosting:** Vercel Hobby is non-commercial only. The founder decided (10 Dec) to move to Pro (about US$20/month) when the app is ready, before launch.
+- **Previews use the production database**, because the Preview environment has the same two variables. A preview is only visible to the Vercel account, but its code can read and write live data for whoever signs in to it. Until this is decided, do not sign in to previews of unreviewed code with a real account. Options (founder decision):
+  - A second free Supabase project for previews: create it in the Job Hunter Supabase account, push the migrations to it, and set the two Preview variables in Vercel to it. Free, but free projects pause after a week without use.
+  - Turn previews off: Vercel → Settings → Git → Ignored Build Step, command `[ "$VERCEL_ENV" != "production" ]` (exit 0 skips the build, so only production builds). CI still tests every pull request against local Supabase.
+- **Branch protection** is off (`GET /branches/main/protection` returns 404). Prepared settings, for the founder to apply in GitHub → Settings → Branches → Add rule for `main`, or with:
+
+  ```bash
+  gh api -X PUT repos/karanbose29/job-hunter/branches/main/protection --input - <<'JSON'
+  {"required_status_checks":{"strict":true,"checks":[{"context":"Lint, types, unit tests, build"},{"context":"Database and browser tests (local Supabase)"}]},
+   "enforce_admins":false,"required_pull_request_reviews":null,"restrictions":null,
+   "allow_force_pushes":false,"allow_deletions":false}
+  JSON
+  ```
+
+  `enforce_admins: false` keeps the founder able to merge in an emergency. Read it back with `gh api repos/karanbose29/job-hunter/branches/main/protection`.
+
+## Monitoring
+
+- `GET /health` (public, uncached) answers 200 `{"ok":true,"checks":{"auth":true,"database":true},"version":"<commit>"}`, or 503 when Supabase auth or the database does not answer. It returns no user data. A free uptime monitor (for example UptimeRobot or Better Stack's free tier) can poll it every 5 minutes and email hello@job-hunter.tech; signing up is the founder's choice.
+- Server errors are logged as one JSON line (`"event":"server_error"`) from `src/instrumentation.ts`, with the method, the route, the path with ids replaced, the error digest and a redacted message (no emails, row contents, ids, tokens, keys or query strings; see `src/lib/redact.ts`). Read them in Vercel → Logs, filtered on `server_error`. The error page shows the same digest as a support reference.
+- Provider dashboards: Supabase (database health, auth logs, storage usage) and Resend (email delivery).
 
 ## Rollback and restore
 
-Not yet tested on a hosted project. Before launch: take a backup, restore it into a separate project and record the measured time here.
+Not yet tested. Never test a restore against the production project.
+
+**What has to come back:** the Postgres database (all tables and the auth users) **and** the CV files in the `cvs` storage bucket. A database backup does not contain storage files.
+
+**Procedure (to rehearse in a separate, throwaway Supabase project, then record the measured times here):**
+
+1. Database dump of production (read-only for production):
+
+   ```bash
+   npx supabase db dump --linked --role-only -f prod-roles.sql
+   npx supabase db dump --linked --schema auth,public,storage -f prod-schema.sql
+   npx supabase db dump --linked --data-only --schema auth,public,storage -f prod-data.sql
+   ```
+
+   Auth users live in the `auth` schema and storage object records in `storage`, so both are included. Keep these files out of the repository; they contain personal data.
+2. Storage: copy every object in `cvs` with a script using a secret key for the **source** project (read) and the **target** project (write), keeping the same paths. Record the object count and total bytes before and after.
+3. Restore into the throwaway project: apply roles, schema, then data with `psql`; run the storage copy.
+4. Check: row counts per table match; a synthetic account signs in; its CV downloads; export works.
+5. Record: the dump time (recovery point), the elapsed time for steps 1 to 4 (recovery time), and any manual fixes. Delete the throwaway project.
+
+Paid Supabase plans add daily backups and point-in-time recovery for the database (not storage); which plan, if any, is a founder decision (BUDGET.md). Rolling back code alone is covered under "Releasing the closure stack".
 
 ## Google and LinkedIn sign-in
 

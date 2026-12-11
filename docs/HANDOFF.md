@@ -1,27 +1,59 @@
 # Handoff
 
-State as of 11 December 2026. The live site is https://job-hunter.tech, deployed from `main`. See ACCEPTANCE.md for what was tested and where.
+State as of 11 December 2026. The live site is https://job-hunter.tech, deployed from `main`.
+Three kinds of fact are kept apart here and in AUDIT_STATUS.md: **merged** (in `main`), **live**
+(deployed, with its migration applied to the live database) and **verified live** (someone used
+it on job-hunter.tech).
 
-## Done
+## Live today (`main` at `0b909d6`, 6 of 10 migrations applied)
 
-- The four submission features: CV upload and approved profile; tracking board; fit check and truthful preparation with the candidate's own AI app; recording external applications.
-- Account basics: sign-up with email confirmation, password reset, privacy notice and terms, JSON export (all rows, with links to original CV files), account deletion.
-- Jobs can be edited and deleted. Approved documents download as Word (.docx) or plain text.
-- Fixes for audit findings JH-01 to JH-16 and JH-18 (11 Dec 2026): see ACCEPTANCE.md and the pull requests.
-- Automated tests: unit, database (integration) and browser tests, run by GitHub Actions on every pull request.
+- The four submission features: CV upload (PDF, Word .docx/.doc, OpenDocument, RTF, text) and
+  approved profile; tracking board; fit check and truthful preparation with the candidate's own
+  AI app; recording external applications.
+- Account basics: email sign-up and confirmation, password reset, privacy notice and terms, JSON
+  export (all rows, with 24-hour links to original CV files), account deletion. Google and
+  LinkedIn buttons appear only after the founder sets up those providers (DEPLOYMENT.md).
+- Verified live: sign-up, email confirmation, sign-in (10 Dec); signed-in profile page (11 Dec).
+  Nothing else has been exercised on the live site.
+
+## Ready for review, not merged (stacked pull requests, merge in this order)
+
+| PR | Recheck item | Migration (not applied live) | Must ship together? |
+|---|---|---|---|
+| #14 | R1: AI handoff requests are saved; replies must name theirs | `20261211140000_handoff_requests` | Apply, then merge |
+| #15 | R2: uploads admitted before parsing; parsing in a killable worker; failures never stored | `20261211150000_upload_admission` | Yes: the old upload code stops working once applied. Apply and merge within minutes |
+| #16 | R3: every list pages; failed reads show an error with "Try again" | none | — |
+| #17 | R4: account deletion is recorded, locks the account and resumes | `20261211160000_account_deletion` | Yes: the old deletion code stops working once applied |
+| #18 | R5: "Confirm I submitted"; snooze; atomic job edit, document use and confirmation | `20261211170000_confirmation_and_atomic_writes` | Apply, then merge |
+| A6 PR | R6: health check, redacted error logs, these documents | none | — |
+
+All have passed CI (lint, types, unit, build, database and browser tests on local Supabase).
+Applying all four migrations, then merging #14 to the A6 PR in one sitting, avoids every
+mixed-version window. See DEPLOYMENT.md, "Releasing the closure stack".
 
 ## Known gaps
 
-- Production has been checked for sign-up, confirmation and sign-in only. The full reviewer journey has not yet been run on the live site.
-- Vercel Hobby does not allow commercial use (see DEPLOYMENT.md). Preview deployments use the production database (see DEPLOYMENT.md).
-- Backup restore has not been tested; there is no error monitoring beyond provider dashboards.
-- CV parsing and the fit check are rule-based; unusual layouts need manual correction, and the checks can miss problems.
-- The CV output is a sheet of approved wording changes, not a complete rewritten CV.
-- Not built (Phase 1–3 backlog in the audit): contacts and tasks, job sources and alerts, Gmail sync, billing, MCP access.
+- Hosting: Vercel Hobby does not allow commercial use; the founder will move to Pro when the app
+  is ready. Previews use the production database (options in DEPLOYMENT.md).
+- `main` has no branch protection, so CI is not required before a merge (exact settings prepared
+  in DEPLOYMENT.md).
+- Backup restore has not been tested. Which backups the current Supabase plan keeps, and for how
+  long, has not been checked; the restore procedure in DEPLOYMENT.md works from a manual dump
+  either way.
+- Monitoring is the `/health` endpoint and redacted server-error logs (after the A6 PR); no
+  uptime monitor is subscribed yet.
+- CV parsing and the fit check are rule-based; unusual layouts need manual correction, and the
+  checks can miss problems. The CV output is a sheet of approved wording changes, not a complete
+  rewritten CV.
+- Not built (Stage B): contacts and tasks, job sources and alerts, Gmail sync, billing, MCP access.
 
-## Next steps
+## Founder decisions and approvals needed
 
-1. Founder: approve applying the three 11 Dec migrations to the live database, then merge the audit pull requests.
-2. Run the reviewer journey on the live site with a synthetic account, including password reset, export and deletion.
-3. Founder decisions: hosting plan (Vercel Pro or another host), and a separate database for previews.
-4. Then the audit's Phase 1–3 backlog, in the order in its section 5.
+1. Apply the four migrations to the live database and merge #14 to the A6 PR (one sitting).
+2. Turn on branch protection for `main` (settings in DEPLOYMENT.md).
+3. Previews: a second free Supabase project, or turn previews off.
+4. Hosting plan before launch (Vercel Pro is about US$20/month), and whether to pay for a
+   Supabase plan with backups (needed for a real restore test).
+5. Set up Google and LinkedIn sign-in in those providers' consoles (DEPLOYMENT.md), if wanted.
+
+After step 1, run the hosted reviewer journey (REVIEWER_JOURNEY.md) with a synthetic account.
