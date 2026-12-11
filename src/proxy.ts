@@ -22,7 +22,7 @@ export async function proxy(request: NextRequest) {
   const { data } = await supabase.auth.getUser();
   const path = request.nextUrl.pathname;
   const isPublic = path === "/" || path.startsWith("/login") || path.startsWith("/auth") ||
-    path.startsWith("/forgot-password") || path.startsWith("/privacy") || path.startsWith("/terms");
+    path.startsWith("/forgot-password") || path.startsWith("/privacy") || path.startsWith("/terms") || path === "/health";
   if (!data.user && !isPublic) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
