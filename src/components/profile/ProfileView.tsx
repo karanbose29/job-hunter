@@ -1,5 +1,5 @@
 import type { Fact, Preferences } from "@/lib/profile";
-import { groupExperience, splitRoleLine, splitTrailingDates } from "@/lib/profile-display";
+import { groupEducation, groupExperience, type Role } from "@/lib/profile-display";
 
 /** Read-only pieces of the profile, laid out like a CV. Used for the approved profile and for draft sections not being edited. */
 
@@ -22,25 +22,37 @@ export function Empty({ children }: { children: React.ReactNode }) {
   return <p className="text-muted m-0">{children}</p>;
 }
 
+export type RoleView = { role: Role | null; lines: string[] };
+
+/** Experience from stored facts: headings are found from the text. */
 export function ExperienceView({ facts }: { facts: F[] }) {
-  const groups = groupExperience(facts);
+  return <RolesView groups={groupExperience(facts).map((g) => ({ role: g.role, lines: g.lines.map((l) => l.text) }))} />;
+}
+
+export function RolesView({ groups }: { groups: RoleView[] }) {
   if (groups.length === 0) return <Empty>No roles yet.</Empty>;
+  if (groups.every((g) => !g.role)) {
+    // Nothing matched a role: show the lines as written, without an empty date column.
+    return (
+      <>
+        <p className="hint mb-2">We couldn&apos;t match these lines to roles, so they are shown as written. Use Edit to add the role each one belongs to.</p>
+        <ul className="list-disc pl-[18px] grid gap-1">{groups.flatMap((g) => g.lines).map((l, j) => <li key={j} className="break-words">{l}</li>)}</ul>
+      </>
+    );
+  }
   return (
     <>
-      {groups.every((g) => !g.head) && (
-        <p className="hint mb-2">We couldn&apos;t match these lines to roles, so they are shown as written. Add the role each one belongs to.</p>
-      )}
       {groups.map((g, i) => {
-        const r = g.head ? splitRoleLine(g.head.text) : null;
+        const r = g.role;
         return (
           <div key={i} className="profile-row profile-role py-3">
             <span className="profile-date">{r?.dates}</span>
             <div className="min-w-0">
-              {r && <p className="m-0 font-semibold break-words">{r.title}</p>}
+              {r?.title && <p className="m-0 font-semibold break-words">{r.title}</p>}
               {r?.where && <p className="m-0 text-sm text-muted break-words">{r.where}</p>}
               {g.lines.length > 0 && (
-                <ul className="list-disc pl-[18px] mt-1.5 grid gap-1">
-                  {g.lines.map((l, j) => <li key={j} className="break-words">{l.text}</li>)}
+                <ul className={`list-disc pl-[18px] grid gap-1 ${r ? "mt-1.5" : ""}`}>
+                  {g.lines.map((l, j) => <li key={j} className="break-words">{l}</li>)}
                 </ul>
               )}
             </div>
@@ -55,15 +67,15 @@ export function EducationView({ facts }: { facts: F[] }) {
   if (facts.length === 0) return <Empty>Nothing added.</Empty>;
   return (
     <>
-      {facts.map((f, i) => {
-        const e = splitTrailingDates(f.text);
-        return (
-          <div key={i} className="profile-row py-1.5">
-            <span className="profile-date">{e.dates}</span>
-            <span className="break-words">{e.text}</span>
+      {groupEducation(facts.map((f) => f.text)).map((e, i) => (
+        <div key={i} className="profile-row py-1.5">
+          <span className="profile-date">{e.dates}</span>
+          <div className="min-w-0">
+            {e.text && <p className="m-0 break-words">{e.text}</p>}
+            {e.sub && <p className="m-0 text-sm text-muted break-words">{e.sub}</p>}
           </div>
-        );
-      })}
+        </div>
+      ))}
     </>
   );
 }

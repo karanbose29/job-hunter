@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Fact, Preferences, ProfileData } from "@/lib/profile";
-import { groupExperience, isRoleLine, sectionOf } from "@/lib/profile-display";
-import { EducationView, ExperienceView, PrefsView, SectionHead, SkillsView, WORK_LABEL } from "./ProfileView";
+import { describeRole, groupExperience, sectionOf } from "@/lib/profile-display";
+import { EducationView, PrefsView, RolesView, SectionHead, SkillsView, WORK_LABEL } from "./ProfileView";
 
 /**
  * The draft profile, read like a CV with each section edited in place. Everything lives in one
@@ -16,6 +16,23 @@ type Sec = "about" | "summary" | "experience" | "education" | "skills" | "prefs"
 type Check = { level: "block" | "warn" | "info"; text: string; sec: Sec; field?: string };
 
 const FORM_ID = "profile-form";
+
+// Consecutive heading lines form one role; lines before the first heading have no role.
+function editGroups(ls: Line[]) {
+  const out: { head: Line[]; lines: Line[] }[] = [];
+  let prevRole = false;
+  for (const l of ls) {
+    if (l.role) {
+      if (prevRole) out[out.length - 1].head.push(l);
+      else out.push({ head: [l], lines: [] });
+    } else {
+      if (!out.length) out.push({ head: [], lines: [] });
+      out[out.length - 1].lines.push(l);
+    }
+    prevRole = !!l.role;
+  }
+  return out;
+}
 let nextKey = 0;
 
 function parseSkills(text: string) {
@@ -47,7 +64,11 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
     years: data.years_experience === null ? "" : String(data.years_experience),
   });
   const [skillsText, setSkillsText] = useState(data.skills.join(", "));
-  const [lines, setLines] = useState<Line[]>(() => data.facts.map((f) => ({ key: nextKey++, kind: f.kind, text: f.text, role: sectionOf(f.kind) === "experience" && isRoleLine(f.text) })));
+  const [lines, setLines] = useState<Line[]>(() => {
+    // Mark the lines that make up each role heading; while editing, they stay headings even if their text changes.
+    const heads = new Set(groupExperience(data.facts).flatMap((g) => g.head));
+    return data.facts.map((f) => ({ key: nextKey++, kind: f.kind, text: f.text, role: heads.has(f) }));
+  });
   const [removed, setRemoved] = useState<Set<number>>(new Set());
   const [prefs, setPrefs] = useState(initialPrefs);
   const [editing, setEditing] = useState<Sec | null>(null);
@@ -70,8 +91,8 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
   for (const w of warnings) {
     checks.push({ level: "warn", text: w, sec: /years/i.test(w) ? "about" : /skill/i.test(w) ? "skills" : "experience", field: /years/i.test(w) ? "years" : undefined });
   }
-  const groups = groupExperience(kept);
-  if (groups.length > 0 && groups.some((g) => !g.head)) {
+  const groups = editGroups(kept.filter((l) => sectionOf(l.kind) === "experience"));
+  if (groups.length > 0 && groups.some((g) => g.head.length === 0)) {
     checks.push({ level: "warn", text: "Some experience lines are not under a role. Add the role they belong to.", sec: "experience" });
   }
   if (kept.length > 0 && skills.length === 0 && !warnings.some((w) => /skill/i.test(w))) {
@@ -138,17 +159,6 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
       <p className="hint mt-1">Changes stay on this page until you save the draft.</p>
     </div>
   );
-
-  // While editing, a role stays a role even if its line no longer matches the pattern (e.g. a new, empty role).
-  const editGroups = (ls: Line[]) => {
-    const out: { head: Line | null; lines: Line[] }[] = [];
-    for (const l of ls) {
-      if (l.role) out.push({ head: l, lines: [] });
-      else if (out.length) out[out.length - 1].lines.push(l);
-      else out.push({ head: null, lines: [l] });
-    }
-    return out;
-  };
 
   const lineRow = (line: Line, label: string) => {
     if (removed.has(line.key)) {
@@ -300,24 +310,24 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
             <SectionHead id="h-experience" title="Experience" action={editButton("experience", "Edit experience")} />
             {editing === "experience" ? (
               <div className="fade-in">
-                <p className="hint mb-2">The first line of each role is its title, employer, city and dates. The lines under it are what you did there.</p>
+                <p className="hint mb-2">Each role starts with its title, employer, city and dates. Keep the dates in it so the role is still recognised after you save. The lines under it are what you did there.</p>
                 {editGroups(linesOf("experience")).map((g, i) => (
-                  <div key={g.head?.key ?? `none-${i}`} className="border border-border/60 rounded-lg p-3 mt-3">
-                    {g.head ? (
+                  <div key={g.head[0]?.key ?? `none-${i}`} className="border border-border/60 rounded-lg p-3 mt-3">
+                    {g.head.length > 0 ? (
                       <>
                         <p className="label m-0 mb-1">Role {i + 1}</p>
-                        {lineRow(g.head, `Role ${i + 1}: title, employer, city and dates`)}
+                        <div className="grid gap-2">{g.head.map((h) => lineRow(h, `Role ${i + 1}: title, employer, city and dates`))}</div>
                       </>
                     ) : <p className="label m-0">Lines not under a role</p>}
                     <p className="label mt-3 mb-1">What you did</p>
                     <div className="grid gap-2">{g.lines.map((l) => lineRow(l, "What you did"))}</div>
-                    <button type="button" className="btn-link mt-2" onClick={() => insertAfter((g.lines.at(-1) ?? g.head)!.key, { key: nextKey++, kind: "experience", text: "" })}>Add a line</button>
+                    <button type="button" className="btn-link mt-2" onClick={() => insertAfter((g.lines.at(-1) ?? g.head.at(-1))!.key, { key: nextKey++, kind: "experience", text: "" })}>Add a line</button>
                   </div>
                 ))}
                 <button type="button" className="btn mt-3" onClick={() => insertAfter(lastOf("experience"), { key: nextKey++, kind: "experience", text: "", role: true }, { key: nextKey++, kind: "experience", text: "" })}>Add role</button>
                 {doneBar("experience")}
               </div>
-            ) : <ExperienceView facts={shown("experience")} />}
+            ) : <RolesView groups={groups.map((g) => ({ role: g.head.length ? describeRole(g.head.map((h) => h.text)) : null, lines: g.lines.map((l) => l.text) }))} />}
           </section>
 
           <section className="profile-sec" aria-labelledby="h-education" data-sec="education">

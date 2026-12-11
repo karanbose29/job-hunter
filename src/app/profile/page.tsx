@@ -7,13 +7,15 @@ import { sectionOf } from "@/lib/profile-display";
 import { getProfileState } from "@/lib/services/profile";
 import { manualDraftAction, saveDraftAction, uploadCvAction } from "./actions";
 
-function ReplaceCv({ hasApproved }: { hasApproved: boolean }) {
+function ReplaceCv({ on, hasApproved }: { on: "draft" | "approved"; hasApproved: boolean }) {
   return (
     <details className="text-sm">
       <summary className="link cursor-pointer w-fit">Upload a different CV</summary>
       <form action={uploadCvAction} className="mt-3 grid gap-2">
         <p className="hint m-0">
-          {hasApproved ? "This replaces the draft below. Your approved profile stays until you approve a new one." : "This replaces the draft below."}
+          {on === "approved"
+            ? "This makes a new draft for you to check. Your approved profile stays in use until you approve the new one."
+            : hasApproved ? "This replaces the draft below. Your approved profile stays until you approve a new one." : "This replaces the draft below."}
         </p>
         <CvUpload compact />
       </form>
@@ -36,7 +38,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
           data={draft.data} prefs={draft.preferences} warnings={draft.warnings} version={draft.version}
           fromCv={!!draft.source_cv_id} hasApproved={!!approved}
           action={saveDraftAction}
-          replaceCv={<ReplaceCv hasApproved={!!approved} />}
+          replaceCv={<ReplaceCv on="draft" hasApproved={!!approved} />}
         />
       </section>
     );
@@ -90,7 +92,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
             <h2 className="text-[15px] font-semibold">Approved</h2>
             <p className="hint m-0">This is what Job Hunter and your AI app may use. Editing creates a new version; this one stays as it is until you approve the new one.</p>
             <form action={manualDraftAction}><button className="btn">Edit (creates a new version)</button></form>
-            <ReplaceCv hasApproved />
+            <ReplaceCv on="approved" hasApproved />
           </aside>
         </div>
       </section>
