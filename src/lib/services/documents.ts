@@ -5,6 +5,7 @@ import { profileDataSchema } from "@/lib/profile";
 import { getApprovedProfile } from "./profile";
 import { getJobWithApplication } from "./applications";
 import { keysetPage, type Page } from "./paging";
+import { assembleCv, type CvDocument, type WordingChange } from "@/lib/cv/assemble";
 import { isUuid, maybe, must, UserError, type Ctx } from "./types";
 
 export async function runAssessment(ctx: Ctx, jobId: string) {
@@ -241,4 +242,21 @@ export function renderDocumentText(doc: DocumentVersion, currentTitle: string, c
   if ("text" in c) return head + c.text + "\n";
   const accepted = c.accepted ?? [];
   return head + accepted.map((i, n) => `${n + 1}. ${c.items[i].proposed}\n   (replaces: ${c.items[i].original || "new line"})`).join("\n\n") + "\n";
+}
+
+/** The accepted lines of an approved CV wording sheet, as changes to apply to its profile version. */
+export function acceptedChanges(doc: DocumentVersion): WordingChange[] {
+  if (doc.kind !== "cv_wording" || doc.status !== "approved" || !("items" in doc.content)) return [];
+  const c = doc.content;
+  return (c.accepted ?? []).filter((i) => c.items[i]).map((i) => ({ original: c.items[i].original, proposed: c.items[i].proposed, fact_ids: c.items[i].fact_ids }));
+}
+
+/**
+ * The complete CV for one approved wording sheet: the profile version it was prepared from, with
+ * its accepted lines applied. Later profile edits never change it.
+ */
+export async function cvForDocument(ctx: Ctx, doc: DocumentVersion): Promise<{ cv: CvDocument; profileVersion: number }> {
+  const pv = maybe(await ctx.supabase.from("profile_versions").select("data, version").eq("id", doc.profile_version_id).eq("user_id", ctx.userId).maybeSingle(), "load profile version") as { data: unknown; version: number } | null;
+  if (!pv) throw new UserError("The profile this was prepared from no longer exists.");
+  return { cv: assembleCv(profileDataSchema.parse(pv.data), acceptedChanges(doc)), profileVersion: pv.version };
 }

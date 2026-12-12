@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
 import { deleteJob, updateJob } from "@/lib/services/applications";
 import { approveDocument, createHandoffRequest, importExternalResult, runAssessment, setDocumentUsed } from "@/lib/services/documents";
+import { resetDraftMessage, saveDraftMessage } from "@/lib/services/prep";
 import { UserError } from "@/lib/services/types";
 
 async function ctx() {
@@ -83,4 +84,17 @@ export async function deleteJobAction(formData: FormData) {
     if (formData.get("confirm") !== "yes") throw new UserError("Tick the box to confirm you want to delete this job.");
     await deleteJob(c, jobId);
   }, "/track");
+}
+
+export async function saveMessageAction(formData: FormData) {
+  const c = await ctx();
+  const jobId = String(formData.get("job_id"));
+  await runAction(`/jobs/${jobId}`, "Draft saved. Nothing was sent.", () =>
+    saveDraftMessage(c, jobId, String(formData.get("kind")), { subject: String(formData.get("subject") ?? ""), body: String(formData.get("body") ?? "") }));
+}
+
+export async function resetMessageAction(formData: FormData) {
+  const c = await ctx();
+  const jobId = String(formData.get("job_id"));
+  await runAction(`/jobs/${jobId}`, "Draft started again from your profile.", () => resetDraftMessage(c, jobId, String(formData.get("kind"))));
 }
