@@ -4,26 +4,47 @@
  * something to check; it is never counted as a match. Pay is never converted between currencies
  * and never relaxed. This is not a prediction of interviews or hiring.
  */
-import type { Preferences, ProfileData } from "@/lib/profile";
+import { preferencesSchema, profileDataSchema, type Preferences, type ProfileData } from "@/lib/profile";
 import { places, terms } from "./assess";
 
 export const MATCH_METHOD = "preferences_v1";
 
 export type CriterionResult = "meets" | "partly" | "misses" | "unknown";
-export type Criterion = { topic: "Role" | "Location" | "Work arrangement" | "Pay"; result: CriterionResult; note: string };
+export type Criterion = { topic: "Role" | "Location" | "Work arrangement" | "Pay" | "Skills"; result: CriterionResult; note: string };
 export type MatchLevel = "meets" | "partly" | "misses";
-export type Match = { method: typeof MATCH_METHOD; level: MatchLevel; criteria: Criterion[]; to_check: number };
+/**
+ * `level` and `to_check` come from the preferences only (Role, Location, Work arrangement, Pay).
+ * Skills is shown alongside, with `skills` listing the candidate's skills the posting mentions.
+ */
+export type Match = { method: typeof MATCH_METHOD; level: MatchLevel; criteria: Criterion[]; to_check: number; skills?: string[] };
 
 export type PostingFacts = {
   title: string;
   location: string | null;
   workplace: "remote" | "hybrid" | "onsite" | null;
   compensation: string | null;
+  /** The posting's text (description, or what is kept of it), for the Skills check. */
+  text?: string | null;
 };
 
 /** "Product Manager, Program Manager; Head of Ops" → separate role phrases. */
 export function rolePhrases(desired: string): string[] {
   return desired.split(/[,;/\n|]|\bor\b/i).map((s) => s.trim()).filter((s) => terms(s).length > 0).slice(0, 10);
+}
+
+/**
+ * The roles to look for: the candidate's chosen roles, or else their profile headline
+ * ("Senior Product Manager | Fintech"), so jobs can be found as soon as the profile is approved.
+ */
+export function rolesFor(preferences: unknown, data: unknown): string {
+  const prefs = preferencesSchema.parse(preferences ?? {});
+  if (prefs.desired_roles.trim()) return prefs.desired_roles;
+  return profileDataSchema.parse(data).headline.split(/[|•·@]|\bat\b/i)[0].trim();
+}
+
+/** Whether there is anything to look for: chosen roles or a headline. */
+export function hasRoles(preferences: unknown, data: unknown): boolean {
+  return rolesFor(preferences, data).length > 0;
 }
 
 // Seniority words are compared separately: "Senior Product Manager" is still a Product Manager role.
@@ -46,7 +67,7 @@ function roleCriterion(title: string, desired: string): Criterion {
   return { topic: "Role", result: "misses", note: `Not one of the roles you want (${phrases.join(", ")}).` };
 }
 
-// Countries and regions a remote posting may be limited to (APAC is left out: it can include India).
+// Countries and regions a remote posting may be based in (APAC is left out: it can include India).
 const ABROAD = /\b(US|USA|U\.S\.|United States|Americas?|North America|Canada|UK|United Kingdom|England|London|Europe|EMEA|EU|Germany|France|Netherlands|Ireland|Spain|Poland|Portugal|LATAM|Brazil|Mexico|Australia|Japan|Philippines|New York|San Francisco|Seattle|NYC)\b/;
 const IN_INDIA = /\b(india|bengaluru|bangalore|mumbai|pune|hyderabad|chennai|gurugram|gurgaon|noida|delhi|kolkata|ahmedabad|jaipur|kochi|coimbatore|indore|chandigarh)\b/i;
 
@@ -56,9 +77,9 @@ function locationCriterion(job: PostingFacts, prefs: Preferences, profile: Profi
   const remote = job.workplace === "remote" || /\bremote\b/i.test(loc);
   if (remote) {
     if (/\bindia\b/i.test(loc)) return { topic: "Location", result: "meets", note: `Remote within India (${loc}).` };
-    // Remote, but only within another country or region, for someone looking in India.
+    // Remote, but based in another country or region: shown, with eligibility to check.
     const abroad = loc.match(ABROAD);
-    if (abroad && IN_INDIA.test(wantedText)) return { topic: "Location", result: "misses", note: `Remote only within ${abroad[0]} (${loc}); you are looking in India.` };
+    if (abroad && IN_INDIA.test(wantedText)) return { topic: "Location", result: "unknown", note: `Remote, based in ${abroad[0]} (${loc}). Check that they hire from India.` };
     return { topic: "Location", result: "unknown", note: loc ? `Remote (${loc}). Check that candidates in your country are eligible.` : "Remote, with no country stated. Check eligibility." };
   }
   if (!loc) return { topic: "Location", result: "unknown", note: "The posting has no location." };
@@ -128,6 +149,43 @@ function payCriterion(job: PostingFacts, prefs: Preferences): Criterion {
   return { topic: "Pay", result: "partly", note: `The posted range (${job.compensation}) reaches your ${fmt(want, need)} only at the top.` };
 }
 
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The candidate's skills that the text mentions, each as a whole phrase ("SQL", "A/B testing",
+ * "C++"), ignoring case and a plural "s". Skills of one or two letters ("R", "Go") must match
+ * exactly as written, so "go" in a sentence does not count.
+ */
+export function skillsIn(text: string, skills: string[]): string[] {
+  if (!text) return [];
+  const seen = new Set<string>();
+  const found: string[] = [];
+  for (const raw of skills) {
+    const skill = raw.trim();
+    const key = skill.toLowerCase();
+    if (!skill || seen.has(key)) continue;
+    seen.add(key);
+    const body = escapeRe(skill).replace(/\s+/g, "\\s+");
+    const re = new RegExp(`(?<![\\p{L}\\p{N}+#])${body}s?(?![\\p{L}\\p{N}+#])`, skill.length <= 2 ? "u" : "iu");
+    if (re.test(text)) found.push(skill);
+  }
+  return found;
+}
+
+/** Below this length the text is only a summary, too short to say a skill is missing. */
+const FULL_TEXT = 400;
+
+function skillsCriterion(job: PostingFacts, profile: ProfileData): { c: Criterion; found: string[] } {
+  if (profile.skills.length === 0) return { c: { topic: "Skills", result: "unknown", note: "Add skills to your profile to see which ones each job asks for." }, found: [] };
+  const text = [job.title, job.text ?? ""].join("\n");
+  const found = skillsIn(text, profile.skills);
+  const list = found.slice(0, 8).join(", ") + (found.length > 8 ? ` and ${found.length - 8} more` : "");
+  if (found.length >= 3) return { c: { topic: "Skills", result: "meets", note: `Mentions ${found.length} of your skills: ${list}.` }, found };
+  if (found.length > 0) return { c: { topic: "Skills", result: "partly", note: `Mentions ${found.length === 1 ? "one" : "two"} of your skills: ${list}.` }, found };
+  if ((job.text ?? "").length < FULL_TEXT) return { c: { topic: "Skills", result: "unknown", note: "Only a short summary is kept here. Open the posting to compare skills." }, found };
+  return { c: { topic: "Skills", result: "misses", note: "None of the skills in your profile are mentioned." }, found };
+}
+
 export function matchPosting(job: PostingFacts, profile: ProfileData, prefs: Preferences): Match {
   const criteria = [
     roleCriterion(job.title, prefs.desired_roles),
@@ -138,7 +196,9 @@ export function matchPosting(job: PostingFacts, profile: ProfileData, prefs: Pre
   const level: MatchLevel = criteria.some((c) => c.result === "misses") ? "misses"
     : criteria[0].result === "meets" && criteria.every((c) => c.result !== "partly") ? "meets"
     : "partly";
-  return { method: MATCH_METHOD, level, criteria, to_check: criteria.filter((c) => c.result === "unknown").length };
+  const to_check = criteria.filter((c) => c.result === "unknown").length;
+  const skills = skillsCriterion(job, profile);
+  return { method: MATCH_METHOD, level, criteria: [...criteria, skills.c], to_check, skills: skills.found };
 }
 
 export const MATCH_LABEL: Record<MatchLevel, string> = {

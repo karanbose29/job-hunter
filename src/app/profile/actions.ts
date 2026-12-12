@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
 import { FACT_KINDS, preferencesSchema, profileDataSchema, renumberFacts, type Fact } from "@/lib/profile";
 import { approveDraft, saveDraft, startManualDraft, uploadCv } from "@/lib/services/profile";
+import { sourcesEnabled } from "@/lib/services/sources";
 import { UserError } from "@/lib/services/types";
 
 async function ctx() {
@@ -62,12 +63,14 @@ export async function saveDraftAction(formData: FormData) {
   const intent = String(formData.get("intent") ?? "save");
   await runAction(
     "/profile",
-    intent === "approve" ? "Profile approved. Your 30-day free period has started." : "Draft saved.",
+    intent === "approve"
+      ? sourcesEnabled() ? "Profile approved. Your 30-day free period has started. Here are open jobs matched to your roles and skills." : "Profile approved. Your 30-day free period has started."
+      : "Draft saved.",
     async () => {
       const { data, prefs } = readForm(formData);
       await saveDraft(c, data, prefs);
       if (intent === "approve") await approveDraft(c);
     },
-    intent === "approve" ? "/track" : undefined,
+    intent === "approve" ? (sourcesEnabled() ? "/sources" : "/track") : undefined,
   );
 }

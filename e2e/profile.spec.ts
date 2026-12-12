@@ -47,7 +47,8 @@ test("edit the draft profile in place, save it and approve it", async ({ page })
     await expect(page.getByRole("alert").filter({ hasText: "Add your name." })).toBeVisible();
     await page.getByLabel("Full name").fill("Asha Rao");
     await page.getByRole("button", { name: "Approve profile" }).click();
-    await expect(page).toHaveURL(/\/track/);
+    // To matched jobs when job discovery is on, else to the board.
+    await expect(page).toHaveURL(/\/(track|sources)/);
     await page.goto("/profile");
     await expect(page.getByText(/Approved version 1/)).toBeVisible();
     await expect(page.getByRole("region", { name: "Experience" }).getByText("Wrote the weekly category report")).toBeVisible();

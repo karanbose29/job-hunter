@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { boardUrl, fetchBoard, fetchDescription, parseSmartRecruiters, type Fetcher } from "@/lib/sources/boards";
-import { hasDesiredRoles, pickForCandidate, titleHasRole, type CatalogInputs } from "@/lib/services/catalog";
+import { detailRows, pickForCandidate, shortlist, titleHasRole, type CatalogInputs } from "@/lib/services/catalog";
+import { hasRoles, rolesFor } from "@/lib/fit/match";
 
 const respond = (body: unknown, url: string, status = 200) =>
   Object.defineProperty(new Response(JSON.stringify(body), { status }), "url", { value: url });
@@ -78,12 +79,31 @@ describe("Jobs for you: picking", () => {
     ...extra,
   });
 
-  it("gives only roles the candidate wants that nothing rules out, full matches first", () => {
+  it("gives wanted roles in the candidate's place or remote anywhere, full matches first", () => {
     const picked = pickForCandidate(inputs("Product Manager"));
-    // 1 is not a wanted role, 2 and 6 are only related (not enough for the feed), 4 is in the wrong
-    // city, 7, 8 and 10 are remote only abroad. 9 names no place, so its location is shown as one to check.
-    expect(picked.map((p) => [p.id, p.level])).toEqual([["3", "meets"], ["5", "meets"], ["9", "meets"]]);
-    expect(picked[0].match.criteria[0].result).toBe("meets");
+    // 1 is not a wanted role, 2 and 6 are only related (with no skills to back them), 4 is on site
+    // in another city. Remote roles anywhere are given, with eligibility shown as one to check.
+    expect(picked.map((p) => p.id)).toEqual(["3", "5", "7", "8", "9", "10"]);
+    expect(picked.find((p) => p.id === "7")!.match.criteria[1]).toMatchObject({ result: "unknown", note: expect.stringContaining("Check that they hire from India") });
+  });
+
+  it("adds related titles that ask for at least three of the candidate's skills, and ranks own place first", () => {
+    const withSkills = (desired: string) => ({ ...inputs(desired), data: { full_name: "Synthetic Candidate", location: "Bengaluru", facts: [], skills: ["SQL", "A/B testing", "Roadmapping", "Jira"] } });
+    const texts = new Map([
+      ["2", "Product Analyst: SQL dashboards, A/B testing and roadmapping."], // not related enough: lacks "Manager"
+      ["6", "You will own SQL dashboards, run A/B testing and keep the roadmapping process honest."],
+      ["9", "Roadmapping, Jira and SQL every day; A/B testing culture."],
+      ["3", "SQL."],
+    ]);
+    const picked = pickForCandidate(withSkills("Product Manager"), texts);
+    // Full matches: Bengaluru (3, 5) before remote elsewhere, where 9 leads on skills; then related 6.
+    expect(picked.map((p) => p.id)).toEqual(["3", "5", "9", "7", "8", "10", "6"]);
+    expect(picked[2].match.skills).toEqual(["SQL", "A/B testing", "Roadmapping", "Jira"]);
+    const related = picked.at(-1)!;
+    expect(related.level).toBe("partly");
+    expect(related.match.criteria[0]).toMatchObject({ result: "partly", note: expect.stringContaining("asks for 3 of your skills") });
+    // The shortlist is what gets its text read: titles with every word of a role, in a suitable place.
+    expect(shortlist(withSkills("Product Manager"))).toEqual(["3", "5", "6", "7", "8", "9", "10"]);
   });
 
   it("needs the wanted role as a phrase in the title", () => {
@@ -91,12 +111,23 @@ describe("Jobs for you: picking", () => {
     expect(titleHasRole("Senior Supply Chain Program Manager", "Program Manager")).toBe(true);
     expect(titleHasRole("Product Marketing Manager", "Product Manager")).toBe(false);
     expect(titleHasRole("Manager", "Product Manager")).toBe(false);
+    expect(titleHasRole("Product Manager, Payments", "Senior Product Manager")).toBe(true);
   });
 
-  it("gives nothing without desired roles", () => {
+  it("uses the headline when no roles are chosen, and gives nothing without either", () => {
+    const headline = { ...inputs(""), data: { full_name: "Synthetic Candidate", location: "Bengaluru", facts: [], headline: "Senior Product Manager | Fintech" } };
+    expect(rolesFor({}, headline.data)).toBe("Senior Product Manager");
+    // "Senior Product Manager" from the headline: other seniorities count too, as partly.
+    expect(pickForCandidate(headline).map((p) => [p.id, p.level])).toEqual([["3", "meets"], ["5", "partly"], ["7", "partly"], ["8", "partly"], ["9", "partly"], ["10", "partly"]]);
     expect(pickForCandidate(inputs(""))).toEqual([]);
-    expect(hasDesiredRoles({ desired_roles: "  " })).toBe(false);
-    expect(hasDesiredRoles({ desired_roles: "Product Manager" })).toBe(true);
+    expect(hasRoles({ desired_roles: "  " }, { full_name: "x" })).toBe(false);
+    expect(hasRoles({ desired_roles: "Product Manager" }, { full_name: "x" })).toBe(true);
+  });
+
+  it("keeps up to 6,000 characters of each posting's text, whitespace squeezed", () => {
+    const [row] = detailRows([{ external_id: "a", description: "Own   the\n\nroadmap " + "x".repeat(7000) } as never]);
+    expect(row.details.startsWith("Own the roadmap x")).toBe(true);
+    expect(row.details).toHaveLength(6000);
   });
 
   it("gives at most 200", () => {

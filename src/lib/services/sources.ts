@@ -4,7 +4,7 @@ import { keysetPage } from "./paging";
 import { UserError, isUuid, maybe, must, type Ctx } from "./types";
 import type { Application, Job } from "./applications";
 import { getApprovedProfile } from "./profile";
-import { matchPosting, type Match, type MatchLevel } from "@/lib/fit/match";
+import { matchPosting, rolesFor, type Match, type MatchLevel } from "@/lib/fit/match";
 
 /** Job discovery from employers' public boards. Off unless JOB_SOURCES_ENABLED=1. */
 export const sourcesEnabled = () => process.env.JOB_SOURCES_ENABLED === "1";
@@ -110,7 +110,10 @@ const MATCH_ROUNDS = 4;
 export async function refreshMatches(ctx: Ctx): Promise<{ profileVersion: string | null; stale: number }> {
   const profile = await getApprovedProfile(ctx);
   if (!profile) return { profileVersion: null, stale: 0 };
-  const staleQuery = () => ctx.supabase.from("found_jobs").select("id, title, location, workplace, compensation", { count: "exact" })
+  // Roles from the preferences, or the headline when none are chosen (as for jobs for you).
+  const prefs = { ...profile.preferences, desired_roles: rolesFor(profile.preferences, profile.data) };
+  const staleQuery = () => ctx.supabase.from("found_jobs")
+    .select("id, title, location, workplace, compensation, department, summary, catalog_jobs(details)", { count: "exact" })
     .eq("user_id", ctx.userId).or(`match_profile_version.is.null,match_profile_version.neq.${profile.id}`);
   for (let round = 0; round < MATCH_ROUNDS; round++) {
     const res = await staleQuery().order("id").limit(MATCH_BATCH);
@@ -118,7 +121,10 @@ export async function refreshMatches(ctx: Ctx): Promise<{ profileVersion: string
     const rows = res.data ?? [];
     if (rows.length === 0) return { profileVersion: profile.id, stale: 0 };
     const items = rows.map((r) => {
-      const m = matchPosting(r as Pick<FoundJob, "title" | "location" | "workplace" | "compensation">, profile.data, profile.preferences);
+      // The posting's text for the skills check: the catalog's copy, else what is kept here.
+      const row = r as unknown as Pick<FoundJob, "title" | "location" | "workplace" | "compensation" | "department" | "summary"> & { catalog_jobs: { details: string } | null };
+      const text = row.catalog_jobs?.details || [row.department, row.summary].filter(Boolean).join("\n");
+      const m = matchPosting({ ...row, text }, profile.data, prefs);
       return { id: r.id, level: m.level, match: m };
     });
     const rec = await ctx.supabase.rpc("record_matches", { p_profile_version: profile.id, p_items: items });
