@@ -68,3 +68,16 @@ describe("B4 scheduled endpoint", () => {
     expect((await call("Bearer short")).status).toBe(401);
   });
 });
+
+describe("Scheduled board checks endpoint", () => {
+  const saved = { ...process.env };
+  afterEach(() => { process.env = { ...saved }; });
+  it("refuses without the secret, and does nothing while job discovery is off", async () => {
+    const { GET: boards } = await import("@/app/api/cron/boards/route");
+    process.env.CRON_SECRET = "s".repeat(40);
+    expect((await boards(new Request("https://job-hunter.tech/api/cron/boards"))).status).toBe(401);
+    process.env.JOB_SOURCES_ENABLED = "";
+    const res = await boards(new Request("https://job-hunter.tech/api/cron/boards", { headers: { authorization: `Bearer ${"s".repeat(40)}` } }));
+    expect(await res.json()).toEqual({ ok: true, off: true });
+  });
+});
