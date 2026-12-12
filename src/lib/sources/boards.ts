@@ -1,6 +1,8 @@
 /**
  * Readers for employers' public job boards. Each provider publishes its open postings as JSON
- * with no key: Greenhouse (Job Board API), Lever (Postings API) and Ashby (Job Posting API).
+ * with no key: Greenhouse (Job Board API), Lever (Postings API), Ashby (Job Posting API) and
+ * SmartRecruiters (Posting API; used only for Job Hunter's own company list, not for boards a
+ * candidate follows).
  * Only those fixed hosts are ever requested, the board name is checked first, and responses are
  * size- and time-limited. Candidates apply on the employer's own page; we keep a link to it.
  */
@@ -8,7 +10,11 @@ import { htmlToText } from "./html";
 
 export const PROVIDERS = ["greenhouse", "lever", "ashby"] as const;
 export type Provider = (typeof PROVIDERS)[number];
-export const PROVIDER_LABEL: Record<Provider, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby" };
+/** Every provider Job Hunter can read; candidates follow boards on PROVIDERS only. */
+export type FeedProvider = Provider | "smartrecruiters";
+export const PROVIDER_LABEL: Record<FeedProvider, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", smartrecruiters: "SmartRecruiters" };
+/** SmartRecruiters lists 100 postings a page. */
+const SR_PAGE = 100;
 
 export const BOARD_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 export const MAX_POSTINGS = 500;
@@ -32,16 +38,18 @@ export type Posting = {
   published_at: string | null;
 };
 
-export function boardUrl(provider: Provider, board: string): string {
+/** `light` leaves out Greenhouse descriptions (much smaller; enough for listing and matching). */
+export function boardUrl(provider: FeedProvider, board: string, o: { light?: boolean; offset?: number } = {}): string {
   if (!BOARD_RE.test(board)) throw new Error("bad board name");
   const b = encodeURIComponent(board);
   switch (provider) {
-    case "greenhouse": return `https://boards-api.greenhouse.io/v1/boards/${b}/jobs?content=true`;
+    case "greenhouse": return `https://boards-api.greenhouse.io/v1/boards/${b}/jobs${o.light ? "" : "?content=true"}`;
+    case "smartrecruiters": return `https://api.smartrecruiters.com/v1/companies/${b}/postings?limit=${SR_PAGE}&offset=${o.offset ?? 0}`;
     case "lever": return `https://api.lever.co/v0/postings/${b}?mode=json`;
     case "ashby": return `https://api.ashbyhq.com/posting-api/job-board/${b}?includeCompensation=true`;
   }
 }
-const API_HOSTS = new Set(["boards-api.greenhouse.io", "api.lever.co", "api.ashbyhq.com"]);
+const API_HOSTS = new Set(["boards-api.greenhouse.io", "api.lever.co", "api.ashbyhq.com", "api.smartrecruiters.com"]);
 
 /**
  * Work out the provider and board from what a candidate pastes: a careers-page link on one of the
@@ -96,8 +104,46 @@ export class BoardError extends Error {
 export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 
 /** Read a board and return its listed postings (at most 500, newest first where dates exist). */
-export async function fetchBoard(provider: Provider, board: string, company: string, fetcher: Fetcher = fetch): Promise<Posting[]> {
-  const url = boardUrl(provider, board);
+export async function fetchBoard(provider: FeedProvider, board: string, company: string, fetcher: Fetcher = fetch, o: { light?: boolean } = {}): Promise<Posting[]> {
+  if (provider === "smartrecruiters") {
+    const all: Posting[] = [];
+    for (let offset = 0; offset < MAX_POSTINGS; offset += SR_PAGE) {
+      const json = await getJson(boardUrl(provider, board, { offset }), fetcher);
+      const page = parseSmartRecruiters(json, board, company);
+      all.push(...page);
+      const total = isObj(json) && typeof json.totalFound === "number" ? json.totalFound : 0;
+      if (page.length === 0 || offset + SR_PAGE >= total) break;
+    }
+    return newestFirst(all).slice(0, MAX_POSTINGS);
+  }
+  const json = await getJson(boardUrl(provider, board, o), fetcher);
+  const parsed = provider === "greenhouse" ? parseGreenhouse(json, company) : provider === "lever" ? parseLever(json, company) : parseAshby(json, company);
+  return newestFirst(parsed).slice(0, MAX_POSTINGS);
+}
+
+/**
+ * The full description of one posting, for saving it to the tracker. SmartRecruiters lists
+ * postings without descriptions, so that one is read from the posting itself; the others re-read
+ * the board. Null if the posting is no longer listed.
+ */
+export async function fetchDescription(provider: FeedProvider, board: string, company: string, externalId: string, fetcher: Fetcher = fetch): Promise<string | null> {
+  if (provider === "smartrecruiters") {
+    if (!/^[A-Za-z0-9-]{1,100}$/.test(externalId) || !BOARD_RE.test(board)) return null;
+    const json = await getJson(`https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(board)}/postings/${externalId}`, fetcher);
+    const sections = isObj(json) && isObj(json.jobAd) && isObj(json.jobAd.sections) ? json.jobAd.sections : null;
+    if (!sections) return null;
+    const text = ["companyDescription", "jobDescription", "qualifications", "additionalInformation"]
+      .map((k) => (isObj(sections[k]) ? sections[k] as Obj : null))
+      .filter((x): x is Obj => !!x)
+      .map((x) => `${str(x.title)}\n${htmlToText(typeof x.text === "string" ? x.text : "")}`.trim())
+      .filter(Boolean).join("\n\n");
+    return text || null;
+  }
+  const all = await fetchBoard(provider, board, company, fetcher);
+  return all.find((p) => p.external_id === externalId)?.description ?? null;
+}
+
+async function getJson(url: string, fetcher: Fetcher): Promise<unknown> {
   let res: Response;
   try {
     res = await fetcher(url, {
@@ -113,14 +159,11 @@ export async function fetchBoard(provider: Provider, board: string, company: str
   if (res.status === 404) throw new BoardError("not_found", "No public board with that name.");
   if (!res.ok) throw new BoardError("failed", `The board answered with an error (${res.status}).`);
   const text = await readLimited(res);
-  let json: unknown;
   try {
-    json = JSON.parse(text);
+    return JSON.parse(text);
   } catch {
     throw new BoardError("failed", "The board did not return job data.");
   }
-  const parsed = provider === "greenhouse" ? parseGreenhouse(json, company) : provider === "lever" ? parseLever(json, company) : parseAshby(json, company);
-  return newestFirst(parsed).slice(0, MAX_POSTINGS);
 }
 
 async function readLimited(res: Response): Promise<string> {
@@ -254,6 +297,30 @@ export function parseAshby(json: unknown, company: string): Posting[] {
       url,
       description: typeof j.descriptionPlain === "string" ? j.descriptionPlain.trim() : htmlToText(typeof j.descriptionHtml === "string" ? j.descriptionHtml : ""),
       published_at: iso(j.publishedAt),
+    };
+  }).filter(keep);
+}
+
+export function parseSmartRecruiters(json: unknown, board: string, company: string): Posting[] {
+  const jobs = isObj(json) && Array.isArray(json.content) ? json.content : null;
+  if (!jobs) throw new BoardError("failed", "The board did not return job data.");
+  return jobs.filter(isObj).map((j): Posting => {
+    const loc = isObj(j.location) ? j.location : {};
+    const id = str(j.id, 100);
+    const label = (v: unknown) => (isObj(v) ? str(v.label, 200) : "");
+    return {
+      external_id: id,
+      title: str(j.name),
+      company: (isObj(j.company) ? str(j.company.name, 300) : "") || company,
+      location: str(loc.fullLocation) || [str(loc.city), str(loc.country).toUpperCase()].filter(Boolean).join(", "),
+      workplace: loc.remote === true ? "remote" : loc.hybrid === true ? "hybrid" : "",
+      employment_type: label(j.typeOfEmployment).slice(0, 60),
+      department: label(j.department) || label(j.function),
+      compensation: "",
+      // The public posting page; the id alone is enough.
+      url: /^[A-Za-z0-9-]+$/.test(id) ? `https://jobs.smartrecruiters.com/${encodeURIComponent(board)}/${id}` : "",
+      description: "",
+      published_at: iso(j.releasedDate),
     };
   }).filter(keep);
 }

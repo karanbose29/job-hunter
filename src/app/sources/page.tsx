@@ -7,6 +7,8 @@ import { requireUser } from "@/lib/auth";
 import { PROVIDER_LABEL } from "@/lib/sources/boards";
 import { listFound, listSources, refreshMatches, sourcesEnabled, type FeedFilter, type FoundJob, type JobSource } from "@/lib/services/sources";
 import { MATCH_LABEL, type Criterion } from "@/lib/fit/match";
+import { deliverForMe, hasDesiredRoles } from "@/lib/services/catalog";
+import { getApprovedProfile } from "@/lib/services/profile";
 import { addSourceAction, checkSourceAction, dismissAction, removeSourceAction, saveFoundAction } from "./actions";
 
 export const metadata = { title: "Find jobs · Job Hunter" };
@@ -31,9 +33,19 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
   const show = (SHOW.find((s) => s.key === one("show"))?.key ?? "open") as NonNullable<FeedFilter["show"]>;
   const match = MATCHES.find((m) => m.key && m.key === one("match"))?.key || undefined;
   const filter: FeedFilter = { q: one("q"), source: one("source"), show, match };
-  // Matching is a convenience: if it cannot run (for example during account deletion), the list still shows.
+  // Jobs for you and matching are conveniences: if they cannot run (for example during account
+  // deletion), the list still shows.
+  const profile = await getApprovedProfile(c);
+  await deliverForMe(c).catch((e) => console.error("[jobs for you]", e instanceof Error ? e.message.replace(/[0-9a-f-]{36}/gi, "<id>") : "unknown"));
   const matching = await refreshMatches(c).catch(() => ({ profileVersion: null, stale: 0, failed: true as const }));
-  const [sources, feed] = await Promise.all([listSources(c), listFound(c, filter, one("page"), one("page_dir") === "newer" ? "newer" : "older")]);
+  const [sources, feed, companies] = await Promise.all([
+    listSources(c),
+    listFound(c, filter, one("page"), one("page_dir") === "newer" ? "newer" : "older"),
+    supabase.from("catalog_companies").select("id", { count: "exact", head: true }).eq("active", true),
+  ]);
+  const companyCount = companies.count ?? 0;
+  const needsRoles = profile !== null && !hasDesiredRoles(profile.preferences);
+  const filtered = Boolean(filter.q || filter.source || match || show !== "open");
   const bySource = new Map(sources.map((s) => [s.id, s]));
   const here = (() => {
     const q = new URLSearchParams();
@@ -46,12 +58,61 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
     <section className="space-y-6">
       <div>
         <h1>Find jobs</h1>
-        <p className="hint">Follow companies&apos; public job boards and save the roles you want to your board. You apply on the company&apos;s own site.</p>
+        <p className="hint">Open roles from {companyCount} hiring companies, matched to the roles in your profile. New ones arrive every morning. Save the ones you want; you apply on the company&apos;s own site.</p>
       </div>
       <Flash ok={sp.ok} err={sp.err} />
+      {!profile && (
+        <p className="notice notice-warn">Approve your <Link href="/profile" className="link">profile</Link>, with the roles you want, and matching jobs will appear here.</p>
+      )}
+      {needsRoles && (
+        <p className="notice notice-warn">Add the roles you want to your <Link href="/profile" className="link">profile preferences</Link> (for example &quot;Product Manager, Program Manager&quot;) and approve it. Jobs are picked by those roles.</p>
+      )}
 
-      <section aria-labelledby="boards" className="card space-y-4">
-        <h2 id="boards">Company job boards</h2>
+      <section aria-labelledby="found" className="space-y-3">
+        <h2 id="found" className="sr-only">Jobs for you</h2>
+        <details open={filtered} className="text-sm">
+          <summary className="cursor-pointer">Search and filter</summary>
+          <form method="get" action="/sources" className="mt-2 flex flex-wrap gap-2 items-end">
+          <label className="block">
+            <span className="label">Search</span>
+            <input name="q" defaultValue={filter.q} maxLength={80} placeholder="Title, company or location" className="input" />
+          </label>
+          <label className="block">
+            <span className="label">From</span>
+            <select name="source" defaultValue={filter.source ?? ""} className="input">
+              <option value="">All</option>
+              <option value="catalog">Job Hunter&apos;s company list</option>
+              {sources.map((s) => <option key={s.id} value={s.id}>{s.company}</option>)}
+            </select>
+          </label>
+          <label className="block">
+            <span className="label">Show</span>
+            <select name="show" defaultValue={show} className="input">
+              {SHOW.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+            </select>
+          </label>
+          <label className="block">
+            <span className="label">Match</span>
+            <select name="match" defaultValue={match ?? ""} className="input">
+              {MATCHES.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+            </select>
+          </label>
+          <button className="btn">Apply</button>
+          </form>
+        </details>
+        {matching.stale > 0 && <p className="hint text-sm">{matching.stale} jobs are still being matched. Reload to see them.</p>}
+        {feed.rows.length === 0 ? (
+          <p className="card hint">{filtered ? "No jobs match this search or filter." : profile && !needsRoles ? "No open roles match your profile yet. New ones arrive every morning; widening the roles or locations in your profile finds more." : "Jobs that match your profile will appear here."}</p>
+        ) : (
+          <ul className="space-y-2">
+            {feed.rows.map((f) => <FoundRow key={f.id} f={f} source={f.source_id ? bySource.get(f.source_id) : undefined} back={here} />)}
+          </ul>
+        )}
+        <Pager path="/sources" param="page" older={feed.older} newer={feed.newer} current={sp} label="Jobs for you" />
+      </section>
+
+      <details className="card space-y-4">
+        <summary className="cursor-pointer"><h2 id="boards" className="inline">Follow a company not on the list</h2> <span className="hint text-sm">(optional)</span></summary>
         <form action={addSourceAction} className="grid gap-3 md:grid-cols-[2fr_1fr_auto] md:items-end">
           <label className="block">
             <span className="label">Careers page link</span>
@@ -69,49 +130,7 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
             {sources.map((s) => <SourceRow key={s.id} s={s} />)}
           </ul>
         )}
-      </section>
-
-      <section aria-labelledby="found" className="space-y-3">
-        <h2 id="found">Jobs found</h2>
-        <form method="get" action="/sources" className="flex flex-wrap gap-2 items-end">
-          <label className="block">
-            <span className="label">Search</span>
-            <input name="q" defaultValue={filter.q} maxLength={80} placeholder="Title, company or location" className="input" />
-          </label>
-          <label className="block">
-            <span className="label">Board</span>
-            <select name="source" defaultValue={filter.source ?? ""} className="input">
-              <option value="">All boards</option>
-              {sources.map((s) => <option key={s.id} value={s.id}>{s.company}</option>)}
-            </select>
-          </label>
-          <label className="block">
-            <span className="label">Show</span>
-            <select name="show" defaultValue={show} className="input">
-              {SHOW.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-            </select>
-          </label>
-          <label className="block">
-            <span className="label">Match</span>
-            <select name="match" defaultValue={match ?? ""} className="input">
-              {MATCHES.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
-            </select>
-          </label>
-          <button className="btn">Apply</button>
-        </form>
-        {!matching.profileVersion && !("failed" in matching) && (
-          <p className="notice notice-warn">Approve your <Link href="/profile" className="link">profile</Link>, with the roles, locations, work arrangement and pay you want, to see how each job matches.</p>
-        )}
-        {matching.stale > 0 && <p className="hint text-sm">{matching.stale} jobs are still being matched. Reload to see them.</p>}
-        {feed.rows.length === 0 ? (
-          <p className="card hint">{sources.length === 0 ? "Follow a company's job board to see its open roles here." : "No jobs match. Check a board, or change the search."}</p>
-        ) : (
-          <ul className="space-y-2">
-            {feed.rows.map((f) => <FoundRow key={f.id} f={f} source={bySource.get(f.source_id)} back={here} />)}
-          </ul>
-        )}
-        <Pager path="/sources" param="page" older={feed.older} newer={feed.newer} current={sp} label="Jobs found" />
-      </section>
+      </details>
     </section>
   );
 }

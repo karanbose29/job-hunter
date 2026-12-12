@@ -177,4 +177,12 @@ Each run sends at most 50 emails, inside Resend's free daily limit. Rotate the s
 
 `vercel.json` also runs `/api/cron/boards` daily at 03:00 UTC (08:30 India), half an hour before alert emails. It re-reads each followed board not checked (or, if never checked, not added) in the last 20 hours, using the employers' public posting APIs only, and updates that board's matches against its owner's approved profile, so alerts can include new jobs.
 
-**On since 12 Dec 2026.** It needs `JOB_SOURCES_ENABLED=1` and the same `CRON_SECRET` and database hash as alert emails (the Resend key is not needed). Without the flag it answers `{"ok":true,"off":true}`; without the secret, 401. Each run stops starting new boards after 35 seconds, four at a time, at most 100; boards left over are first in line the next day.
+**On since 12 Dec 2026.** It needs `JOB_SOURCES_ENABLED=1` and the same `CRON_SECRET` and database hash as alert emails (the Resend key is not needed). Without the flag it answers `{"ok":true,"off":true}`; without the secret, 401. Each run reads Job Hunter's company list first (below, about 30 seconds), then stops starting new followed boards after 10 seconds, four at a time, at most 100; boards left over are first in line the next day.
+
+## Jobs for you (company list)
+
+Migration `20261213100000_job_catalog.sql` adds `catalog_companies` (52 companies checked on 12 Dec 2026 to have open roles in India on Greenhouse, Lever, Ashby or SmartRecruiters), `catalog_jobs` (their open postings, public job-ad data) and `catalog_deliveries` (per candidate, when jobs were last delivered). The same daily run reads companies not read for 20 hours, 12 at a time for up to 18 seconds (all 52 took about 9 seconds in a local run), then delivers to candidates due for up to 8 seconds. A candidate also gets a delivery when they open Find jobs, at most hourly unless their profile changes.
+
+A posting is delivered only when its title contains a role from the candidate's approved preferences as a phrase, its place suits them (their place, or remote open to India), and nothing rules it out; at most 200 a delivery and 500 open unsaved ones. Delivered postings land in the candidate's `found_jobs` (`from_catalog = true`), where saving, hiding, matching and alerts already work.
+
+To add a company: check that its public board lists roles in India, then insert a row into `catalog_companies` (a production change, so with the founder's approval). Set `active = false` to stop reading one.
