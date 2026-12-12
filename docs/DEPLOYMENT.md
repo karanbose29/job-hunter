@@ -29,9 +29,11 @@ Do not send Job Hunter mail through the Google account: it belongs to a differen
 
 ### Environment variables on Vercel
 
-`NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` (the publishable key), set for **Production and Preview**. Preview builds fail without them. No secret key is set; the app never uses one.
+`NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` (the publishable key), set for **Production and Preview**. Preview builds fail without them. No Supabase secret key is set; the app never uses one.
 
-`JOB_SOURCES_ENABLED=1` turns on job discovery (`/sources`). Leave it unset in Production until migration `20261212200000_job_sources.sql` is applied and the founder approves the feature; without it `/sources` returns 404.
+`JOB_SOURCES_ENABLED=1` turns on job discovery (`/sources`) and the daily board re-check. **Set in Production since 12 Dec 2026** (a non-secret Config variable; not set for Preview). Without it `/sources` returns 404.
+
+`CRON_SECRET` (Secret, Production) authorises Vercel's daily calls to `/api/cron/boards` and `/api/cron/alerts`; its SHA-256 hash is in `public.alert_cron_keys`. **Set since 12 Dec 2026.** It unlocks only the scheduled functions, never the whole database.
 
 ### DNS records at GoDaddy
 
@@ -162,7 +164,7 @@ CV text is extracted in a worker thread (`src/lib/cv/parse-worker.mjs`, which lo
 
 ## Alert emails (B4)
 
-Built and off. The in-app Alerts page works without any of this. To send alert emails, all four steps are needed, and each needs the founder's approval:
+Built and off. The in-app Alerts page works without any of this. Steps 1, 3 (`CRON_SECRET` only) and 4 were done on 12 Dec 2026 for the board re-check. To send alert emails, what remains is step 2 and the rest of step 3 (`RESEND_API_KEY`, `APP_URL`, `ALERTS_EMAIL_ENABLED=1`), with the founder's approval, then a redeploy:
 
 1. **Database secret.** Generate a secret of at least 32 characters (for example `openssl rand -hex 32`). In the Supabase SQL editor run `insert into public.alert_cron_keys (key_hash) values (extensions.digest('<secret>', 'sha256'));`. The app holds no all-access database key; this secret unlocks only `claim_alert_digests` and `record_alert_delivery`.
 2. **Resend key.** Create a separate **sending-only** Resend API key for alerts (not the Supabase SMTP key).
@@ -175,4 +177,4 @@ Each run sends at most 50 emails, inside Resend's free daily limit. Rotate the s
 
 `vercel.json` also runs `/api/cron/boards` daily at 03:00 UTC (08:30 India), half an hour before alert emails. It re-reads each followed board not checked (or, if never checked, not added) in the last 20 hours, using the employers' public posting APIs only, and updates that board's matches against its owner's approved profile, so alerts can include new jobs.
 
-It needs `JOB_SOURCES_ENABLED=1` and the same `CRON_SECRET` and database hash as alert emails (steps 1 and 3 there; the Resend key is not needed). Until then it answers `{"ok":true,"off":true}`. Each run stops starting new boards after 35 seconds, four at a time, at most 100; boards left over are first in line the next day.
+**On since 12 Dec 2026.** It needs `JOB_SOURCES_ENABLED=1` and the same `CRON_SECRET` and database hash as alert emails (the Resend key is not needed). Without the flag it answers `{"ok":true,"off":true}`; without the secret, 401. Each run stops starting new boards after 35 seconds, four at a time, at most 100; boards left over are first in line the next day.

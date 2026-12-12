@@ -5,7 +5,7 @@ account. Run it after the closure stack is live (HANDOFF.md), and again after an
 changes a step. Record the date, the `version` from `/health`, and any failure in AUDIT_STATUS.md.
 
 Use only the synthetic files in `fixtures/` and a fresh mailbox you control
-(for example `reviewer+<date>@job-hunter.tech`, which lands in the founder's inbox). Never use a
+(for example a plus address on the founder's alias, `hello+review<date>@job-hunter.tech`; check it arrives before relying on it. `reviewer+` addresses are not delivered: the domain has no `reviewer` mailbox). Never use a
 real CV. Delete the account at the end (step 14); that also checks deletion.
 
 | # | Step | Expected |
