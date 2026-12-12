@@ -7,7 +7,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { requireUser } from "@/lib/auth";
 import { PROVIDER_LABEL } from "@/lib/sources/boards";
 import { listFound, listSources, refreshMatches, sourcesEnabled, type FeedFilter, type FoundJob, type JobSource } from "@/lib/services/sources";
-import { MATCH_LABEL, hasRoles, type Criterion } from "@/lib/fit/match";
+import { MATCH_LABEL, hasRoles, rolesFor, type Criterion } from "@/lib/fit/match";
 import { deliverForMe, fillCatalogIfStale } from "@/lib/services/catalog";
 import { anonClient } from "@/lib/supabase/anon";
 import { getApprovedProfile } from "@/lib/services/profile";
@@ -41,15 +41,18 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
   // deletion), the list still shows.
   const profile = await getApprovedProfile(c);
   const log = (what: string) => (e: unknown) => console.error(`[${what}]`, e instanceof Error ? e.message.replace(/[0-9a-f-]{36}/gi, "<id>") : "unknown");
-  if (profile) await fillCatalogIfStale(c, anonClient(), process.env.CRON_SECRET, 20_000).catch(log("company list"));
-  await deliverForMe(c).catch(log("jobs for you"));
+  const filled = profile ? await fillCatalogIfStale(c, anonClient(), process.env.CRON_SECRET, 20_000).catch((e) => { log("company list")(e); return false; }) : false;
+  await deliverForMe(c, { force: filled }).catch(log("jobs for you"));
   const matching = await refreshMatches(c).catch(() => ({ profileVersion: null, stale: 0, failed: true as const }));
-  const [sources, feed, companies] = await Promise.all([
+  const [sources, feed, companies, openJobs] = await Promise.all([
     listSources(c),
     listFound(c, filter, one("page"), one("page_dir") === "newer" ? "newer" : "older"),
     supabase.from("catalog_companies").select("id", { count: "exact", head: true }).eq("active", true),
+    supabase.from("catalog_jobs").select("id", { count: "exact", head: true }).is("gone_at", null),
   ]);
   const companyCount = companies.count ?? 0;
+  const jobCount = openJobs.count ?? 0;
+  const searched = profile ? rolesFor(profile.preferences, profile.data) : "";
   const needsRoles = profile !== null && !hasRoles(profile.preferences, profile.data);
   const filtered = Boolean(filter.q || filter.source || match || show !== "open");
   const bySource = new Map(sources.map((s) => [s.id, s]));
@@ -109,7 +112,14 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
         </details>
         {matching.stale > 0 && <p className="hint text-sm">{matching.stale} jobs are still being matched. Reload to see them.</p>}
         {feed.rows.length === 0 ? (
-          <p className="card hint">{filtered ? "No jobs match this search or filter." : profile && !needsRoles ? "No open roles match your profile yet. New ones arrive every morning; widening the roles or locations in your profile finds more." : "Jobs that match your profile will appear here."}</p>
+          filtered ? <p className="card hint">No jobs match this search or filter.</p>
+          : profile && !needsRoles && jobCount === 0 ? <p className="card hint">The company list has not been read yet. Reload in a minute to see matched jobs.</p>
+          : profile && !needsRoles ? (
+            <div className="card space-y-2">
+              <p>None of the {jobCount.toLocaleString("en-IN")} open roles on the list match the roles you are looking for: <strong>{searched}</strong>.</p>
+              <p className="hint text-sm">The list is mostly technology companies hiring in India and remotely. Try the job titles companies use (for example &quot;Product Manager, Program Manager&quot;) in your <Link href="/profile" className="link">profile</Link>. New roles arrive every morning, and you can still <Link href="/jobs/new" className="link">add a job yourself</Link>.</p>
+            </div>
+          ) : <p className="card hint">Jobs that match your profile will appear here.</p>
         ) : (
           <ul className="space-y-2">
             {feed.rows.map((f) => <FoundRow key={f.id} f={f} source={f.source_id ? bySource.get(f.source_id) : undefined} back={here} />)}
