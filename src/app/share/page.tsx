@@ -1,0 +1,55 @@
+import { randomUUID } from "node:crypto";
+import Link from "next/link";
+import { SubmitButton } from "@/components/SubmitButton";
+import { requireUser } from "@/lib/auth";
+import { readShared } from "@/lib/share";
+import { addJobAction } from "@/app/track/actions";
+
+export const metadata = { title: "Save jobs from other apps · Job Hunter" };
+
+/**
+ * Where a job shared from another app lands (Share → Job Hunter on Android). The title, company
+ * and link are guessed from what was shared, for the candidate to check and save in one tap.
+ * Job Hunter keeps the link only; it never opens the page behind it.
+ */
+export default async function SharePage({ searchParams }: PageProps<"/share">) {
+  const sp = await searchParams;
+  await requireUser();
+  const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
+  const shared = readShared({ title: one("title"), text: one("text"), url: one("url") });
+  const nothing = !shared.title && !shared.source_url;
+  return (
+    <section className="max-w-xl space-y-4">
+      <h1>{nothing ? "Save jobs from other apps" : "Save this job"}</h1>
+      {nothing ? (
+        <div className="card space-y-3">
+          <p>Seen a job in LinkedIn, Naukri or another app? Send it here with the Share button, and it lands on your board.</p>
+          <h2 className="text-base">On Android</h2>
+          <ol className="list-decimal pl-5 space-y-1">
+            <li>Open job-hunter.tech in Chrome, tap the ⋮ menu, then <strong>Add to Home screen</strong> (or <strong>Install app</strong>).</li>
+            <li>In the other app, open a job, tap <strong>Share</strong> and choose <strong>Job Hunter</strong>.</li>
+            <li>Check the title and company, and tap <strong>Save to board</strong>.</li>
+          </ol>
+          <h2 className="text-base">On iPhone</h2>
+          <p className="hint">You can add Job Hunter to your Home Screen from Safari&apos;s Share menu, but iPhones do not yet let web apps appear in other apps&apos; Share menus. Use <Link href="/jobs/new" className="link">Add job</Link> for now.</p>
+          <p className="hint text-sm">Job Hunter keeps only what you share: the link and the words with it. It never opens or reads the page.</p>
+        </div>
+      ) : (
+        <form action={addJobAction} className="card space-y-3">
+          <input type="hidden" name="request_id" value={randomUUID()} />
+          <p className="hint text-sm">Check the title and company, then save. You can add the description later from the job page.</p>
+          <div><label htmlFor="title" className="label">Job title *</label><input id="title" name="title" required maxLength={300} defaultValue={shared.title} className="input w-full" /></div>
+          <div><label htmlFor="company" className="label">Company *</label><input id="company" name="company" required maxLength={300} defaultValue={shared.company} className="input w-full" autoFocus={!shared.company} /></div>
+          <div><label htmlFor="location" className="label">Location</label><input id="location" name="location" maxLength={300} className="input w-full" placeholder="Bengaluru (Hybrid)" /></div>
+          <div>
+            <label htmlFor="source_url" className="label">Link</label>
+            <input id="source_url" name="source_url" type="url" defaultValue={shared.source_url} className="input w-full" />
+            <p className="hint text-sm">Saved as a reference only. Job Hunter does not open or read the page.</p>
+          </div>
+          <SubmitButton className="btn btn-primary w-full">Save to board</SubmitButton>
+        </form>
+      )}
+      <p className="text-sm"><Link href="/track" className="link">Back to your board</Link></p>
+    </section>
+  );
+}
