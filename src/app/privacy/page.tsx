@@ -31,7 +31,7 @@ export default function PrivacyPage() {
         <li><strong>Supabase</strong> stores the database, your CV files and sign-in, in Mumbai, India.</li>
         <li><strong>Vercel</strong> runs the website. Your requests pass through its servers, which may be outside India, and it keeps short-lived request logs.</li>
         <li><strong>Google</strong> and <strong>LinkedIn</strong>, only if you choose to sign in with them. They learn that you signed in to Job Hunter.</li>
-        <li><strong>Resend</strong> sends account emails such as sign-up confirmation and password reset. It receives your email address and the email it sends.</li>
+        <li><strong>Resend</strong> sends account emails such as sign-up confirmation and password reset, and alert emails if you turn them on. It receives your email address and the email it sends, which for alerts includes the titles of your tasks and jobs.</li>
       </ul>
 
       <h2>How long we keep it</h2>

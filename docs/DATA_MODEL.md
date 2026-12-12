@@ -21,6 +21,9 @@ All tables are in `supabase/migrations/`. Every user-owned row has `user_id` ref
 | `contacts` | People the candidate adds themselves: name, company, job title, email, phone, an https profile link, how they know them, notes. At most 1,000. Never imported. |
 | `application_contacts` | A contact on an application, with a role (recruiter, hiring manager, referrer, interviewer, other), a referral status for referrers only (database check), and when they were last in touch. One per contact per application; same-owner trigger. |
 | `tasks` | Follow-ups: a title, an optional due date, done time, and optionally the application and contact they are about (same-owner trigger). At most 500 open and 5,000 in all. Deleting the job deletes its tasks; deleting the contact keeps the task without the name. |
+| `alert_settings` | The candidate's alert choices: email on or off (off by default), daily or weekly and which weekday, which sections, a private unsubscribe token, when the last email went. Changed only through `save_alert_settings` and `unsubscribe_alerts`. |
+| `alert_deliveries` | One row per candidate per day an alert email was due: sending, sent, failed (with the email service's status code only) or skipped, with section counts. Read-only to the candidate. |
+| `alert_cron_keys` | SHA-256 hashes of the scheduled sender's secret. No one can read it through the API. Without a row, the scheduled functions refuse. |
 | `document_versions` | Prepared CV wording and cover letters. `handoff_request_id` names the request a reply answered (one wording sheet and one letter per request). Origin (`external_ai`, `manual`), reported provider, claim checks, `draft`/`approved`, `prepared`/`submitted`. The original CV and profile are never changed. |
 
 ## Lifecycle and deletion

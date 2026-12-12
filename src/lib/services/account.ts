@@ -1,6 +1,6 @@
 import { maybe, type Ctx } from "./types";
 
-const TABLES = ["account_deletions", "accounts", "profile_versions", "cv_documents", "jobs", "applications", "application_events", "notes", "assessments", "handoff_requests", "document_versions", "job_sources", "found_jobs", "saved_answers", "message_drafts", "contacts", "application_contacts", "tasks"] as const;
+const TABLES = ["account_deletions", "accounts", "profile_versions", "cv_documents", "jobs", "applications", "application_events", "notes", "assessments", "handoff_requests", "document_versions", "job_sources", "found_jobs", "saved_answers", "message_drafts", "contacts", "application_contacts", "tasks", "alert_settings", "alert_deliveries"] as const;
 /** Tables whose rows have no created_at; ordered by this column instead. */
 const ORDER_BY: Record<string, string> = { account_deletions: "requested_at", found_jobs: "first_seen_at" };
 const PAGE = 500;
@@ -14,7 +14,7 @@ async function allRows(ctx: Ctx, table: string) {
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await ctx.supabase.from(table).select("*").eq("user_id", ctx.userId)
       .order(ORDER_BY[table] ?? "created_at", { ascending: true })
-      .order(table === "accounts" || table === "account_deletions" ? "user_id" : "id", { ascending: true })
+      .order(["accounts", "account_deletions", "alert_settings"].includes(table) ? "user_id" : "id", { ascending: true })
       .range(from, from + PAGE - 1);
     if (error) throw new Error(`export ${table}: ${error.message}`);
     rows.push(...(data ?? []));
