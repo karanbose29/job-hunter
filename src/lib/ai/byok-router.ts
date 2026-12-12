@@ -1,0 +1,270 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { anonClient } from "@/lib/supabase/anon";
+import { redact } from "@/lib/redact";
+import { parseImportedResult } from "./handoff";
+import { PROVIDER_INFO, modelAllowed, type Provider } from "./providers";
+
+/**
+ * Route C, candidate's own key ("bring your own key"). The candidate connects their own Gemini,
+ * OpenAI, Anthropic or OpenRouter key; their usage is billed to them by that provider, never to
+ * Job Hunter. Keys live in Supabase Vault and are read on the server only, through
+ * get_user_ai_secret with the cron secret. Plain fetch, no provider SDKs.
+ *
+ * A reply goes through the same parser as a reply pasted into the handoff panel
+ * (parseImportedResult), so later steps cannot tell the two routes apart.
+ */
+
+/** The key is missing, or the server is not set up to read it. Nothing was sent to the provider. */
+export class ByokConfigurationError extends Error {}
+
+export type ByokFailure = "auth" | "quota" | "model" | "timeout" | "network" | "refused" | "bad_response" | "upstream";
+
+const FRIENDLY: Record<ByokFailure, string> = {
+  auth: "The provider rejected this key. Check it was copied in full and is still active.",
+  quota: "The provider says this key is out of quota or rate limited. Check your plan or try again later.",
+  model: "The provider does not offer this model to this key. Choose another model.",
+  timeout: "The provider did not answer in time. Try again.",
+  network: "Could not reach the provider. Try again.",
+  refused: "The model declined to answer this request.",
+  bad_response: "The provider's reply was empty or not in the expected form.",
+  upstream: "The provider returned an error. Try again later.",
+};
+
+/** The provider call failed. `message` is safe to show; `detail` is redacted and safe to log. */
+export class ByokProviderError extends Error {
+  constructor(readonly kind: ByokFailure, readonly status: number | null, readonly detail: string) {
+    super(FRIENDLY[kind]);
+  }
+}
+
+type Fetcher = typeof fetch;
+
+/** Remove the key and anything that looks like a key or personal data from text before it leaves this module. */
+export function scrub(text: string, apiKey?: string): string {
+  let out = text;
+  const key = apiKey?.trim();
+  if (key && key.length >= 8) {
+    out = out.split(key).join("[key]");
+    // Providers often echo a masked form that keeps the start and the last few characters.
+    out = out.split(key.slice(0, 12)).join("[key]").split(key.slice(-12)).join("[key]");
+  }
+  return redact(out);
+}
+
+function failureFor(status: number, body: string): ByokFailure {
+  const b = body.toLowerCase();
+  if (status === 401 || status === 403) return "auth";
+  if (status === 429 || status === 402) return "quota";
+  if (status === 404) return "model";
+  // Gemini reports a bad key as 400 API_KEY_INVALID.
+  if (status === 400 && /api[_ ]?key/.test(b) && /invalid|not valid/.test(b)) return "auth";
+  if (status === 400 && /model/.test(b) && /not (found|exist|supported|available)|not a valid model|invalid model|unknown model/.test(b)) return "model";
+  return "upstream";
+}
+
+type Built = { url: string; init: RequestInit };
+type Prompt = { systemPrompt: string; userPrompt: string; jsonSchema?: Record<string, unknown>; maxTokens: number; json: boolean };
+
+/** The HTTP request for one provider. Keys go in headers only, never in the URL. */
+export function buildRequest(provider: Provider, model: string, apiKey: string, p: Prompt): Built {
+  const key = apiKey.trim();
+  switch (provider) {
+    case "gemini":
+      return {
+        url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goog-api-key": key },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: p.systemPrompt }] },
+            contents: [{ role: "user", parts: [{ text: p.userPrompt }] }],
+            generationConfig: {
+              maxOutputTokens: p.maxTokens,
+              ...(p.json ? { responseMimeType: "application/json" } : {}),
+              ...(p.json && p.jsonSchema ? { responseJsonSchema: p.jsonSchema } : {}),
+            },
+          }),
+        },
+      };
+    case "openai":
+    case "openrouter":
+      return {
+        url: provider === "openai" ? "https://api.openai.com/v1/chat/completions" : "https://openrouter.ai/api/v1/chat/completions",
+        init: {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${key}`,
+            ...(provider === "openrouter" ? { "x-title": "Job Hunter" } : {}),
+          },
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: "system", content: p.systemPrompt },
+              { role: "user", content: p.userPrompt },
+            ],
+            max_completion_tokens: p.maxTokens,
+            ...(p.json
+              ? p.jsonSchema
+                ? { response_format: { type: "json_schema", json_schema: { name: "reply", schema: p.jsonSchema } } }
+                : { response_format: { type: "json_object" } }
+              : {}),
+          }),
+        },
+      };
+    case "anthropic":
+      return {
+        url: "https://api.anthropic.com/v1/messages",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2026-10-21" },
+          // Current Claude models reject assistant prefill, so JSON comes from the instruction
+          // (and the schema, when given) and the tolerant parser.
+          body: JSON.stringify({
+            model,
+            max_tokens: p.maxTokens,
+            system: p.json ? `${p.systemPrompt}\n\nReply with only one JSON object and no other text.` : p.systemPrompt,
+            messages: [{ role: "user", content: p.userPrompt }],
+            output_config: {
+              effort: "low",
+              ...(p.json && p.jsonSchema ? { format: { type: "json_schema", schema: p.jsonSchema } } : {}),
+            },
+          }),
+        },
+      };
+  }
+}
+
+type Reply = { text: string; model: string | null };
+
+/** The text and the model that answered, from a provider's success response. */
+export function readReply(provider: Provider, body: unknown): Reply {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const fail = (why: string): never => {
+    throw new ByokProviderError(why === "refused" ? "refused" : "bad_response", 200, why);
+  };
+  switch (provider) {
+    case "gemini": {
+      const cand = (b.candidates as { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[] | undefined)?.[0];
+      if (!cand) fail((b.promptFeedback as { blockReason?: string } | undefined)?.blockReason ? "refused" : "no candidates");
+      if (cand!.finishReason === "SAFETY" || cand!.finishReason === "PROHIBITED_CONTENT") fail("refused");
+      const text = (cand!.content?.parts ?? []).filter((x) => !x.thought).map((x) => x.text ?? "").join("");
+      return { text, model: typeof b.modelVersion === "string" ? b.modelVersion : null };
+    }
+    case "openai":
+    case "openrouter": {
+      const choice = (b.choices as { message?: { content?: string | null; refusal?: string | null }; finish_reason?: string }[] | undefined)?.[0];
+      if (!choice) fail("no choices");
+      if (choice!.message?.refusal || choice!.finish_reason === "content_filter") fail("refused");
+      return { text: choice!.message?.content ?? "", model: typeof b.model === "string" ? b.model : null };
+    }
+    case "anthropic": {
+      if (b.stop_reason === "refusal") fail("refused");
+      const text = ((b.content as { type: string; text?: string }[] | undefined) ?? [])
+        .filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
+      return { text, model: typeof b.model === "string" ? b.model : null };
+    }
+  }
+}
+
+/** Send one request. Every failure becomes a ByokProviderError with nothing of the key in it. */
+async function send(provider: Provider, built: Built, apiKey: string, timeoutMs: number, fetcher: Fetcher): Promise<Reply> {
+  let res: Response;
+  try {
+    res = await fetcher(built.url, { ...built.init, signal: AbortSignal.timeout(timeoutMs) });
+  } catch (e) {
+    const name = e instanceof Error ? e.name : "";
+    if (name === "TimeoutError" || name === "AbortError") throw new ByokProviderError("timeout", null, "timed out");
+    throw new ByokProviderError("network", null, scrub(e instanceof Error ? e.message : "fetch failed", apiKey));
+  }
+  const raw = await res.text().catch(() => "");
+  if (!res.ok) throw new ByokProviderError(failureFor(res.status, raw), res.status, scrub(`HTTP ${res.status}: ${raw.slice(0, 400)}`, apiKey));
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    throw new ByokProviderError("bad_response", res.status, "not JSON");
+  }
+  return readReply(provider, body);
+}
+
+export type ByokDeps = { anon?: SupabaseClient; cronSecret?: string; fetcher?: Fetcher };
+
+/** The candidate's decrypted key, read with the cron secret. Never logged, never returned to a browser. */
+async function loadKey(userId: string, provider: Provider, deps: ByokDeps): Promise<string> {
+  const secret = deps.cronSecret ?? process.env.CRON_SECRET;
+  if (!secret || secret.length < 32) throw new ByokConfigurationError("AI keys cannot be used: the server is not configured.");
+  const anon = deps.anon ?? anonClient();
+  const { data, error } = await anon.rpc("get_user_ai_secret", { p_secret: secret, p_user_id: userId, p_provider: provider });
+  if (error) throw new ByokConfigurationError("AI keys cannot be used: " + redact(error.message));
+  if (typeof data !== "string" || data.trim() === "") throw new ByokConfigurationError(`No ${PROVIDER_INFO[provider].label.replace(/ \(.*\)$/, "")} key is connected.`);
+  return data;
+}
+
+export type ByokCompletion = {
+  provider: Provider;
+  /** The model the provider says answered (it may name a dated version), else the one asked for. */
+  model: string;
+  raw: string;
+  /** The same result the handoff panel's paste-back produces. */
+  parsed: ReturnType<typeof parseImportedResult>;
+};
+
+/**
+ * Run one prompt on the candidate's own key and parse the reply as a handoff result.
+ * Throws ByokConfigurationError when no usable key is stored, ByokProviderError when the call fails.
+ */
+export async function runByokCompletion(
+  input: {
+    userId: string;
+    provider: Provider;
+    model?: string;
+    systemPrompt: string;
+    userPrompt: string;
+    jsonSchema?: Record<string, unknown>;
+    timeoutMs?: number;
+    maxTokens?: number;
+  },
+  deps: ByokDeps = {},
+): Promise<ByokCompletion> {
+  const model = input.model ?? PROVIDER_INFO[input.provider].defaultModel;
+  if (!modelAllowed(input.provider, model)) throw new ByokConfigurationError("This model is not offered for this provider.");
+  const apiKey = await loadKey(input.userId, input.provider, deps);
+  const built = buildRequest(input.provider, model, apiKey, {
+    systemPrompt: input.systemPrompt, userPrompt: input.userPrompt, jsonSchema: input.jsonSchema,
+    maxTokens: input.maxTokens ?? 8000, json: true,
+  });
+  const reply = await send(input.provider, built, apiKey, input.timeoutMs ?? 25_000, deps.fetcher ?? fetch);
+  if (!reply.text.trim()) throw new ByokProviderError("bad_response", 200, "empty reply");
+  return { provider: input.provider, model: reply.model ?? model, raw: reply.text, parsed: parseImportedResult(reply.text) };
+}
+
+/**
+ * Check a key before it is saved: one tiny request (a few output tokens) with a 10-second limit.
+ * The key stays in memory and is never logged. Billed by the provider to the key's owner.
+ */
+export async function verifyProviderApiKey(
+  input: { provider: Provider; apiKey: string; model?: string },
+  deps: { fetcher?: Fetcher; timeoutMs?: number } = {},
+): Promise<{ ok: true; resolvedModel: string } | { ok: false; error: string }> {
+  const model = input.model ?? PROVIDER_INFO[input.provider].defaultModel;
+  if (!modelAllowed(input.provider, model)) return { ok: false, error: "This model is not offered for this provider." };
+  const key = input.apiKey.trim();
+  if (key.length < 8 || key.length > 500 || /\s/.test(key)) return { ok: false, error: "That does not look like an API key. Paste the whole key." };
+  const built = buildRequest(input.provider, model, key, {
+    systemPrompt: "You are a connection check.", userPrompt: "Reply with the word OK.", maxTokens: 16, json: false,
+  });
+  try {
+    // Hitting the token limit still proves the key and model work, so any success response counts.
+    const reply = await send(input.provider, built, key, deps.timeoutMs ?? 10_000, deps.fetcher ?? fetch);
+    return { ok: true, resolvedModel: reply.model ?? model };
+  } catch (e) {
+    if (e instanceof ByokProviderError) {
+      // A short or refused answer still means the key and model work.
+      if (e.kind === "bad_response" || e.kind === "refused") return { ok: true, resolvedModel: model };
+      return { ok: false, error: e.message };
+    }
+    return { ok: false, error: FRIENDLY.upstream };
+  }
+}

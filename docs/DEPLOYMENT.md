@@ -33,6 +33,8 @@ Do not send Job Hunter mail through the Google account: it belongs to a differen
 
 `JOB_SOURCES_ENABLED=1` turns on job discovery (`/sources`) and the daily board re-check. **Set in Production since 12 Dec 2026** (a non-secret Config variable; not set for Preview). Without it `/sources` returns 404.
 
+`BYOK_ENABLED=1` shows "AI engine: bring your own key" on Settings, where a candidate connects their own Gemini, OpenAI, Anthropic or OpenRouter key. **Not set anywhere yet.** It needs migrations `20261214100000_hunt_agent_byok.sql` and `20261215100000_ai_connection_checks.sql` and the same `CRON_SECRET` and database hash as alert emails. Without the flag the card is hidden and saving is refused. Candidates' use is billed to them by their provider; Job Hunter holds no model key.
+
 `CRON_SECRET` (Secret, Production) authorises Vercel's daily calls to `/api/cron/boards` and `/api/cron/alerts`; its SHA-256 hash is in `public.alert_cron_keys`. **Set since 12 Dec 2026.** It unlocks only the scheduled functions, never the whole database.
 
 ### DNS records at GoDaddy

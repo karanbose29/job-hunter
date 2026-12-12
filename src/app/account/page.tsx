@@ -5,6 +5,10 @@ import { deleteAccount, getDeletionState } from "@/lib/services/account";
 import { getAccount, trialEndsAt } from "@/lib/services/profile";
 import { signOutAction } from "@/app/session-actions";
 import { UserError } from "@/lib/services/types";
+import { AiKeyForm } from "@/components/AiKeyForm";
+import { PROVIDER_INFO } from "@/lib/ai/providers";
+import { byokEnabled, listAiConnections } from "@/lib/services/ai-connections";
+import { disconnectAiKeyAction } from "./ai-actions";
 
 const STOPPED = "We could not finish deleting your account. It stays locked, so nothing new is saved, and nothing is lost by trying again. Press Finish deleting, or email hello@job-hunter.tech if it keeps failing.";
 
@@ -28,7 +32,11 @@ async function deleteAction(formData: FormData) {
 export default async function AccountPage({ searchParams }: PageProps<"/account">) {
   const sp = await searchParams;
   const { supabase, user } = await requireUser();
-  const [account, deletion] = await Promise.all([getAccount({ supabase, userId: user.id }), getDeletionState({ supabase, userId: user.id })]);
+  const ctx = { supabase, userId: user.id };
+  const byok = byokEnabled();
+  const [account, deletion, connections] = await Promise.all([
+    getAccount(ctx), getDeletionState(ctx), byok ? listAiConnections(ctx) : Promise.resolve([]),
+  ]);
   const ends = trialEndsAt(account?.trial_started_at ?? null);
   const fmt = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
   return (
@@ -45,6 +53,39 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
         <p className="hint">Paid plans are not available yet. When your free period ends you will keep your records, export and deletion.</p>
         <form action={signOutAction}><button className="btn mt-2">Sign out</button></form>
       </div>
+      {byok && !deletion && (
+        <div id="ai-engine" className="card space-y-3">
+          <h2>AI engine: bring your own key</h2>
+          <p className="hint">
+            Connect your own Gemini, OpenAI, Anthropic or OpenRouter key and Job Hunter can prepare your job packages with it.
+            The provider bills any use to you, not to Job Hunter. Keys are encrypted in Supabase Vault, read only on our server,
+            and used only to prepare your job packages. This page shows only the last four characters.
+          </p>
+          <p className="hint">You do not need a key: copying a request into your own AI app and pasting the reply back works as before.</p>
+          {connections.length > 0 && (
+            <ul className="space-y-2">
+              {connections.map((c) => (
+                <li key={c.provider} className="flex flex-wrap items-center justify-between gap-2 border-t pt-2" style={{ borderColor: "var(--border)" }}>
+                  <div>
+                    <p><strong>{PROVIDER_INFO[c.provider].label.replace(/ \(.*\)$/, "")}</strong> <span className="font-mono">{c.key_hint}</span></p>
+                    <p className="hint">
+                      Model {c.default_model}.{" "}
+                      {!c.is_valid ? <span className="text-bad">The provider rejected this key last time; connect a new one.</span>
+                        : c.verified_at ? `Checked ${new Date(c.verified_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}.`
+                        : "Not checked yet."}
+                    </p>
+                  </div>
+                  <form action={disconnectAiKeyAction}>
+                    <input type="hidden" name="provider" value={c.provider} />
+                    <button className="btn btn-danger">Disconnect</button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          )}
+          <AiKeyForm connected={connections.map((c) => c.provider)} />
+        </div>
+      )}
       <div className="card space-y-2">
         <h2>Export your data</h2>
         <p className="hint">Download everything Job Hunter holds about you as a JSON file, with links to your original CV files that work for 24 hours.</p>
