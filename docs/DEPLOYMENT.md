@@ -159,3 +159,14 @@ browser tests can check the redirect; they cannot complete a real sign-in.
 ## CV parsing worker
 
 CV text is extracted in a worker thread (`src/lib/cv/parse-worker.mjs`, which loads `extract-core.mjs`) with a 256 MB heap cap; it is terminated after 15 seconds. The worker is started from a file path, so `next.config.ts` lists both files in `outputFileTracingIncludes` and keeps the parser packages in `serverExternalPackages`. After a build, `.next/server/app/profile/page.js.nft.json` must list both files and `unpdf`, `mammoth`, `word-extractor` and `fflate`.
+
+## Alert emails (B4)
+
+Built and off. The in-app Alerts page works without any of this. To send alert emails, all four steps are needed, and each needs the founder's approval:
+
+1. **Database secret.** Generate a secret of at least 32 characters (for example `openssl rand -hex 32`). In the Supabase SQL editor run `insert into public.alert_cron_keys (key_hash) values (extensions.digest('<secret>', 'sha256'));`. The app holds no all-access database key; this secret unlocks only `claim_alert_digests` and `record_alert_delivery`.
+2. **Resend key.** Create a separate **sending-only** Resend API key for alerts (not the Supabase SMTP key).
+3. **Vercel environment (Production):** `CRON_SECRET` = the same secret, `RESEND_API_KEY`, `APP_URL=https://job-hunter.tech`, `ALERTS_EMAIL_ENABLED=1`.
+4. **Schedule.** `vercel.json` runs `/api/cron/alerts` daily at 03:30 UTC (09:00 India). Vercel sends `Authorization: Bearer $CRON_SECRET`; any other caller gets 401. Until step 3, the run answers `{"ok":true,"off":true}` and does nothing.
+
+Each run sends at most 50 emails, inside Resend's free daily limit. Rotate the secret by inserting the new hash, updating `CRON_SECRET`, then deleting the old row.
