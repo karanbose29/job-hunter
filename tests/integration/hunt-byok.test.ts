@@ -5,7 +5,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -35,6 +35,11 @@ async function makeUser(): Promise<{ client: SupabaseClient; userId: string }> {
   return { client, userId: data.user.id };
 }
 
+// The server reads keys with the public key and the cron secret, as the scheduled jobs do.
+const SECRET = randomBytes(32).toString("hex");
+const serverKey = (userId: string, provider: string, secret = SECRET, client: SupabaseClient = anon) =>
+  client.rpc("get_user_ai_secret", { p_secret: secret, p_user_id: userId, p_provider: provider });
+
 const fakeKey = () => `test-key-${randomUUID()}`;
 // Vault is not reachable through the API at all, so these checks read it with psql.
 const DB = E.SUPABASE_TEST_DB_URL;
@@ -49,6 +54,9 @@ let A: { client: SupabaseClient; userId: string };
 let B: { client: SupabaseClient; userId: string };
 
 beforeAll(async () => {
+  const hash = "\\x" + createHash("sha256").update(SECRET).digest("hex");
+  const { error } = await admin.from("alert_cron_keys").insert({ key_hash: hash });
+  if (error) throw error;
   A = await makeUser();
   B = await makeUser();
 });
@@ -99,7 +107,7 @@ describe("candidate's own AI keys", () => {
     expect(row.id).toBe(first.id);
     expect(row.vault_secret_id).toBe(first.vault_secret_id);
     expect(row).toMatchObject({ key_hint: "...2222", default_model: "m2", verified_at: null });
-    expect((await admin.rpc("get_user_ai_secret", { p_user_id: A.userId, p_provider: "openai" })).data).toBe(second);
+    expect((await serverKey(A.userId, "openai")).data).toBe(second);
   });
 
   it("user B cannot read, change or delete user A's connections", async () => {
@@ -123,12 +131,24 @@ describe("candidate's own AI keys", () => {
     expect(upd.error ?? (upd.data?.length === 0)).toBeTruthy();
   });
 
-  it("only the server role can decrypt a key", async () => {
-    const asUser = await A.client.rpc("get_user_ai_secret", { p_user_id: A.userId, p_provider: "openai" });
-    expect(asUser.error?.message).toMatch(/permission denied/i);
-    const asAnon = await anon.rpc("get_user_ai_secret", { p_user_id: A.userId, p_provider: "openai" });
-    expect(asAnon.error?.message).toMatch(/permission denied/i);
-    const asServer = await admin.rpc("get_user_ai_secret", { p_user_id: A.userId, p_provider: "openai" });
+  it("only a caller with the server secret can decrypt a key", async () => {
+    // Signed-in sessions cannot call it at all, even with the right secret.
+    for (const secret of ["", "wrong-" + SECRET.slice(6), SECRET]) {
+      const asUser = await serverKey(A.userId, "openai", secret, A.client);
+      expect(asUser.error?.message).toMatch(/permission denied/i);
+      expect(asUser.data).toBeNull();
+    }
+    // The public key alone, with no secret or a wrong one, is refused before Vault is read.
+    for (const secret of ["", "x".repeat(64), randomBytes(32).toString("hex")]) {
+      const asAnon = await serverKey(A.userId, "openai", secret);
+      expect(asAnon.error?.code).toBe("42501");
+      expect(asAnon.error?.message).toBe("not allowed");
+      expect(asAnon.data).toBeNull();
+    }
+    const missing = await anon.rpc("get_user_ai_secret", { p_user_id: A.userId, p_provider: "openai" });
+    expect(missing.error).toBeTruthy();
+    // With the server secret it returns the decrypted key.
+    const asServer = await serverKey(A.userId, "openai");
     expect(asServer.error).toBeNull();
     expect(asServer.data).toMatch(/^test-key-/);
   });
@@ -144,7 +164,7 @@ describe("candidate's own AI keys", () => {
     const secretId = (await A.client.from("user_ai_connections").select("vault_secret_id").eq("provider", "gemini").single()).data!.vault_secret_id as string;
     expect(vaultHas(secretId)).toBe(true);
     expect((await A.client.rpc("delete_user_ai_connection", { p_provider: "gemini" })).data).toBe(true);
-    expect((await admin.rpc("get_user_ai_secret", { p_user_id: A.userId, p_provider: "gemini" })).data).toBeNull();
+    expect((await serverKey(A.userId, "gemini")).data).toBeNull();
     expect(vaultHas(secretId)).toBe(false);
 
     // A direct delete of the row (allowed for the owner) removes the secret too.

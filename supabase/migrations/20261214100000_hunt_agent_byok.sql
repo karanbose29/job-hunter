@@ -102,8 +102,7 @@ create policy owner_delete on public.user_ai_connections for delete to authentic
 -- The default privileges from 20261211120000 would give authenticated all four; narrow them.
 revoke all on public.user_ai_connections from public, anon, authenticated;
 grant select, delete on public.user_ai_connections to authenticated;
--- The server marks a key invalid or verified after trying it.
-grant select, update on public.user_ai_connections to service_role;
+grant select on public.user_ai_connections to service_role;
 
 drop trigger if exists user_ai_connections_touch on public.user_ai_connections;
 create trigger user_ai_connections_touch before update on public.user_ai_connections
@@ -184,19 +183,26 @@ end $$;
 revoke all on function public.delete_user_ai_connection(text) from public, anon;
 grant execute on function public.delete_user_ai_connection(text) to authenticated;
 
--- The decrypted key, for server-side agent runs only. Never callable from a browser session.
-create or replace function public.get_user_ai_secret(p_user_id uuid, p_provider text) returns text
+-- The decrypted key, for server-side agent runs only. Like the scheduled jobs, the server calls
+-- this with the public key and the cron secret (checked against alert_cron_keys by
+-- alert_cron_ok), so production needs no service-role key. Without the right secret it refuses
+-- before reading Vault. Signed-in browser sessions cannot call it at all.
+drop function if exists public.get_user_ai_secret(uuid, text);
+create or replace function public.get_user_ai_secret(p_secret text, p_user_id uuid, p_provider text) returns text
 language plpgsql stable security definer set search_path = public, vault as $$
 declare k text;
 begin
+  if not public.alert_cron_ok(p_secret) then
+    raise exception 'not allowed' using errcode = 'insufficient_privilege';
+  end if;
   select d.decrypted_secret into k
     from public.user_ai_connections c
     join vault.decrypted_secrets d on d.id = c.vault_secret_id
     where c.user_id = p_user_id and c.provider = p_provider;
   return k;
 end $$;
-revoke all on function public.get_user_ai_secret(uuid, text) from public, anon, authenticated;
-grant execute on function public.get_user_ai_secret(uuid, text) to service_role;
+revoke all on function public.get_user_ai_secret(text, uuid, text) from public, authenticated;
+grant execute on function public.get_user_ai_secret(text, uuid, text) to anon;
 
 ------------------------------------------------------------------------------------------
 -- 3. Where a job came from, and how sure an answer is
