@@ -60,3 +60,57 @@ test("on a phone the top bar fits on one line and the menu stays on screen", asy
   expect(menu.x + menu.width).toBeLessThanOrEqual(375);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
+
+// Every signed-in page is reachable from the menus: the search pages sit in the top bar on wide
+// screens and move into the account menu on a phone; the CV download and saved answers are always in it.
+test("the menus link every page, on wide screens and on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page, await newUser());
+  await page.goto("/account");
+  await page.waitForLoadState("networkidle");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const button = nav.getByRole("button", { name: "Your profile and account" });
+  // Find jobs is linked only while job discovery is on (JOB_SOURCES_ENABLED=1; off in CI).
+  const discoveryOn = (await page.request.get("/sources", { maxRedirects: 0 })).status() === 200;
+  if (!discoveryOn) await expect(nav.getByRole("link", { name: "Find jobs", exact: true })).toHaveCount(0);
+  const pages: [string, RegExp, string][] = [
+    ...(discoveryOn ? [["Find jobs", /\/sources$/, "Find jobs"] as [string, RegExp, string]] : []),
+    ["Tasks", /\/tasks$/, "Tasks"],
+    ["Contacts", /\/contacts$/, "Contacts"],
+    ["Alerts", /\/alerts$/, "Alerts"],
+  ];
+
+  await test.step("wide: search pages in the top bar", async () => {
+    for (const [label, url, heading] of pages) {
+      await nav.getByRole("link", { name: label, exact: true }).click();
+      await expect(page).toHaveURL(url);
+      await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible();
+    }
+    // Hidden copies in the account menu are skipped by the keyboard.
+    await button.focus();
+    await page.keyboard.press("ArrowUp");
+    await expect(page.getByRole("menuitem", { name: "Sign out" })).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(page.getByRole("menuitem", { name: "Settings" })).toBeFocused();
+    await page.keyboard.press("Escape");
+  });
+
+  await test.step("CV and saved answers are in the account menu", async () => {
+    // With no approved profile yet, the CV link goes to the profile page.
+    await button.click();
+    await page.getByRole("menuitem", { name: "Download CV (Word)" }).click();
+    await expect(page).toHaveURL(/\/profile$/);
+    await button.click();
+    await page.getByRole("menuitem", { name: "Saved answers" }).click();
+    await expect(page).toHaveURL(/\/answers$/);
+  });
+
+  await test.step("phone: search pages move into the account menu", async () => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(nav.getByRole("link", { name: "Tasks", exact: true })).toBeHidden();
+    expect((await nav.boundingBox())!.height).toBeLessThan(70);
+    await button.click();
+    await page.getByRole("menuitem", { name: "Contacts" }).click();
+    await expect(page).toHaveURL(/\/contacts$/);
+  });
+});
