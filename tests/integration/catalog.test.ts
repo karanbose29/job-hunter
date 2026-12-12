@@ -100,6 +100,10 @@ describe("Jobs for you", () => {
     expect(mine.map((r) => [r.title, r.match_level, r.from_catalog, r.source_id])).toEqual([["Senior Product Manager", "meets", true, null]]);
     // Fresh for an hour with the same profile, so viewing again does no work.
     expect(await deliverForMe(pm)).toBe(0);
+    // Just after the list was read, it delivers again regardless.
+    const before = (await pm.supabase.from("catalog_deliveries").select("delivered_at").single()).data!.delivered_at;
+    await deliverForMe(pm, { force: true });
+    expect((await pm.supabase.from("catalog_deliveries").select("delivered_at").single()).data!.delivered_at).not.toBe(before);
 
     // Without desired roles nothing is delivered.
     const none = await makeUser();
@@ -195,7 +199,8 @@ describe("Jobs for you", () => {
 
   it("reads the list when a candidate opens Find jobs after a missed daily run", async () => {
     const u = await makeUser();
-    await onlyOursDue(); // the others were just read, so the list is fresh
+    // Every company read recently: nothing to do.
+    await admin.from("catalog_companies").update({ last_checked_at: new Date().toISOString(), check_open: false }).neq("id", randomUUID());
     expect(await fillCatalogIfStale(u, anon, SECRET, 5_000, serve(board, []))).toBe(false);
     expect(await fillCatalogIfStale(u, anon, undefined)).toBe(false);
     // Nothing read for two days: it reads now (here only our synthetic board answers).
@@ -203,5 +208,10 @@ describe("Jobs for you", () => {
     await admin.from("catalog_companies").update({ last_checked_at: old, check_open: false }).neq("id", randomUUID());
     expect(await fillCatalogIfStale(u, anon, SECRET, 5_000, serve(board, [posting("pm-9", "Product Manager")]))).toBe(true);
     expect((await admin.from("catalog_jobs").select("id").eq("company_id", companyId).eq("external_id", "pm-9")).data).toHaveLength(1);
+    // One company never read (a first read that ran out of time): the next visit reads it.
+    await admin.from("catalog_companies").update({ last_checked_at: new Date().toISOString(), check_open: false }).neq("id", companyId);
+    await admin.from("catalog_companies").update({ last_checked_at: null }).eq("id", companyId);
+    expect(await fillCatalogIfStale(u, anon, SECRET, 5_000, serve(board, [posting("pm-10", "Product Manager")]))).toBe(true);
+    expect((await admin.from("catalog_jobs").select("id").eq("company_id", companyId).eq("external_id", "pm-10")).data).toHaveLength(1);
   });
 });

@@ -122,17 +122,17 @@ const VIEW_FRESH_MS = 60 * 60 * 1000;
 
 /**
  * Bring the signed-in candidate's jobs for you up to date, when their last delivery is over an
- * hour old or used an older profile. Returns how many jobs were added (0 when it was fresh, or
+ * hour old or used an older profile, or always with `force` (just after the list was read). Returns how many jobs were added (0 when it was fresh, or
  * there is no approved profile).
  */
-export async function deliverForMe(ctx: Ctx): Promise<number> {
+export async function deliverForMe(ctx: Ctx, o: { force?: boolean } = {}): Promise<number> {
   const last = await ctx.supabase.from("catalog_deliveries").select("profile_version, delivered_at").eq("user_id", ctx.userId).maybeSingle();
   if (last.error) throw new Error("load delivery: " + last.error.message);
   const latest = await ctx.supabase.from("profile_versions").select("id").eq("user_id", ctx.userId).eq("status", "approved")
     .order("version", { ascending: false }).limit(1).maybeSingle();
   if (latest.error) throw new Error("load profile: " + latest.error.message);
   if (!latest.data) return 0;
-  if (last.data && last.data.profile_version === latest.data.id && Date.now() - Date.parse(last.data.delivered_at) < VIEW_FRESH_MS) return 0;
+  if (!o.force && last.data && last.data.profile_version === latest.data.id && Date.now() - Date.parse(last.data.delivered_at) < VIEW_FRESH_MS) return 0;
   const inputs = await ctx.supabase.rpc("catalog_inputs");
   if (inputs.error) throw new Error("catalog inputs: " + inputs.error.message);
   if (!inputs.data) return 0;
@@ -154,20 +154,23 @@ export const DETAILS_MAX = 6000;
 export const detailRows = (postings: Posting[]) =>
   postings.map((p) => ({ external_id: p.external_id, details: p.description.replace(/\s+/g, " ").trim().slice(0, DETAILS_MAX) }));
 
-/** If the company list has not been read for this long (the daily run failed, or never ran), it is read when a candidate opens Find jobs. */
+/** A company not read for this long (the daily run failed, or never ran), or never read, is read when a candidate opens Find jobs. */
 const STALE_MS = 26 * 60 * 60 * 1000;
 
 /**
- * Make sure there are jobs to match: when no company on the list has been read in the last 26
- * hours, read the list now (up to `budgetMs`), as the daily run would. Uses the same cron secret
- * as the daily run, on the server only. Returns whether a read ran.
+ * Make sure there are jobs to match: when any company on the list has never been read, or not in
+ * the last 26 hours, read the companies due now (up to `budgetMs`), as the daily run would. What
+ * does not fit is read on the next visit. Uses the same cron secret as the daily run, on the
+ * server only. Returns whether a read ran.
  */
 export async function fillCatalogIfStale(ctx: Ctx, anon: SupabaseClient, secret: string | undefined, budgetMs = 15_000, fetcher?: Fetcher): Promise<boolean> {
   if (!secret) return false;
-  const last = await ctx.supabase.from("catalog_companies").select("last_checked_at").eq("active", true)
-    .not("last_checked_at", "is", null).order("last_checked_at", { ascending: false }).limit(1).maybeSingle();
-  if (last.error) throw new Error("load catalog: " + last.error.message);
-  if (last.data && Date.now() - Date.parse(last.data.last_checked_at as string) < STALE_MS) return false;
+  const oldest = await ctx.supabase.from("catalog_companies").select("last_checked_at").eq("active", true)
+    .order("last_checked_at", { ascending: true, nullsFirst: true }).limit(1).maybeSingle();
+  if (oldest.error) throw new Error("load catalog: " + oldest.error.message);
+  if (!oldest.data) return false;
+  const at = oldest.data.last_checked_at as string | null;
+  if (at && Date.now() - Date.parse(at) < STALE_MS) return false;
   await runCatalog({ anon, secret, fetcher, readBudgetMs: budgetMs, deliverBudgetMs: 0 });
   return true;
 }
