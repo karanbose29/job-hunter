@@ -1,6 +1,6 @@
 import { maybe, type Ctx } from "./types";
 
-const TABLES = ["account_deletions", "accounts", "profile_versions", "cv_documents", "jobs", "applications", "application_events", "notes", "assessments", "handoff_requests", "document_versions", "job_sources", "found_jobs", "saved_answers", "message_drafts", "contacts", "application_contacts", "tasks", "alert_settings", "alert_deliveries", "catalog_deliveries"] as const;
+const TABLES = ["account_deletions", "accounts", "profile_versions", "cv_documents", "jobs", "applications", "application_events", "notes", "assessments", "handoff_requests", "document_versions", "job_sources", "found_jobs", "saved_answers", "message_drafts", "contacts", "application_contacts", "tasks", "alert_settings", "alert_deliveries", "catalog_deliveries", "user_ai_connections"] as const;
 /** Tables whose rows have no created_at; ordered by this column instead. */
 const ORDER_BY: Record<string, string> = { account_deletions: "requested_at", found_jobs: "first_seen_at", catalog_deliveries: "delivered_at" };
 const PAGE = 500;
