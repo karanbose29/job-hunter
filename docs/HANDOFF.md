@@ -14,22 +14,23 @@ it on job-hunter.tech).
   export (all rows, with 24-hour links to original CV files), account deletion. Google and
   LinkedIn buttons appear only after the founder sets up those providers (DEPLOYMENT.md).
 - Verified live: sign-up, email confirmation, sign-in (10 Dec); signed-in profile page (11 Dec).
-  Nothing else has been exercised on the live site.
+  Stage B pages were opened signed in on 12 Dec (below); no live journey has been run end to end.
 
-## Ready for review, not merged (stacked pull requests, merge in this order)
+## Live on 12 December 2026 (version `7d31ab7`)
 
-| PR | Recheck item | Migration (not applied live) | Must ship together? |
-|---|---|---|---|
-| #14 | R1: AI handoff requests are saved; replies must name theirs | `20261211140000_handoff_requests` | Apply, then merge |
-| #15 | R2: uploads admitted before parsing; parsing in a killable worker; failures never stored | `20261211150000_upload_admission` | Yes: the old upload code stops working once applied. Apply and merge within minutes |
-| #16 | R3: every list pages; failed reads show an error with "Try again" | none | — |
-| #17 | R4: account deletion is recorded, locks the account and resumes | `20261211160000_account_deletion` | Yes: the old deletion code stops working once applied |
-| #18 | R5: "Confirm I submitted"; snooze; atomic job edit, document use and confirmation | `20261211170000_confirmation_and_atomic_writes` | Apply, then merge |
-| #19 | R6: health check, redacted error logs, these documents | none | — |
+All database changes through `20261212250000_scheduled_board_checks` are applied live (dry run, founder approval, apply, `migration list --remote` matched). Stage B is merged to `main` (#24 to #31) and deployed.
 
-All have passed CI (lint, types, unit, build, database and browser tests on local Supabase).
-Applying all four migrations, then merging #14 to #19 in one sitting, avoids every
-mixed-version window. See DEPLOYMENT.md, "Releasing the closure stack".
+| Feature | State on job-hunter.tech |
+|---|---|
+| Job discovery, `/sources` (B2) with explained matching (B3) | **On** (`JOB_SOURCES_ENABLED=1`, Production) |
+| Daily job-board re-check, `/api/cron/boards`, 03:00 UTC | **On**: `CRON_SECRET` set in Vercel, its hash in `alert_cron_keys`; endpoint verified with the secret (and 401 without) |
+| Complete CV, `/cv` and on job pages (B3) | On |
+| Saved answers `/answers`, message drafts on job pages (B3) | On |
+| Contacts `/contacts`, people and tasks on job pages, `/tasks` (B1) | On |
+| Alerts page `/alerts` (B4) | On |
+| Alert emails, `/api/cron/alerts`, 03:30 UTC (B4) | **Off**: needs a sending-only Resend key, `RESEND_API_KEY`, `APP_URL` and `ALERTS_EMAIL_ENABLED=1` (DEPLOYMENT.md, "Alert emails"); answers `{"ok":true,"off":true}` |
+
+Checked signed in, read-only, on 12 Dec: `/alerts`, `/tasks`, `/contacts`, `/answers`, `/track`, `/cv?format=txt`, and `/sources` after the flag. None of these pages has a menu link yet; navigation belongs to the design work.
 
 ## Known gaps
 
@@ -40,20 +41,22 @@ mixed-version window. See DEPLOYMENT.md, "Releasing the closure stack".
 - Backup restore has not been tested. Which backups the current Supabase plan keeps, and for how
   long, has not been checked; the restore procedure in DEPLOYMENT.md works from a manual dump
   either way.
-- Monitoring is the `/health` endpoint and redacted server-error logs (after #19); no
-  uptime monitor is subscribed yet.
-- CV parsing and the fit check are rule-based; unusual layouts need manual correction, and the
-  checks can miss problems. The CV output is a sheet of approved wording changes, not a complete
-  rewritten CV.
-- Job discovery (B2) is built but switched off on the live site (`JOB_SOURCES_ENABLED`); its database change is not applied live. Built but not live: matching, complete CV, answers and drafts, contacts and tasks (B1 to B3 PRs). Alerts (B4) built with email sending off. Scheduled job-board re-checks built, off. Not built (Stage B): Gmail sync, billing, MCP access.
+- Monitoring is the `/health` endpoint and redacted server-error logs; no uptime monitor is
+  subscribed yet. Vercel lists the two daily jobs as "Cron Jobs (Legacy)" and suggests moving
+  them to Schedules; they run as they are.
+- CV parsing, the fit check and matching are rule-based; unusual layouts need manual correction,
+  and the checks can miss problems. The complete CV is assembled from approved facts and accepted
+  wording only (Word and text; no PDF).
+- Not built: Gmail sync, billing, MCP access. Alert emails are built but off (above).
 
 ## Founder decisions and approvals needed
 
-1. Apply the four migrations to the live database and merge #14 to #19 (one sitting).
+1. Alert emails: approve a sending-only Resend key and `ALERTS_EMAIL_ENABLED=1` (DEPLOYMENT.md, "Alert emails"), if wanted now.
 2. Turn on branch protection for `main` (settings in DEPLOYMENT.md).
 3. Previews: a second free Supabase project, or turn previews off.
 4. Hosting plan before launch (Vercel Pro is about US$20/month), and whether to pay for a
    Supabase plan with backups (needed for a real restore test).
 5. Set up Google and LinkedIn sign-in in those providers' consoles (DEPLOYMENT.md), if wanted.
 
-After step 1, run the hosted reviewer journey (REVIEWER_JOURNEY.md) with a synthetic account.
+Next: run the hosted reviewer journey (REVIEWER_JOURNEY.md) with a synthetic account, now
+including Find jobs, contacts, tasks and alerts.
