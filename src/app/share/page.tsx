@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
+import { InstallApp } from "@/components/InstallApp";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireUser } from "@/lib/auth";
 import { readShared } from "@/lib/share";
@@ -24,9 +25,10 @@ export default async function SharePage({ searchParams }: PageProps<"/share">) {
       {nothing ? (
         <div className="card space-y-3">
           <p>Seen a job in LinkedIn, Naukri or another app? Send it here with the Share button, and it lands on your board.</p>
+          <InstallApp />
           <h2 className="text-base">On Android</h2>
           <ol className="list-decimal pl-5 space-y-1">
-            <li>Open job-hunter.tech in Chrome, tap the ⋮ menu, then <strong>Add to Home screen</strong> (or <strong>Install app</strong>).</li>
+            <li>In Chrome, tap <strong>Install app</strong> here. If no button shows, tap the ⋮ menu, scroll down past Translate, and tap <strong>Add to Home screen</strong>, then <strong>Install</strong>.</li>
             <li>In the other app, open a job, tap <strong>Share</strong> and choose <strong>Job Hunter</strong>.</li>
             <li>Check the title and company, and tap <strong>Save to board</strong>.</li>
           </ol>

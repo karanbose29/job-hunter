@@ -9,8 +9,9 @@ export const maxDuration = 60;
 
 /**
  * Daily job run, called by Vercel Cron with `Authorization: Bearer $CRON_SECRET`, half an hour
- * before alert emails: reads Job Hunter's company list and delivers matched jobs to candidates
- * (about 30 s), then re-checks boards candidates follow (about 10 s), inside the 60 s limit. Does nothing unless JOB_SOURCES_ENABLED=1; the
+ * before alert emails: reads Job Hunter's company list with each posting's text (up to 25 s) and
+ * delivers matched jobs to candidates (up to 8 s), then re-checks boards candidates follow (about
+ * 10 s), inside the 60 s limit. Does nothing unless JOB_SOURCES_ENABLED=1; the
  * same secret must be registered in the database (alert_cron_keys).
  */
 export async function GET(req: Request) {
@@ -19,7 +20,7 @@ export async function GET(req: Request) {
   if (!sourcesEnabled()) return Response.json({ ok: true, off: true });
   try {
     const anon = anonClient();
-    const catalog = await runCatalog({ anon, secret, readBudgetMs: 18_000, deliverBudgetMs: 8_000 });
+    const catalog = await runCatalog({ anon, secret, readBudgetMs: 25_000, deliverBudgetMs: 8_000 });
     const boards = await runBoardChecks({ anon, secret, budgetMs: 10_000 });
     return Response.json({ ok: true, ...boards, catalog });
   } catch (e) {

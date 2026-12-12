@@ -1,17 +1,21 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Flash } from "@/components/Flash";
+import { InstallApp } from "@/components/InstallApp";
 import { Pager } from "@/components/Pager";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireUser } from "@/lib/auth";
 import { PROVIDER_LABEL } from "@/lib/sources/boards";
 import { listFound, listSources, refreshMatches, sourcesEnabled, type FeedFilter, type FoundJob, type JobSource } from "@/lib/services/sources";
-import { MATCH_LABEL, type Criterion } from "@/lib/fit/match";
-import { deliverForMe, hasDesiredRoles } from "@/lib/services/catalog";
+import { MATCH_LABEL, hasRoles, type Criterion } from "@/lib/fit/match";
+import { deliverForMe, fillCatalogIfStale } from "@/lib/services/catalog";
+import { anonClient } from "@/lib/supabase/anon";
 import { getApprovedProfile } from "@/lib/services/profile";
 import { addSourceAction, checkSourceAction, dismissAction, removeSourceAction, saveFoundAction } from "./actions";
 
 export const metadata = { title: "Find jobs · Job Hunter" };
+// The first visit after a missed daily run reads the company list (up to 20 s).
+export const maxDuration = 60;
 
 const SHOW: { key: NonNullable<FeedFilter["show"]>; label: string }[] = [
   { key: "open", label: "Open" }, { key: "saved", label: "Saved" }, { key: "dismissed", label: "Hidden" }, { key: "gone", label: "No longer listed" },
@@ -36,7 +40,9 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
   // Jobs for you and matching are conveniences: if they cannot run (for example during account
   // deletion), the list still shows.
   const profile = await getApprovedProfile(c);
-  await deliverForMe(c).catch((e) => console.error("[jobs for you]", e instanceof Error ? e.message.replace(/[0-9a-f-]{36}/gi, "<id>") : "unknown"));
+  const log = (what: string) => (e: unknown) => console.error(`[${what}]`, e instanceof Error ? e.message.replace(/[0-9a-f-]{36}/gi, "<id>") : "unknown");
+  if (profile) await fillCatalogIfStale(c, anonClient(), process.env.CRON_SECRET, 20_000).catch(log("company list"));
+  await deliverForMe(c).catch(log("jobs for you"));
   const matching = await refreshMatches(c).catch(() => ({ profileVersion: null, stale: 0, failed: true as const }));
   const [sources, feed, companies] = await Promise.all([
     listSources(c),
@@ -44,7 +50,7 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
     supabase.from("catalog_companies").select("id", { count: "exact", head: true }).eq("active", true),
   ]);
   const companyCount = companies.count ?? 0;
-  const needsRoles = profile !== null && !hasDesiredRoles(profile.preferences);
+  const needsRoles = profile !== null && !hasRoles(profile.preferences, profile.data);
   const filtered = Boolean(filter.q || filter.source || match || show !== "open");
   const bySource = new Map(sources.map((s) => [s.id, s]));
   const here = (() => {
@@ -58,14 +64,15 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
     <section className="space-y-6">
       <div>
         <h1>Find jobs</h1>
-        <p className="hint">Open roles from {companyCount} hiring companies, matched to the roles in your profile. New ones arrive every morning. Save the ones you want; you apply on the company&apos;s own site.</p>
+        <p className="hint">Open roles from {companyCount} hiring companies, matched to the roles and skills in your profile. New ones arrive every morning. Save the ones you want; you apply on the company&apos;s own site.</p>
       </div>
       <Flash ok={sp.ok} err={sp.err} />
+      <InstallApp />
       {!profile && (
         <p className="notice notice-warn">Approve your <Link href="/profile" className="link">profile</Link>, with the roles you want, and matching jobs will appear here.</p>
       )}
       {needsRoles && (
-        <p className="notice notice-warn">Add the roles you want to your <Link href="/profile" className="link">profile preferences</Link> (for example &quot;Product Manager, Program Manager&quot;) and approve it. Jobs are picked by those roles.</p>
+        <p className="notice notice-warn">Add a headline or the roles you want to your <Link href="/profile" className="link">profile</Link> (for example &quot;Product Manager, Program Manager&quot;) and approve it. Jobs are picked by those roles and your skills.</p>
       )}
 
       <section aria-labelledby="found" className="space-y-3">
@@ -167,6 +174,9 @@ function FoundRow({ f, source, back }: { f: FoundJob; source?: JobSource; back: 
         <span className="hint text-sm">Found {date(f.first_seen_at)}{f.published_at ? ` · posted ${date(f.published_at)}` : ""}</span>
       </div>
       <p className="text-sm">{f.company}{facts.length ? ` · ${facts.join(" · ")}` : ""}</p>
+      {f.match?.skills && f.match.skills.length > 0 && (
+        <p className="text-sm"><span className="text-ok font-medium">Your skills it asks for:</span> {f.match.skills.slice(0, 6).join(", ")}{f.match.skills.length > 6 ? ` +${f.match.skills.length - 6} more` : ""}</p>
+      )}
       {f.match && <MatchLine m={f.match} />}
       {f.summary && <p className="text-sm hint line-clamp-3">{f.summary}</p>}
       {f.gone_at && <p className="text-sm notice notice-warn">No longer listed on the board since {date(f.gone_at)}.</p>}

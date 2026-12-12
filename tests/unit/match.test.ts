@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchPosting, parsePay, rolePhrases, type PostingFacts } from "@/lib/fit/match";
+import { matchPosting, parsePay, rolePhrases, skillsIn, type PostingFacts } from "@/lib/fit/match";
 import { emptyProfile, preferencesSchema, type Preferences } from "@/lib/profile";
 
 const profile = { ...emptyProfile(), location: "Bengaluru" };
@@ -26,7 +26,7 @@ describe("B3 matching", () => {
   it("meets when role, place, arrangement and pay all match", () => {
     const m = matchPosting(job(), profile, prefs());
     expect(m.level).toBe("meets");
-    expect(m.criteria.map((c) => c.result)).toEqual(["meets", "meets", "meets", "meets"]);
+    expect(m.criteria.map((c) => c.result)).toEqual(["meets", "meets", "meets", "meets", "unknown"]); // the profile lists no skills
     expect(m.to_check).toBe(0);
   });
 
@@ -51,11 +51,11 @@ describe("B3 matching", () => {
 
   it("keeps unknowns unknown and counts them as things to check, not matches", () => {
     const m = matchPosting(job({ location: null, workplace: null, compensation: null }), profile, prefs());
-    expect(m.criteria.slice(1).map((c) => c.result)).toEqual(["unknown", "unknown", "unknown"]);
+    expect(m.criteria.slice(1, 4).map((c) => c.result)).toEqual(["unknown", "unknown", "unknown"]);
     expect(m.level).toBe("meets");
     expect(m.to_check).toBe(3);
     const blank = matchPosting(job(), profile, preferencesSchema.parse({}));
-    expect(blank.criteria.map((c) => c.result)).toEqual(["unknown", "meets", "unknown", "unknown"]);
+    expect(blank.criteria.map((c) => c.result)).toEqual(["unknown", "meets", "unknown", "unknown", "unknown"]);
     expect(blank.level).toBe("partly");
   });
 
@@ -64,8 +64,8 @@ describe("B3 matching", () => {
     expect(crit(matchPosting(job({ location: "Remote (India)", workplace: "remote" }), profile, prefs()), "Location").result).toBe("meets");
     // Remote within another country is ruled out for someone looking in India; with no country stated it is to check.
     const us = crit(matchPosting(job({ location: "Remote (US)", workplace: "remote" }), profile, prefs()), "Location");
-    expect(us.result).toBe("misses");
-    expect(us.note).toMatch(/Remote only within US/);
+    expect(us.result).toBe("unknown");
+    expect(us.note).toMatch(/Remote, based in US .*Check that they hire from India/);
     expect(crit(matchPosting(job({ location: "Remote", workplace: "remote" }), profile, prefs()), "Location").result).toBe("unknown");
     expect(crit(matchPosting(job({ location: "Remote - APAC", workplace: "remote" }), profile, prefs()), "Location").result).toBe("unknown");
     expect(crit(matchPosting(job({ location: "Pune" }), profile, prefs({ locations: "" })), "Location").result).toBe("misses");
@@ -76,5 +76,35 @@ describe("B3 matching", () => {
     expect(crit(matchPosting(job({ workplace: "onsite" }), profile, prefs()), "Work arrangement").result).toBe("misses");
     expect(crit(matchPosting(job({ workplace: "onsite" }), profile, prefs({ work_arrangement: "any" })), "Work arrangement").result).toBe("meets");
     expect(crit(matchPosting(job(), profile, prefs({ work_arrangement: "" })), "Work arrangement").result).toBe("unknown");
+  });
+});
+
+describe("Skills check", () => {
+  const skilled = { ...profile, skills: ["SQL", "A/B testing", "C++", "R", "Go", "Stakeholder management"] };
+  const long = (s: string) => s + " " + "Lorem ipsum dolor sit amet. ".repeat(20);
+
+  it("finds skills as whole phrases, ignoring case and a plural, with short skills matched exactly", () => {
+    expect(skillsIn("We use sql, run a/b testing and write C++ daily. Stakeholder  management matters.", skilled.skills))
+      .toEqual(["SQL", "A/B testing", "C++", "Stakeholder management"]);
+    expect(skillsIn("Let's go! Our R&D team", ["Go", "R"])).toEqual(["R"]);
+    expect(skillsIn("Experience with Go and R required", ["Go", "R"])).toEqual(["Go", "R"]);
+    expect(skillsIn("NoSQL stores", ["SQL"])).toEqual([]);
+  });
+
+  it("meets with three skills, partly with one or two, and is shown apart from the preferences", () => {
+    const m = matchPosting(job({ text: long("SQL, A/B testing and stakeholder management.") }), skilled, prefs());
+    expect(crit(m, "Skills").result).toBe("meets");
+    expect(m.skills).toEqual(["SQL", "A/B testing", "Stakeholder management"]);
+    expect(m.level).toBe("meets");
+    expect(crit(matchPosting(job({ text: long("SQL only.") }), skilled, prefs()), "Skills").result).toBe("partly");
+  });
+
+  it("never lowers the match: no skills in the full text is noted, a short summary is one to check", () => {
+    const none = matchPosting(job({ text: long("Nothing relevant.") }), skilled, prefs());
+    expect(crit(none, "Skills").result).toBe("misses");
+    expect(none.level).toBe("meets");
+    expect(none.to_check).toBe(0);
+    expect(crit(matchPosting(job({ text: "Short summary." }), skilled, prefs()), "Skills").result).toBe("unknown");
+    expect(crit(matchPosting(job(), profile, prefs()), "Skills").note).toMatch(/Add skills/);
   });
 });

@@ -1,16 +1,16 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { matchPosting, rolePhrases, type Match, type PostingFacts } from "@/lib/fit/match";
+import { matchPosting, rolePhrases, rolesFor, type Match, type PostingFacts } from "@/lib/fit/match";
 import { preferencesSchema, profileDataSchema } from "@/lib/profile";
-import { BoardError, fetchBoard, type FeedProvider, type Fetcher } from "@/lib/sources/boards";
+import { BoardError, fetchBoard, type FeedProvider, type Fetcher, type Posting } from "@/lib/sources/boards";
 import { postingRows } from "./sources";
 import type { Ctx } from "./types";
 
 /**
  * Jobs for you. Job Hunter keeps a list of hiring companies (catalog_companies) and reads their
- * public job boards once a day. Postings whose title contains a role the candidate wants (seniority
- * aside), and that nothing in their preferences rules out, are copied into the candidate's own list of found jobs,
- * so they need not follow any board. Matching is the same explained, rule-based check as for
- * followed boards (src/lib/fit/match.ts).
+ * public job boards once a day. Postings with a role the candidate wants, or a related role that
+ * asks for their skills, and that nothing in their preferences rules out, are copied into the
+ * candidate's own list of found jobs, so they need not follow any board. Matching is the same
+ * explained, rule-based check as for followed boards (src/lib/fit/match.ts).
  */
 
 export type CatalogInputs = {
@@ -23,51 +23,98 @@ export type CatalogInputs = {
 /** At most this many jobs are delivered to one candidate in one go (the database caps a call at 200). */
 export const DELIVER_MAX = 200;
 
-/**
- * Which catalog postings to give a candidate: the title must contain a role they want, as a phrase
- * (a related title, such as Product Analyst or Product Marketing Manager for Product Manager, is
- * not enough for a feed that arrives on its own), the place must clearly suit them (their own
- * place, or remote open to India), and nothing may rule the posting out. Full matches first, then newest (inputs come newest first).
- */
 const words = (t: string) => t.toLowerCase().replace(/[^a-z0-9+#]+/g, " ").trim().split(" ").filter(Boolean);
+const LEADING_SENIORITY = new Set(["senior", "sr", "junior", "jr", "lead", "principal", "staff", "associate"]);
 
 /**
  * Whether the title contains one of the wanted roles as a phrase, in order: "Senior Product
- * Manager II" contains "Product Manager"; "Product Marketing Manager" does not.
+ * Manager II" contains "Product Manager"; "Product Marketing Manager" does not. Seniority words at
+ * the start of a wanted role are left out, so "Senior Product Manager" also finds "Product Manager".
  */
 export function titleHasRole(title: string, desiredRoles: string): boolean {
   const t = words(title);
   return rolePhrases(desiredRoles).some((phrase) => {
     const p = words(phrase);
+    while (p.length > 1 && LEADING_SENIORITY.has(p[0])) p.shift();
     return p.length > 0 && t.some((_, i) => p.every((w, j) => t[i + j] === w));
   });
 }
 
-/** A remote posting open to India: it says India, or names no place, or a region that can include it. */
-const OPEN_REMOTE = /^[\s\W]*(remote|anywhere|worldwide|global|apac|asia|asia pacific)([\s\W]+(remote|anywhere|worldwide|global|apac|asia|asia pacific|hybrid|first|friendly))*[\s\W]*$/i;
+/**
+ * A related title, with every word of a wanted role but not as one phrase (Product Marketing
+ * Manager, Manager of Product Operations for Product Manager), is picked only when the posting
+ * mentions at least this many of the candidate's skills.
+ */
+export const RELATED_MIN_SKILLS = 3;
 
-/** For the feed, the place must clearly suit the candidate: their own place, or remote open to India. */
-function placeSuits(location: string | null, match: Match): boolean {
+const isRemote = (p: PostingFacts) => p.workplace === "remote" || /\b(remote|anywhere|worldwide|global)\b/i.test(p.location ?? "");
+
+/**
+ * Postings worth a closer look, from title and place alone: the title has a wanted role or a
+ * related one, and the place is the candidate's own or remote (anywhere in the world). Their text
+ * is then read for the skills check.
+ */
+export function shortlist(inputs: CatalogInputs): string[] {
+  const profile = profileDataSchema.parse(inputs.data);
+  const prefs = { ...preferencesSchema.parse(inputs.preferences ?? {}), desired_roles: rolesFor(inputs.preferences, inputs.data) };
+  if (!prefs.desired_roles) return [];
+  return inputs.postings.filter((p) => {
+    const m = matchPosting(p, profile, prefs);
+    return m.level !== "misses" && (m.criteria[0].result === "meets" || titleHasRole(p.title, prefs.desired_roles)) && placeSuits(p, m);
+  }).map((p) => p.id);
+}
+
+/** The place must suit the candidate: their own place, or remote anywhere (eligibility shown as to check). */
+function placeSuits(p: PostingFacts, match: Match): boolean {
   const where = match.criteria.find((c) => c.topic === "Location");
   if (where?.result === "meets") return true;
-  return where?.result === "unknown" && OPEN_REMOTE.test(location ?? "");
+  return where?.result === "unknown" && isRemote(p);
 }
 
-export function pickForCandidate(inputs: CatalogInputs): { id: string; level: Match["level"]; match: Match }[] {
+/**
+ * Which catalog postings to give a candidate. A title with a wanted role (as a phrase) is picked;
+ * a related title (every word of the role, not as a phrase) only when the posting mentions at
+ * least three of the candidate's skills, and it is shown as related. The place must suit them and
+ * nothing in their preferences may rule it out. Full matches first, then their own place before
+ * remote elsewhere, then the most skills mentioned, then newest (inputs come newest first).
+ */
+export function pickForCandidate(inputs: CatalogInputs, texts: Map<string, string> = new Map()): { id: string; level: Match["level"]; match: Match }[] {
   const profile = profileDataSchema.parse(inputs.data);
-  const prefs = preferencesSchema.parse(inputs.preferences ?? {});
-  const picked = inputs.postings
-    .filter((p) => titleHasRole(p.title, prefs.desired_roles))
-    .map((p) => ({ id: p.id, location: p.location, match: matchPosting(p, profile, prefs) }))
-    .filter(({ match, location }) => match.level !== "misses" && match.criteria[0].result === "meets" && placeSuits(location, match))
-    .map(({ id, match }) => ({ id, level: match.level, match }));
+  const prefs = { ...preferencesSchema.parse(inputs.preferences ?? {}), desired_roles: rolesFor(inputs.preferences, inputs.data) };
+  if (!prefs.desired_roles) return [];
+  const picked: { p: (typeof inputs.postings)[number]; i: number; match: Match }[] = [];
+  inputs.postings.forEach((p, i) => {
+    const match = matchPosting({ ...p, text: texts.get(p.id) ?? p.text ?? null }, profile, prefs);
+    if (match.level === "misses" || !placeSuits(p, match)) return;
+    // The role as a phrase is enough, whatever the seniority ("Product Manager II" for "Senior Product Manager", shown as partly).
+    if (titleHasRole(p.title, prefs.desired_roles)) { picked.push({ p, i, match }); return; }
+    if (match.criteria[0].result !== "meets") return;
+    const skills = match.skills ?? [];
+    if (skills.length < RELATED_MIN_SKILLS) return;
+    const criteria = match.criteria.map((c, k) => (k === 0 ? { ...c, result: "partly" as const, note: `Related to a role you want, not the same title. Picked because it asks for ${skills.length} of your skills.` } : c));
+    picked.push({ p, i, match: { ...match, criteria, level: "partly" } });
+  });
   const rank = (l: Match["level"]) => (l === "meets" ? 0 : 1);
-  return picked.map((p, i) => ({ p, i })).sort((a, b) => rank(a.p.level) - rank(b.p.level) || a.i - b.i).map(({ p }) => p).slice(0, DELIVER_MAX);
+  const local = (m: Match) => (m.criteria[1].result === "meets" ? 0 : 1);
+  return picked
+    .sort((a, b) => rank(a.match.level) - rank(b.match.level) || local(a.match) - local(b.match)
+      || (b.match.skills?.length ?? 0) - (a.match.skills?.length ?? 0) || a.i - b.i)
+    .slice(0, DELIVER_MAX)
+    .map(({ p, match }) => ({ id: p.id, level: match.level, match }));
 }
 
-/** Whether the candidate has said which roles they want; without that nothing can be delivered. */
-export function hasDesiredRoles(preferences: unknown): boolean {
-  return preferencesSchema.parse(preferences ?? {}).desired_roles.trim().length > 0;
+/** At most this many shortlisted postings have their text read for one candidate. */
+const TEXT_MAX = 800;
+const TEXT_CHUNK = 100;
+
+/** Read the text of shortlisted postings, `TEXT_CHUNK` at a time, with the given reader. */
+async function textsFor(ids: string[], read: (chunk: string[]) => Promise<{ id: string; details: string }[]>): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const list = ids.slice(0, TEXT_MAX);
+  for (let i = 0; i < list.length; i += TEXT_CHUNK) {
+    for (const r of await read(list.slice(i, i + TEXT_CHUNK))) out.set(r.id, r.details);
+  }
+  return out;
 }
 
 /** How long a delivery made while the candidate views the list stays fresh (same profile). */
@@ -89,10 +136,40 @@ export async function deliverForMe(ctx: Ctx): Promise<number> {
   const inputs = await ctx.supabase.rpc("catalog_inputs");
   if (inputs.error) throw new Error("catalog inputs: " + inputs.error.message);
   if (!inputs.data) return 0;
-  const items = pickForCandidate(inputs.data as CatalogInputs);
+  const d = inputs.data as CatalogInputs;
+  const texts = await textsFor(shortlist(d), async (ids) => {
+    const res = await ctx.supabase.from("catalog_jobs").select("id, details").in("id", ids);
+    if (res.error) throw new Error("load job text: " + res.error.message);
+    return res.data ?? [];
+  });
+  const items = pickForCandidate(d, texts);
   const rec = await ctx.supabase.rpc("deliver_catalog_jobs", { p_profile_version: (inputs.data as CatalogInputs).profile_version, p_items: items });
   if (rec.error) throw new Error("deliver: " + rec.error.message);
   return rec.data as number;
+}
+
+/** Most of a posting's text kept for the skills check (whitespace squeezed). */
+export const DETAILS_MAX = 6000;
+
+export const detailRows = (postings: Posting[]) =>
+  postings.map((p) => ({ external_id: p.external_id, details: p.description.replace(/\s+/g, " ").trim().slice(0, DETAILS_MAX) }));
+
+/** If the company list has not been read for this long (the daily run failed, or never ran), it is read when a candidate opens Find jobs. */
+const STALE_MS = 26 * 60 * 60 * 1000;
+
+/**
+ * Make sure there are jobs to match: when no company on the list has been read in the last 26
+ * hours, read the list now (up to `budgetMs`), as the daily run would. Uses the same cron secret
+ * as the daily run, on the server only. Returns whether a read ran.
+ */
+export async function fillCatalogIfStale(ctx: Ctx, anon: SupabaseClient, secret: string | undefined, budgetMs = 15_000, fetcher?: Fetcher): Promise<boolean> {
+  if (!secret) return false;
+  const last = await ctx.supabase.from("catalog_companies").select("last_checked_at").eq("active", true)
+    .not("last_checked_at", "is", null).order("last_checked_at", { ascending: false }).limit(1).maybeSingle();
+  if (last.error) throw new Error("load catalog: " + last.error.message);
+  if (last.data && Date.now() - Date.parse(last.data.last_checked_at as string) < STALE_MS) return false;
+  await runCatalog({ anon, secret, fetcher, readBudgetMs: budgetMs, deliverBudgetMs: 0 });
+  return true;
 }
 
 export type CatalogRunResult = { companies: number; companies_failed: number; jobs_added: number; candidates: number; delivered: number };
@@ -135,10 +212,16 @@ async function readOne(o: Run, c: Claimed, out: CatalogRunResult) {
   out.companies++;
   try {
     // Our own name for the company: boards sometimes send names like "Acme Job Board".
-    const postings = (await fetchBoard(c.provider, c.board, c.company, o.fetcher, { light: true })).map((p) => ({ ...p, company: c.company }));
+    const postings = (await fetchBoard(c.provider, c.board, c.company, o.fetcher)).map((p) => ({ ...p, company: c.company }));
     const rec = await o.anon.rpc("cron_record_catalog_fetch", { p_secret: o.secret, p_company: c.company_id, p_postings: postingRows(postings) });
     if (rec.error) throw new Error("record catalog: " + rec.error.message);
     out.jobs_added += (rec.data as { added: number }).added;
+    // The text, for the skills check: sent apart, 100 postings at a time, and kept only when changed.
+    const texts = detailRows(postings);
+    for (let i = 0; i < texts.length; i += TEXT_CHUNK) {
+      const det = await o.anon.rpc("cron_record_catalog_details", { p_secret: o.secret, p_company: c.company_id, p_items: texts.slice(i, i + TEXT_CHUNK) });
+      if (det.error) throw new Error("record job text: " + det.error.message);
+    }
   } catch (e) {
     out.companies_failed++;
     const err = e instanceof BoardError ? e : new BoardError("failed", "Could not read the board.");
@@ -152,7 +235,12 @@ async function deliverOne(o: Run, user: string): Promise<number> {
   if (inputs.error) throw new Error("catalog inputs: " + inputs.error.message);
   if (!inputs.data) return 0;
   const d = inputs.data as CatalogInputs;
-  const rec = await o.anon.rpc("cron_deliver_catalog_jobs", { p_secret: o.secret, p_user: user, p_profile_version: d.profile_version, p_items: pickForCandidate(d) });
+  const texts = await textsFor(shortlist(d), async (ids) => {
+    const res = await o.anon.rpc("cron_catalog_details", { p_secret: o.secret, p_ids: ids });
+    if (res.error) throw new Error("load job text: " + res.error.message);
+    return (res.data ?? []) as { id: string; details: string }[];
+  });
+  const rec = await o.anon.rpc("cron_deliver_catalog_jobs", { p_secret: o.secret, p_user: user, p_profile_version: d.profile_version, p_items: pickForCandidate(d, texts) });
   if (rec.error) throw new Error("deliver: " + rec.error.message);
   return rec.data as number;
 }

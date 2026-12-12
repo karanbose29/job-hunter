@@ -26,8 +26,9 @@ test("a candidate goes from CV to a confirmed application", async ({ page, conte
     await page.getByRole("button", { name: "Upload and read CV" }).click();
     await expect(page.getByRole("button", { name: "Approve profile" })).toBeVisible();
     await page.getByRole("button", { name: "Approve profile" }).click();
-    await expect(page).toHaveURL(/\/track/);
-    await expect(page.getByText("Profile approved. Your 30-day free period has started.")).toBeVisible();
+    // To matched jobs when job discovery is on, else to the board.
+    await expect(page).toHaveURL(/\/(track|sources)/);
+    await expect(page.getByText(/^Profile approved\. Your 30-day free period has started\./)).toBeVisible();
     // Once approved, the account menu offers the CV as a Word download.
     await page.getByRole("button", { name: "Your profile and account" }).click();
     const [menuCv] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "Download CV (Word)" }).click()]);

@@ -7,9 +7,9 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Fetcher } from "@/lib/sources/boards";
-import { deliverForMe, runCatalog } from "@/lib/services/catalog";
+import { deliverForMe, fillCatalogIfStale, runCatalog } from "@/lib/services/catalog";
 import { approveDraft, saveDraft, startManualDraft } from "@/lib/services/profile";
-import { listFound, saveFound } from "@/lib/services/sources";
+import { saveFound, type FoundJob } from "@/lib/services/sources";
 import { preferencesSchema, profileDataSchema } from "@/lib/profile";
 
 const E = Object.fromEntries(readFileSync(".env.local", "utf8").split("\n").map((l) => l.match(/^([A-Z_]+)=(.*)$/)).filter(Boolean).map((m) => [m![1], m![2]]));
@@ -29,15 +29,15 @@ async function makeUser(): Promise<U> {
   if (s.error) throw s.error;
   return { supabase, userId: data.user.id };
 }
-async function approved(u: U, desired_roles: string) {
+async function approved(u: U, desired_roles: string, skills: string[] = []) {
   await startManualDraft(u);
-  await saveDraft(u, profileDataSchema.parse({ full_name: "Synthetic Candidate", location: "Bengaluru", facts: [{ id: "F1", kind: "experience", text: "Product manager for payments, 2018 to 2026" }] }),
+  await saveDraft(u, profileDataSchema.parse({ full_name: "Synthetic Candidate", location: "Bengaluru", skills, facts: [{ id: "F1", kind: "experience", text: "Product manager for payments, 2018 to 2026" }] }),
     preferencesSchema.parse({ desired_roles, locations: "Bangalore", work_arrangement: "any" }));
   await approveDraft(u);
 }
-const posting = (id: string, text: string, location = "Bengaluru") => ({
-  id, text, hostedUrl: `https://jobs.lever.co/synthetic/${id}`, categories: { location }, workplaceType: "hybrid",
-  descriptionPlain: `Full synthetic description for ${text}.`,
+const posting = (id: string, text: string, location = "Bengaluru", extra: { description?: string; workplaceType?: string } = {}) => ({
+  id, text, hostedUrl: `https://jobs.lever.co/synthetic/${id}`, categories: { location }, workplaceType: extra.workplaceType ?? "hybrid",
+  descriptionPlain: extra.description ?? `Full synthetic description for ${text}.`,
 });
 /** Serves the one synthetic board; any other board answers 404. */
 const serve = (board: string, list: unknown[]): Fetcher => async (url) =>
@@ -51,6 +51,8 @@ async function onlyOursDue() {
   await admin.from("catalog_companies").update({ last_checked_at: new Date().toISOString(), check_open: false }).neq("id", companyId);
   await admin.from("catalog_companies").update({ last_checked_at: null, check_open: false }).eq("id", companyId);
 }
+/** The candidate's delivered jobs from the synthetic company (the local list may hold many real ones too). */
+const ours = async (u: U) => ((await u.supabase.from("found_jobs").select("*").eq("user_id", u.userId).eq("company", NAME).order("external_id")).data ?? []) as FoundJob[];
 const read = (fetcher: Fetcher, secret = SECRET) => runCatalog({ anon, secret, fetcher, readBudgetMs: 10_000, deliverBudgetMs: 0 });
 
 beforeAll(async () => {
@@ -73,6 +75,10 @@ describe("Jobs for you", () => {
     expect((await u.supabase.rpc("cron_catalog_due", { p_secret: SECRET })).error).toBeTruthy();
     expect((await anon.rpc("catalog_inputs")).error).toBeTruthy();
     expect((await anon.rpc("deliver_catalog_jobs", { p_profile_version: randomUUID(), p_items: [] })).error).toBeTruthy();
+    // The job text functions: the secret only, never a signed-in candidate.
+    expect((await anon.rpc("cron_catalog_details", { p_secret: "x".repeat(64), p_ids: [] })).error?.message).toMatch(/not allowed/);
+    expect((await u.supabase.rpc("cron_catalog_details", { p_secret: SECRET, p_ids: [] })).error).toBeTruthy();
+    expect((await u.supabase.rpc("cron_record_catalog_details", { p_secret: SECRET, p_company: companyId, p_items: [] })).error).toBeTruthy();
     // Candidates can read the public list but not change it.
     expect((await u.supabase.from("catalog_companies").select("id").eq("id", companyId)).data).toHaveLength(1);
     await u.supabase.from("catalog_companies").update({ active: false }).eq("id", companyId);
@@ -89,9 +95,9 @@ describe("Jobs for you", () => {
     const pm = await makeUser();
     await approved(pm, "Product Manager");
     expect(await deliverForMe(pm)).toBeGreaterThanOrEqual(1);
-    const ours = (await listFound(pm, { source: "catalog" })).rows.filter((r) => r.company === NAME);
+    const mine = await ours(pm);
     // Only the wanted role in a wanted place: not the data engineer, not London.
-    expect(ours.map((r) => [r.title, r.match_level, r.from_catalog, r.source_id])).toEqual([["Senior Product Manager", "meets", true, null]]);
+    expect(mine.map((r) => [r.title, r.match_level, r.from_catalog, r.source_id])).toEqual([["Senior Product Manager", "meets", true, null]]);
     // Fresh for an hour with the same profile, so viewing again does no work.
     expect(await deliverForMe(pm)).toBe(0);
 
@@ -99,7 +105,7 @@ describe("Jobs for you", () => {
     const none = await makeUser();
     await approved(none, "");
     await deliverForMe(none);
-    expect((await listFound(none, { source: "catalog" })).rows.filter((r) => r.company === NAME)).toEqual([]);
+    expect(await ours(none)).toEqual([]);
 
     // The posting leaves the board: the catalog job and the candidate's copy are marked gone.
     await onlyOursDue();
@@ -119,7 +125,7 @@ describe("Jobs for you", () => {
     const u = await makeUser();
     await approved(u, "Product Manager");
     await deliverForMe(u);
-    const row = (await listFound(u, { source: "catalog" })).rows.find((r) => r.external_id === "pm-7" && r.company === NAME)!;
+    const row = (await ours(u)).find((r) => r.external_id === "pm-7")!;
     expect(row).toBeTruthy();
     const saved = await saveFound(u, row.id, serve(board, [posting("pm-7", "Product Manager, Payments")]));
     expect(saved).toMatchObject({ created: true, full: true });
@@ -148,5 +154,54 @@ describe("Jobs for you", () => {
     // Delivering the same jobs again adds nothing.
     const again = await anon.rpc("cron_deliver_catalog_jobs", { p_secret: SECRET, p_user: b.userId, p_profile_version: bProfile, p_items: ids.map((id) => ({ id, level: "meets", match: level })) });
     expect(again.data).toBe(0);
+  });
+
+  it("keeps each posting's text and picks related titles by skills, and remote roles abroad", async () => {
+    await onlyOursDue();
+    const skills = "We want SQL, A/B testing and stakeholder management. " + "Synthetic detail. ".repeat(30);
+    await read(serve(board, [
+      posting("po-1", "Product Operations Manager", "Bengaluru", { description: skills }),
+      posting("po-2", "Manager, Product Platform", "Bengaluru", { description: "SQL helps. " + "Synthetic detail. ".repeat(30) }),
+      posting("pm-us", "Product Manager", "Remote - US", { workplaceType: "remote" }),
+    ]));
+    const text = (await admin.from("catalog_jobs").select("details").eq("company_id", companyId).eq("external_id", "po-1").single()).data!;
+    expect(text.details).toContain("stakeholder management");
+    const u = await makeUser();
+    await approved(u, "Product Manager", ["SQL", "A/B testing", "Stakeholder management"]);
+    await deliverForMe(u);
+    const mine = (await ours(u)).filter((r) => ["po-1", "po-2", "pm-us"].includes(r.external_id));
+    // po-2 is related but names one skill; pm-us is remote in the US, shown with eligibility to check.
+    expect(mine.map((r) => r.external_id)).toEqual(["pm-us", "po-1"]);
+    const po = mine.find((r) => r.external_id === "po-1")!;
+    expect(po.match!.skills).toEqual(["SQL", "A/B testing", "Stakeholder management"]);
+    expect(po.match_level).toBe("partly");
+    // The list (newest first) keeps the picking order: the full match before the related title.
+    const shown = ((await u.supabase.from("found_jobs").select("external_id").eq("company", NAME)
+      .order("first_seen_at", { ascending: false }).order("id", { ascending: false })).data ?? []).map((r) => r.external_id);
+    expect(shown).toEqual(["pm-us", "po-1"]);
+    // The scheduled run picks the same way, reading the text with the secret.
+    const v = await makeUser();
+    await approved(v, "Product Manager", ["SQL", "A/B testing", "Stakeholder management"]);
+    // Only v is due: every other approved candidate in the local database counts as just delivered.
+    const others = [...new Set(((await admin.from("profile_versions").select("user_id").eq("status", "approved").neq("user_id", v.userId)).data ?? []).map((r) => r.user_id))];
+    const now = new Date().toISOString();
+    for (let i = 0; i < others.length; i += 500) {
+      await admin.from("catalog_deliveries").upsert(others.slice(i, i + 500).map((user_id) => ({ user_id, profile_version: null, delivered_at: now })), { onConflict: "user_id" });
+    }
+    await runCatalog({ anon, secret: SECRET, readBudgetMs: 0, deliverBudgetMs: 10_000 });
+    const viaCron = (await ours(v)).filter((r) => ["po-1", "po-2", "pm-us"].includes(r.external_id));
+    expect(viaCron.map((r) => r.external_id).sort()).toEqual(["pm-us", "po-1"]);
+  });
+
+  it("reads the list when a candidate opens Find jobs after a missed daily run", async () => {
+    const u = await makeUser();
+    await onlyOursDue(); // the others were just read, so the list is fresh
+    expect(await fillCatalogIfStale(u, anon, SECRET, 5_000, serve(board, []))).toBe(false);
+    expect(await fillCatalogIfStale(u, anon, undefined)).toBe(false);
+    // Nothing read for two days: it reads now (here only our synthetic board answers).
+    const old = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    await admin.from("catalog_companies").update({ last_checked_at: old, check_open: false }).neq("id", randomUUID());
+    expect(await fillCatalogIfStale(u, anon, SECRET, 5_000, serve(board, [posting("pm-9", "Product Manager")]))).toBe(true);
+    expect((await admin.from("catalog_jobs").select("id").eq("company_id", companyId).eq("external_id", "pm-9")).data).toHaveLength(1);
   });
 });
