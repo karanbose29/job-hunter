@@ -67,6 +67,13 @@ export async function removeSource(ctx: Ctx, sourceId: string) {
   if (res.error) fail("remove source", res.error.message);
 }
 
+/** Postings as record_source_fetch stores them (descriptions cut to a short summary). */
+export const postingRows = (postings: Posting[]) => postings.map((p) => ({
+  external_id: p.external_id, title: p.title, company: p.company, location: p.location, workplace: p.workplace,
+  employment_type: p.employment_type, department: p.department, compensation: p.compensation, url: p.url,
+  summary: summaryOf(p.description), published_at: p.published_at,
+}));
+
 /**
  * Read a board now and record what it lists. At most once per board every 10 minutes; the claim
  * comes first, so two clicks cannot both read the board.
@@ -85,12 +92,7 @@ export async function checkSource(ctx: Ctx, sourceId: string, fetcher?: Fetcher)
     if (rec.error) fail("record failure", rec.error.message);
     throw new UserError(`${source.company}: ${err.message}`);
   }
-  const rows = postings.map((p) => ({
-    external_id: p.external_id, title: p.title, company: p.company, location: p.location, workplace: p.workplace,
-    employment_type: p.employment_type, department: p.department, compensation: p.compensation, url: p.url,
-    summary: summaryOf(p.description), published_at: p.published_at,
-  }));
-  const rec = await ctx.supabase.rpc("record_source_fetch", { p_source: source.id, p_postings: rows });
+  const rec = await ctx.supabase.rpc("record_source_fetch", { p_source: source.id, p_postings: postingRows(postings) });
   if (rec.error) fail("record fetch", rec.error.message);
   return rec.data as { added: number; gone: number; listed: number };
 }

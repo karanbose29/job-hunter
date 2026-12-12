@@ -170,3 +170,9 @@ Built and off. The in-app Alerts page works without any of this. To send alert e
 4. **Schedule.** `vercel.json` runs `/api/cron/alerts` daily at 03:30 UTC (09:00 India). Vercel sends `Authorization: Bearer $CRON_SECRET`; any other caller gets 401. Until step 3, the run answers `{"ok":true,"off":true}` and does nothing.
 
 Each run sends at most 50 emails, inside Resend's free daily limit. Rotate the secret by inserting the new hash, updating `CRON_SECRET`, then deleting the old row.
+
+## Scheduled board re-checks
+
+`vercel.json` also runs `/api/cron/boards` daily at 03:00 UTC (08:30 India), half an hour before alert emails. It re-reads each followed board not checked (or, if never checked, not added) in the last 20 hours, using the employers' public posting APIs only, and updates that board's matches against its owner's approved profile, so alerts can include new jobs.
+
+It needs `JOB_SOURCES_ENABLED=1` and the same `CRON_SECRET` and database hash as alert emails (steps 1 and 3 there; the Resend key is not needed). Until then it answers `{"ok":true,"off":true}`. Each run stops starting new boards after 35 seconds, four at a time, at most 100; boards left over are first in line the next day.
