@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Flash } from "@/components/Flash";
+import { InboundSetup } from "@/components/InboundSetup";
 import { InstallApp } from "@/components/InstallApp";
 import { Pager } from "@/components/Pager";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -11,6 +12,7 @@ import { MATCH_LABEL, hasRoles, rolesFor, type Criterion } from "@/lib/fit/match
 import { deliverForMe, fillCatalogIfStale } from "@/lib/services/catalog";
 import { anonClient } from "@/lib/supabase/anon";
 import { getApprovedProfile } from "@/lib/services/profile";
+import { getInboundSetup, inboundEnabled } from "@/lib/services/inbound-email";
 import { addSourceAction, checkSourceAction, dismissAction, removeSourceAction, saveFoundAction } from "./actions";
 
 export const metadata = { title: "Find jobs · Job Hunter" };
@@ -44,11 +46,13 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
   const filled = profile ? await fillCatalogIfStale(c, anonClient(), process.env.CRON_SECRET, 20_000).catch((e) => { log("company list")(e); return false; }) : false;
   await deliverForMe(c, { force: filled }).catch(log("jobs for you"));
   const matching = await refreshMatches(c).catch(() => ({ profileVersion: null, stale: 0, failed: true as const }));
-  const [sources, feed, companies, openJobs] = await Promise.all([
+  const inbound = inboundEnabled();
+  const [sources, feed, companies, openJobs, inboundSetup] = await Promise.all([
     listSources(c),
     listFound(c, filter, one("page"), one("page_dir") === "newer" ? "newer" : "older"),
     supabase.from("catalog_companies").select("id", { count: "exact", head: true }).eq("active", true),
     supabase.from("catalog_jobs").select("id", { count: "exact", head: true }).is("gone_at", null),
+    inbound ? getInboundSetup(c).catch(() => null) : Promise.resolve(null),
   ]);
   const companyCount = companies.count ?? 0;
   const jobCount = openJobs.count ?? 0;
@@ -92,6 +96,7 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
             <select name="source" defaultValue={filter.source ?? ""} className="input">
               <option value="">All</option>
               <option value="catalog">Job Hunter&apos;s company list</option>
+              {inbound && <option value="email">Your job alert emails</option>}
               {sources.map((s) => <option key={s.id} value={s.id}>{s.company}</option>)}
             </select>
           </label>
@@ -127,6 +132,8 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
         )}
         <Pager path="/sources" param="page" older={feed.older} newer={feed.newer} current={sp} label="Jobs for you" />
       </section>
+
+      {inboundSetup && <InboundSetup setup={inboundSetup} />}
 
       <details className="card space-y-4">
         <summary className="cursor-pointer"><h2 id="boards" className="inline">Follow a company not on the list</h2> <span className="hint text-sm">(optional)</span></summary>
@@ -212,6 +219,7 @@ function FoundRow({ f, source, back }: { f: FoundJob; source?: JobSource; back: 
           View posting<span className="sr-only"> for {f.title} (opens in a new tab)</span>
         </a>
         {source && <span className="hint text-xs">via {PROVIDER_LABEL[source.provider]}</span>}
+        {f.source_type === "inbound_email" && <span className="hint text-xs">from your job alert email</span>}
       </div>
     </li>
   );
