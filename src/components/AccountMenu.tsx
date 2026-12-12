@@ -6,14 +6,16 @@ import { useEffect, useRef, useState } from "react";
 
 /**
  * The account menu at the top right: the person's initials open a menu with their profile,
- * settings and sign out. Follows the menu button pattern: arrow keys, Home and End move between
+ * CV download, saved answers, settings and sign out. On narrow screens it also holds the search
+ * pages (`searchLinks`) that the top bar shows from the md breakpoint up. Follows the menu button pattern: arrow keys, Home and End move between
  * items, Escape closes and returns focus to the button, Tab closes and moves on.
  */
-export function AccountMenu({ initials, name, email, signOut }: {
+export function AccountMenu({ initials, name, email, signOut, searchLinks = [] }: {
   initials: string;
   name: string;
   email: string;
   signOut: () => Promise<void>;
+  searchLinks?: { href: string; label: string }[];
 }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -21,7 +23,8 @@ export function AccountMenu({ initials, name, email, signOut }: {
   const focusOnOpen = useRef<"first" | "last">("first");
   const pathname = usePathname();
 
-  const items = () => [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+  // Only items on screen: the search links are hidden from the md breakpoint up.
+  const items = () => [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])].filter((el) => el.offsetParent !== null);
   const close = (refocus: boolean) => {
     setOpen(false);
     if (refocus) button.current?.focus();
@@ -97,7 +100,19 @@ export function AccountMenu({ initials, name, email, signOut }: {
             <p className="m-0 text-[13px] text-muted break-all">{email}</p>
           </div>
           <Link href="/profile" role="menuitem" className={item} aria-current={pathname === "/profile" ? "page" : undefined}>Profile</Link>
+          {/* A file download, not a page: a plain link, so the current page stays. With no approved
+              profile yet, /cv sends the person to the profile page instead. */}
+          <a href="/cv" role="menuitem" className={item} onClick={() => setOpen(false)}>Download CV (Word)</a>
+          <Link href="/answers" role="menuitem" className={item} aria-current={pathname === "/answers" ? "page" : undefined}>Saved answers</Link>
           <Link href="/account" role="menuitem" className={item} aria-current={pathname === "/account" ? "page" : undefined}>Settings</Link>
+          {searchLinks.length > 0 && (
+            <div className="md:hidden">
+              <div role="separator" className="h-px bg-[var(--line)] my-1.5 mx-1" />
+              {searchLinks.map((l) => (
+                <Link key={l.href} href={l.href} role="menuitem" className={item} aria-current={pathname === l.href ? "page" : undefined}>{l.label}</Link>
+              ))}
+            </div>
+          )}
           <div role="separator" className="h-px bg-[var(--line)] my-1.5 mx-1" />
           <form action={signOut}>
             <button type="submit" role="menuitem" className={`${item} cursor-pointer`}>Sign out</button>

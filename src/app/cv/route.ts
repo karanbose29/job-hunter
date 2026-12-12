@@ -12,7 +12,9 @@ export async function GET(req: NextRequest) {
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) return new NextResponse("Not signed in", { status: 401 });
   const profile = await getApprovedProfile({ supabase, userId: auth.user.id });
-  if (!profile) return new NextResponse("Approve your profile first.", { status: 404 });
+  // Opened from the menu before a profile is approved: go and approve one rather than see an error.
+  // A relative address, so the browser stays on the host it used (and keeps its sign-in cookie).
+  if (!profile) return new NextResponse(null, { status: 303, headers: { location: "/profile" } });
   const cv = assembleCv(profile.data);
   const name = `cv-${cv.name || "candidate"}`.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase();
   const headers = { "cache-control": "no-store" };

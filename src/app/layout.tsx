@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist } from "next/font/google";
 import Link from "next/link";
 import { AccountMenu } from "@/components/AccountMenu";
+import { sourcesEnabled } from "@/lib/services/sources";
 import { createClient } from "@/lib/supabase/server";
 import { signOutAction } from "./session-actions";
 import "./globals.css";
@@ -26,6 +27,12 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const email = user?.email ?? "";
   const initials = (name ? name.split(/\s+/).slice(0, 2).map((w) => w[0]) : [email[0] ?? "?"]).join("").toUpperCase();
   const deleting = data.user ? (await supabase.from("account_deletions").select("user_id").eq("user_id", data.user.id).maybeSingle()).data !== null : false;
+  const searchLinks = [
+    ...(sourcesEnabled() ? [{ href: "/sources", label: "Find jobs" }] : []),
+    { href: "/tasks", label: "Tasks" },
+    { href: "/contacts", label: "Contacts" },
+    { href: "/alerts", label: "Alerts" },
+  ];
   return (
     <html lang="en" className={`${geistSans.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
@@ -35,8 +42,12 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             {signedIn && (
               <>
                 <Link href="/track" className="hover:underline whitespace-nowrap">Track</Link>
+                {/* On narrow screens these four move into the account menu, so the bar stays on one line. */}
+                {searchLinks.map((l) => (
+                  <Link key={l.href} href={l.href} className="hidden md:inline hover:underline whitespace-nowrap">{l.label}</Link>
+                ))}
                 <Link href="/jobs/new" className="hover:underline whitespace-nowrap">Add job</Link>
-                <AccountMenu initials={initials} name={name} email={email} signOut={signOutAction} />
+                <AccountMenu initials={initials} name={name} email={email} signOut={signOutAction} searchLinks={searchLinks} />
               </>
             )}
             {!signedIn && <Link href="/login" className="btn ml-auto">Sign in</Link>}
