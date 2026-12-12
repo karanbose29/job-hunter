@@ -70,8 +70,11 @@ test("the menus link every page, on wide screens and on a phone", async ({ page 
   await page.waitForLoadState("networkidle");
   const nav = page.getByRole("navigation", { name: "Main" });
   const button = nav.getByRole("button", { name: "Your profile and account" });
+  // Find jobs is linked only while job discovery is on (JOB_SOURCES_ENABLED=1; off in CI).
+  const discoveryOn = (await page.request.get("/sources", { maxRedirects: 0 })).status() === 200;
+  if (!discoveryOn) await expect(nav.getByRole("link", { name: "Find jobs", exact: true })).toHaveCount(0);
   const pages: [string, RegExp, string][] = [
-    ["Find jobs", /\/sources$/, "Find jobs"],
+    ...(discoveryOn ? [["Find jobs", /\/sources$/, "Find jobs"] as [string, RegExp, string]] : []),
     ["Tasks", /\/tasks$/, "Tasks"],
     ["Contacts", /\/contacts$/, "Contacts"],
     ["Alerts", /\/alerts$/, "Alerts"],
