@@ -6,6 +6,7 @@ import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { createClient } from "@/lib/supabase/server";
 import { PROVIDERS, enabledProviders, isProvider } from "@/lib/auth-providers";
+import { afterSignIn } from "@/lib/share";
 
 const creds = z.object({
   email: z.string().trim().email("Enter a valid email address."),
@@ -14,15 +15,18 @@ const creds = z.object({
 
 async function signIn(formData: FormData) {
   "use server";
+  // A job shared while signed out: return to it after signing in (and keep it across a retry).
+  const next = afterSignIn(formData.get("next"));
+  const keep = next ? `&next=${encodeURIComponent(next)}` : "";
   const parsed = creds.safeParse({ email: formData.get("email"), password: formData.get("password") });
-  if (!parsed.success) redirect(`/login?err=${encodeURIComponent(parsed.error.issues[0].message)}`);
+  if (!parsed.success) redirect(`/login?err=${encodeURIComponent(parsed.error.issues[0].message)}${keep}`);
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword(parsed.data);
   if (error?.code === "email_not_confirmed") {
-    redirect(`/login?err=${encodeURIComponent("Please confirm your email first: click the link in the newest email we sent you.")}`);
+    redirect(`/login?err=${encodeURIComponent("Please confirm your email first: click the link in the newest email we sent you.")}${keep}`);
   }
-  if (error) redirect(`/login?err=${encodeURIComponent("Email or password is incorrect.")}`);
-  redirect("/track");
+  if (error) redirect(`/login?err=${encodeURIComponent("Email or password is incorrect.")}${keep}`);
+  redirect(next ?? "/track");
 }
 
 async function signUp(formData: FormData) {
@@ -64,11 +68,14 @@ async function signInWithProvider(formData: FormData) {
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const sp = await searchParams;
   const providers = await enabledProviders();
+  const next = afterSignIn(sp.next);
   return (
     <section className="max-w-sm space-y-4">
       <h1>Sign in or create an account</h1>
       <Flash ok={sp.ok} err={sp.err} />
+      {next && <p className="notice">Sign in to save the job you shared.</p>}
       <form className="card space-y-3">
+        {next && <input type="hidden" name="next" value={next} />}
         <div>
           <label htmlFor="email" className="label">Email</label>
           <input id="email" name="email" type="email" autoComplete="email" required className="input" />

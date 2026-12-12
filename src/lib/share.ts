@@ -1,0 +1,67 @@
+/**
+ * Reading what a phone shares into Job Hunter (the Share button in the LinkedIn, Naukri or any
+ * other app, or a browser): usually a line of text and a link. We use only what the candidate
+ * shared, never the page behind the link. Returns best guesses for the candidate to check.
+ */
+export type Shared = { title: string; company: string; source_url: string };
+
+const URL_RE = /https?:\/\/[^\s<>"']+/i;
+const clean = (s: string) => s.replace(/\s+/g, " ").replace(/^[\s"'“”‘’:|–—-]+|[\s"'“”‘’:|–—-]+$/g, "").trim();
+
+function safeUrl(raw: string): string {
+  const m = raw.match(URL_RE);
+  if (!m) return "";
+  try {
+    const u = new URL(m[0].replace(/[),.;!?]+$/, ""));
+    if (u.protocol !== "https:" && u.protocol !== "http:") return "";
+    if (u.username || u.password) return "";
+    return u.toString().slice(0, 2000);
+  } catch {
+    return "";
+  }
+}
+
+/** Title and company from the usual share wordings; blank when they cannot be told apart. */
+function titleAndCompany(line: string): { title: string; company: string } {
+  const t = clean(line.replace(/\s*(?:on|via)\s+(?:LinkedIn|Naukri(?:\.com)?|Indeed|Instahyre|Foundit|Glassdoor)\b.*$/i, ""));
+  if (!t) return { title: "", company: "" };
+  // "Check out this job at Acme Pay: Product Manager"
+  let m = t.match(/\bjob (?:at|with) (.+?)\s*:\s*(.+)$/i);
+  if (m) return { company: clean(m[1]), title: clean(m[2]) };
+  // "Acme Pay is hiring a Product Manager" / "Acme Pay is hiring: Product Manager"
+  m = t.match(/^(.+?) is hiring(?: for)?(?: an?)?\s*:?\s+(.+)$/i);
+  if (m) return { company: clean(m[1]), title: clean(m[2]) };
+  // "Product Manager job at Acme Pay in Bengaluru" / "Product Manager at Acme Pay"
+  m = t.match(/^(.+?)\s+(?:job|role|opening|position)?\s*(?:at|@)\s+(.+?)(?:\s+(?:in|-|\|)\s+.*)?$/i);
+  if (m) return { title: clean(m[1].replace(/\s+(?:job|role|opening|position)$/i, "")), company: clean(m[2]) };
+  // "Product Manager - Acme Pay" / "Product Manager | Acme Pay"
+  m = t.match(/^(.+?)\s+[-|–—]\s+(.+?)(?:\s+[-|–—]\s+.*)?$/);
+  if (m) return { title: clean(m[1]), company: clean(m[2]) };
+  return { title: t, company: "" };
+}
+
+export function readShared(p: { title?: string; text?: string; url?: string }): Shared {
+  const title = (p.title ?? "").slice(0, 1000);
+  const text = (p.text ?? "").slice(0, 4000);
+  const source_url = safeUrl(p.url ?? "") || safeUrl(text) || safeUrl(title);
+  // The wording without the link; prefer the text, which apps fill more fully than the title.
+  const words = [text, title].map((s) => s.replace(new RegExp(URL_RE, "gi"), " ")).map((s) => s.split(/\n+/).map(clean).filter(Boolean));
+  const lines = [...words[0], ...words[1]];
+  let best = { title: "", company: "" };
+  for (const line of lines) {
+    const g = titleAndCompany(line);
+    if (g.title && g.company) { best = g; break; }
+    if (!best.title && g.title) best = g;
+  }
+  return { title: best.title.slice(0, 300), company: best.company.slice(0, 300), source_url };
+}
+
+/**
+ * Where to go after signing in, when a share arrived while signed out. Only the share page is
+ * allowed, so the parameter cannot send anyone elsewhere.
+ */
+export function afterSignIn(next: unknown): string | null {
+  if (typeof next !== "string" || next.length > 6000) return null;
+  // The path must be exactly /share; whatever follows "?" cannot change where this goes.
+  return /^\/share(?:\?[^\r\n]*)?$/.test(next) ? next : null;
+}

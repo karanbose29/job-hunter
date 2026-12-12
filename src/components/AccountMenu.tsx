@@ -103,6 +103,7 @@ export function AccountMenu({ initials, name, email, signOut, searchLinks = [] }
           {/* A file download, not a page: a plain link, so the current page stays. With no approved
               profile yet, /cv sends the person to the profile page instead. */}
           <a href="/cv" role="menuitem" className={item} onClick={() => setOpen(false)}>Download CV (Word)</a>
+          <Link href="/share" role="menuitem" className={item} aria-current={pathname === "/share" ? "page" : undefined}>Save jobs from other apps</Link>
           <Link href="/answers" role="menuitem" className={item} aria-current={pathname === "/answers" ? "page" : undefined}>Saved answers</Link>
           <Link href="/account" role="menuitem" className={item} aria-current={pathname === "/account" ? "page" : undefined}>Settings</Link>
           {searchLinks.length > 0 && (
