@@ -11,6 +11,7 @@ import {
   SORTS, type BoardCard, type Column, type Sort,
 } from "@/lib/services/applications";
 import { getAccount, getProfileState, trialEndsAt } from "@/lib/services/profile";
+import { sourcesEnabled } from "@/lib/services/sources";
 import { OUTCOME_LABEL } from "@/lib/services/types";
 import { reopenAction } from "./actions";
 
@@ -113,7 +114,14 @@ export default async function TrackPage({ searchParams }: PageProps<"/track">) {
       {active + board.closedTotal === 0 ? (
         <div className="card text-center py-10 space-y-3">
           <p>No applications yet.</p>
-          <Link href="/jobs/new" className="btn btn-primary">Add your first job</Link>
+          {sourcesEnabled() ? (
+            <div className="flex flex-wrap justify-center gap-2">
+              <Link href="/sources" className="btn btn-primary">See jobs matched to you</Link>
+              <Link href="/jobs/new" className="btn">Add a job yourself</Link>
+            </div>
+          ) : (
+            <Link href="/jobs/new" className="btn btn-primary">Add your first job</Link>
+          )}
         </div>
       ) : view === "board" ? (
         <TrackBoard columns={board.columns.map((c): ColumnData => ({
