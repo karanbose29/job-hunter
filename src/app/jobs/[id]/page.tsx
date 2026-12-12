@@ -8,7 +8,7 @@ import { Pager } from "@/components/Pager";
 import { StageForm } from "@/components/StageForm";
 import { requireUser } from "@/lib/auth";
 import { bannerDue, columnOf, getJobWithApplication, listTimeline, needsConfirmation } from "@/lib/services/applications";
-import { latestAssessment, listDocuments, type DocumentVersion, type SourceFact } from "@/lib/services/documents";
+import { cvForDocument, latestAssessment, listDocuments, type DocumentVersion, type SourceFact } from "@/lib/services/documents";
 import { getApprovedProfile } from "@/lib/services/profile";
 import { OUTCOME_LABEL, STAGE_LABEL } from "@/lib/services/types";
 import { ASSESSMENT_METHOD } from "@/lib/fit/assess";
@@ -47,7 +47,7 @@ function Sources({ sources }: { sources?: SourceFact[] }) {
   );
 }
 
-function DocumentCard({ doc, jobId, currentJob }: { doc: DocumentVersion; jobId: string; currentJob: { title: string; company: string; location: string | null } }) {
+function DocumentCard({ doc, jobId, currentJob, unplaced }: { doc: DocumentVersion; jobId: string; currentJob: { title: string; company: string; location: string | null }; unplaced?: number }) {
   const c = doc.content;
   const snap = c.job;
   const jobChanged = snap && (snap.title !== currentJob.title || snap.company !== currentJob.company || (snap.location ?? null) !== (currentJob.location ?? null));
@@ -67,9 +67,26 @@ function DocumentCard({ doc, jobId, currentJob }: { doc: DocumentVersion; jobId:
       <div className="card space-y-2">
         {meta}
         {changedNote}
+        {doc.kind === "cv_wording" && (
+          <p className="hint text-sm">
+            The complete CV is your approved profile from when this was prepared, with the lines you accepted. Your original CV and profile are not changed.
+            {unplaced ? ` ${unplaced} accepted ${unplaced === 1 ? "line does not match a line" : "lines do not match lines"} in that profile exactly, so ${unplaced === 1 ? "it is" : "they are"} left out of the CV; ${unplaced === 1 ? "it is" : "they are"} on the wording sheet.` : ""}
+          </p>
+        )}
         <div className="flex flex-wrap gap-2">
-          <a href={`/jobs/${jobId}/documents/${doc.id}?format=docx`} className="btn btn-primary">Download Word (.docx)</a>
-          <a href={`/jobs/${jobId}/documents/${doc.id}`} className="btn">Plain text (.txt)</a>
+          {doc.kind === "cv_wording" ? (
+            <>
+              <a href={`/jobs/${jobId}/documents/${doc.id}?format=cv`} className="btn btn-primary">Complete CV (Word)</a>
+              <a href={`/jobs/${jobId}/documents/${doc.id}?format=cv-txt`} className="btn">Complete CV (text)</a>
+              <a href={`/jobs/${jobId}/documents/${doc.id}?format=docx`} className="btn">Wording sheet (Word)</a>
+              <a href={`/jobs/${jobId}/documents/${doc.id}`} className="btn">Wording sheet (text)</a>
+            </>
+          ) : (
+            <>
+              <a href={`/jobs/${jobId}/documents/${doc.id}?format=docx`} className="btn btn-primary">Download Word (.docx)</a>
+              <a href={`/jobs/${jobId}/documents/${doc.id}`} className="btn">Plain text (.txt)</a>
+            </>
+          )}
           <form action={documentUseAction}>
             <input type="hidden" name="job_id" value={jobId} />
             <input type="hidden" name="doc_id" value={doc.id} />
@@ -135,6 +152,9 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
     getApprovedProfile(ctx), latestAssessment(ctx, id), listDocuments(ctx, id, sp.docs, sp.docs_dir),
     app ? listTimeline(ctx, app.id, { events: sp.ev, eventsDir: sp.ev_dir, notes: sp.notes, notesDir: sp.notes_dir }) : Promise.resolve({ events: empty, notes: empty }),
   ]);
+  // For each approved CV wording on this page, how many accepted lines could not be placed in the complete CV.
+  const unplacedBy = new Map(await Promise.all(docs.rows.filter((d) => d.kind === "cv_wording" && d.status === "approved")
+    .map(async (d) => [d.id, (await cvForDocument(ctx, d).catch(() => null))?.cv.unplaced.length ?? 0] as const)));
   const back = `/jobs/${id}`;
   const outdated = assessment && profile && assessment.profile_version_id !== profile.id;
   const oldMethod = assessment && assessment.result.method !== ASSESSMENT_METHOD;
@@ -207,7 +227,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
           {(docs.rows.length > 0 || docs.newer) && (
             <section className="space-y-3" aria-labelledby="docs">
               <h2 id="docs">Prepared documents</h2>
-              {docs.rows.map((d) => <DocumentCard key={d.id} doc={d} jobId={id} currentJob={job} />)}
+              {docs.rows.map((d) => <DocumentCard key={d.id} doc={d} jobId={id} currentJob={job} unplaced={unplacedBy.get(d.id)} />)}
               <Pager path={back} param="docs" older={docs.older} newer={docs.newer} current={sp} label="Documents" />
             </section>
           )}

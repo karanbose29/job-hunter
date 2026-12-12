@@ -1,3 +1,4 @@
+import mammoth from "mammoth";
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { newUser, signIn } from "./helpers";
@@ -68,19 +69,23 @@ test("a candidate goes from CV to a confirmed application", async ({ page, conte
     await expect(inflated).not.toBeChecked();
   });
 
-  await test.step("approve the faithful CV lines and download them as Word", async () => {
+  await test.step("approve the faithful CV lines and download the complete CV as Word", async () => {
     // Nothing is pre-ticked: the candidate ticks the faithful line deliberately, next to the fact it came from.
     const faithful = page.getByRole("checkbox", { name: /cutting onboarding time from 9 days to 4 days/ });
     await expect(faithful).not.toBeChecked();
     await expect(page.getByText(/Your fact F\d+: Owned the merchant onboarding roadmap/).first()).toBeVisible();
     await faithful.check();
     await page.getByRole("button", { name: "Approve ticked lines" }).click();
-    const wordLink = page.getByRole("link", { name: "Download Word (.docx)" }).first();
-    await expect(wordLink).toBeVisible();
-    const [download] = await Promise.all([page.waitForEvent("download"), wordLink.click()]);
-    expect(download.suggestedFilename()).toMatch(/\.docx$/);
+    await expect(page.getByRole("link", { name: "Wording sheet (Word)" }).first()).toBeVisible();
+    const cvLink = page.getByRole("link", { name: "Complete CV (Word)" }).first();
+    await expect(cvLink).toBeVisible();
+    const [download] = await Promise.all([page.waitForEvent("download"), cvLink.click()]);
+    expect(download.suggestedFilename()).toMatch(/^cv-.*\.docx$/);
     const bytes = readFileSync(await download.path());
     expect(bytes.subarray(0, 2).toString()).toBe("PK"); // a real Word (zip) file
+    // The complete CV carries the accepted line in place of the original.
+    const { value } = await mammoth.extractRawText({ buffer: bytes });
+    expect(value).toMatch(/cutting onboarding time from 9 days to 4 days/);
   });
 
   await test.step("continue on the employer site; the card stays in Ready", async () => {
