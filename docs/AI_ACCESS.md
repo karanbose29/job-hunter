@@ -15,6 +15,22 @@
 
 Planned after Milestone A: a narrow, authenticated connector (read my profile version, read my job, list my applications, create a draft). Not shown in the app until tested.
 
-## Route C: hosted API — not enabled
+## Route C: candidate's own key (built, behind `BYOK_ENABLED`)
 
-No model API keys exist in this project. Adding one needs founder approval, a budget limit and data-handling review.
+The candidate can connect their own key on Settings ("AI engine: bring your own key"). Use is billed by the provider to the candidate, never to Job Hunter. Route A stays available and needs no key.
+
+| Provider | Models offered | Notes |
+|---|---|---|
+| Gemini (Google AI Studio) | `gemini-3.5-flash-lite` (default), `gemini-3.6-flash`, `gemini-3.8-flash` | All have a free tier. On the free tier Google may use what is sent to improve its products; the page says so. Free key: https://aistudio.google.com/apikey |
+| OpenAI | `gpt-6-luna` (default), `gpt-6.2-sol` | GPT-4o and GPT-4o mini leave the API on 14 Jan 2027, so they are not offered. |
+| Anthropic | `claude-haiku-5-5` (default), `claude-sonnet-5-5` | |
+| OpenRouter | any model id it lists (default `google/gemini-3.5-flash-lite`) | The key check confirms the id exists. |
+
+Model ids were checked against each provider's own pages on 12 Dec 2026 (Gemini 2.5 Flash shut down on 1 Dec 2026). They live in `src/lib/ai/providers.ts`.
+
+- **Saving a key:** the server sends one tiny request (at most 16 output tokens, 10-second limit) to check the key and model, then stores the key with `upsert_user_ai_connection()` (Supabase Vault, encrypted) and records the check with `cron_record_ai_connection_check()`. Only the last four characters are ever shown. A rejected key is not saved.
+- **Using a key:** `runByokCompletion()` in `src/lib/ai/byok-router.ts` reads the key on the server with `get_user_ai_secret()` and the cron secret (no service-role key), calls the provider with plain `fetch` (no SDKs) in JSON mode, and parses the reply with the same `parseImportedResult()` as a pasted Route A reply, so claim checks and review apply unchanged. Keys go in request headers only, never in URLs, logs or error messages (`scrub()` and `redact()` remove them, even partly masked).
+- **Failures** become `ByokConfigurationError` (no key, or the server cannot read it; nothing is sent) or `ByokProviderError` with a plain message: rejected key, out of quota, model not offered, timeout, network, refusal.
+- **Not built yet:** no page uses `runByokCompletion()` yet (the Hunt Agent comes next); marking a key invalid after a failed run uses `cron_record_ai_connection_check()` once it does.
+
+Job Hunter itself still holds no model API key, and adding one still needs founder approval, a budget limit and data-handling review.
