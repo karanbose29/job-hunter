@@ -8,6 +8,8 @@ import { Pager } from "@/components/Pager";
 import { StageForm } from "@/components/StageForm";
 import { requireUser } from "@/lib/auth";
 import { bannerDue, columnOf, getJobWithApplication, listTimeline, needsConfirmation } from "@/lib/services/applications";
+import { MessageDrafts } from "@/components/MessageDrafts";
+import { listDrafts } from "@/lib/services/prep";
 import { cvForDocument, latestAssessment, listDocuments, type DocumentVersion, type SourceFact } from "@/lib/services/documents";
 import { getApprovedProfile } from "@/lib/services/profile";
 import { OUTCOME_LABEL, STAGE_LABEL } from "@/lib/services/types";
@@ -152,6 +154,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
     getApprovedProfile(ctx), latestAssessment(ctx, id), listDocuments(ctx, id, sp.docs, sp.docs_dir),
     app ? listTimeline(ctx, app.id, { events: sp.ev, eventsDir: sp.ev_dir, notes: sp.notes, notesDir: sp.notes_dir }) : Promise.resolve({ events: empty, notes: empty }),
   ]);
+  const drafts = app ? await listDrafts(ctx, id) : null;
   // For each approved CV wording on this page, how many accepted lines could not be placed in the complete CV.
   const unplacedBy = new Map(await Promise.all(docs.rows.filter((d) => d.kind === "cv_wording" && d.status === "approved")
     .map(async (d) => [d.id, (await cvForDocument(ctx, d).catch(() => null))?.cv.unplaced.length ?? 0] as const)));
@@ -223,6 +226,8 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
               <HandoffPanel jobId={id} company={job.company} facts={profile.data.facts.map((f) => ({ id: f.id, text: f.text }))} hasName={!!profile.data.full_name} />
             </section>
           )}
+
+          {drafts && <MessageDrafts jobId={id} drafts={drafts} approved={!!profile} />}
 
           {(docs.rows.length > 0 || docs.newer) && (
             <section className="space-y-3" aria-labelledby="docs">
