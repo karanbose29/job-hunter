@@ -3,6 +3,8 @@ import { BoardError, PROVIDERS, companyFromBoard, fetchBoard, parseBoardInput, s
 import { keysetPage } from "./paging";
 import { UserError, isUuid, maybe, must, type Ctx } from "./types";
 import type { Application, Job } from "./applications";
+import { getApprovedProfile } from "./profile";
+import { matchPosting, type Match, type MatchLevel } from "@/lib/fit/match";
 
 /** Job discovery from employers' public boards. Off unless JOB_SOURCES_ENABLED=1. */
 export const sourcesEnabled = () => process.env.JOB_SOURCES_ENABLED === "1";
@@ -19,6 +21,7 @@ export type FoundJob = {
   department: string | null; compensation: string | null; url: string; summary: string;
   published_at: string | null; first_seen_at: string; last_seen_at: string; gone_at: string | null;
   dismissed_at: string | null; saved_job_id: string | null;
+  match: Match | null; match_level: MatchLevel | null; match_profile_version: string | null;
 };
 
 const addInput = z.object({
@@ -92,7 +95,36 @@ export async function checkSource(ctx: Ctx, sourceId: string, fetcher?: Fetcher)
   return rec.data as { added: number; gone: number; listed: number };
 }
 
-export type FeedFilter = { q?: string; source?: string; show?: "open" | "saved" | "dismissed" | "gone" };
+export type FeedFilter = { q?: string; source?: string; show?: "open" | "saved" | "dismissed" | "gone"; match?: MatchLevel | "fits" };
+
+const MATCH_BATCH = 500;
+const MATCH_ROUNDS = 4;
+
+/**
+ * Bring stored matches up to date with the approved profile: postings never matched, matched
+ * against an older profile, or changed since. Up to 2,000 a call (the per-candidate maximum is
+ * 20 boards × 500); returns how many are still stale. Without an approved profile, does nothing.
+ */
+export async function refreshMatches(ctx: Ctx): Promise<{ profileVersion: string | null; stale: number }> {
+  const profile = await getApprovedProfile(ctx);
+  if (!profile) return { profileVersion: null, stale: 0 };
+  const staleQuery = () => ctx.supabase.from("found_jobs").select("id, title, location, workplace, compensation", { count: "exact" })
+    .eq("user_id", ctx.userId).or(`match_profile_version.is.null,match_profile_version.neq.${profile.id}`);
+  for (let round = 0; round < MATCH_ROUNDS; round++) {
+    const res = await staleQuery().order("id").limit(MATCH_BATCH);
+    if (res.error) throw new Error("load matches: " + res.error.message);
+    const rows = res.data ?? [];
+    if (rows.length === 0) return { profileVersion: profile.id, stale: 0 };
+    const items = rows.map((r) => {
+      const m = matchPosting(r as Pick<FoundJob, "title" | "location" | "workplace" | "compensation">, profile.data, profile.preferences);
+      return { id: r.id, level: m.level, match: m };
+    });
+    const rec = await ctx.supabase.rpc("record_matches", { p_profile_version: profile.id, p_items: items });
+    if (rec.error) fail("record matches", rec.error.message);
+  }
+  const left = await staleQuery().limit(1);
+  return { profileVersion: profile.id, stale: left.count ?? 0 };
+}
 
 /** Found postings, newest first, 50 a page. Search matches title, company, location or department. */
 export async function listFound(ctx: Ctx, filter: FeedFilter, cursor?: string, dir?: "older" | "newer") {
@@ -106,6 +138,8 @@ export async function listFound(ctx: Ctx, filter: FeedFilter, cursor?: string, d
     if (show === "dismissed") q = q.not("dismissed_at", "is", null);
     if (show === "gone") q = q.not("gone_at", "is", null);
     if (filter.source && isUuid(filter.source)) q = q.eq("source_id", filter.source);
+    if (filter.match === "fits") q = q.in("match_level", ["meets", "partly"]);
+    else if (filter.match) q = q.eq("match_level", filter.match);
     // One `or` parameter: the page boundary and the search must both hold.
     if (or && search) q = q.or(`and(or(${or}),or(${search}))`);
     else if (or || search) q = q.or((or ?? search)!);
