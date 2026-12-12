@@ -16,7 +16,7 @@ export type JobSource = {
   last_error: string | null; last_found: number | null;
 };
 export type FoundJob = {
-  id: string; user_id: string; source_id: string | null; from_catalog: boolean; catalog_job_id: string | null; external_id: string; title: string; company: string;
+  id: string; user_id: string; source_id: string | null; from_catalog: boolean; source_type: "catalog" | "inbound_email" | "extension_clip" | "manual"; catalog_job_id: string | null; external_id: string; title: string; company: string;
   location: string | null; workplace: "remote" | "hybrid" | "onsite" | null; employment_type: string | null;
   department: string | null; compensation: string | null; url: string; summary: string;
   published_at: string | null; first_seen_at: string; last_seen_at: string; gone_at: string | null;
@@ -97,7 +97,7 @@ export async function checkSource(ctx: Ctx, sourceId: string, fetcher?: Fetcher)
   return rec.data as { added: number; gone: number; listed: number };
 }
 
-export type FeedFilter = { q?: string; /** A followed board's id, or "catalog" for Job Hunter's company list. */ source?: string; show?: "open" | "saved" | "dismissed" | "gone"; match?: MatchLevel | "fits" };
+export type FeedFilter = { q?: string; /** A followed board's id, "catalog" for Job Hunter's company list, or "email" for forwarded job alerts. */ source?: string; show?: "open" | "saved" | "dismissed" | "gone"; match?: MatchLevel | "fits" };
 
 const MATCH_BATCH = 500;
 const MATCH_ROUNDS = 4;
@@ -146,6 +146,7 @@ export async function listFound(ctx: Ctx, filter: FeedFilter, cursor?: string, d
     if (show === "dismissed") q = q.not("dismissed_at", "is", null);
     if (show === "gone") q = q.not("gone_at", "is", null);
     if (filter.source === "catalog") q = q.eq("from_catalog", true);
+    else if (filter.source === "email") q = q.eq("source_type", "inbound_email");
     else if (filter.source && isUuid(filter.source)) q = q.eq("source_id", filter.source);
     if (filter.match === "fits") q = q.in("match_level", ["meets", "partly"]);
     else if (filter.match) q = q.eq("match_level", filter.match);
