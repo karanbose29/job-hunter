@@ -45,7 +45,7 @@ mixed-version window. See DEPLOYMENT.md, "Releasing the closure stack".
 - CV parsing and the fit check are rule-based; unusual layouts need manual correction, and the
   checks can miss problems. The CV output is a sheet of approved wording changes, not a complete
   rewritten CV.
-- Not built (Stage B): contacts and tasks, job sources and alerts, Gmail sync, billing, MCP access.
+- Job discovery (B2) is built but switched off on the live site (`JOB_SOURCES_ENABLED`); its database change is not applied live. Not built (Stage B): contacts and tasks, matching, alerts, Gmail sync, billing, MCP access.
 
 ## Founder decisions and approvals needed
 

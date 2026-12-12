@@ -14,6 +14,8 @@ All tables are in `supabase/migrations/`. Every user-owned row has `user_id` ref
 | `notes` | Free-text notes on an application. |
 | `assessments` | Fit check results, versioned by profile version and method. |
 | `handoff_requests` | Each request a candidate copied to their own AI app: approved profile version, job snapshot, the facts shared (word for word), package version, inputs hash. Written only by `create_handoff_request()`; users can read their own. |
+| `job_sources` | Company job boards a candidate follows (Greenhouse, Lever or Ashby, by board name), at most 20. Written only by `add_job_source()`, `claim_source_check()` (at most once per board every 10 minutes) and `record_source_failure()`; users can read and remove their own. |
+| `found_jobs` | Postings read from a followed board: title, company, location, workplace, type, department, pay text, posting link (https only), a summary of at most 600 characters, first and last seen, `gone_at` when it leaves the board, `dismissed_at`, and `saved_job_id` once saved to the tracker. Written only by `record_source_fetch()` (accepted only for a claimed check; at most 500 per check; unsaved gone postings are forgotten after 30 days or beyond 500 per board), `dismiss_found_job()` and `save_found_job()`. Removing a board removes its postings; saved jobs stay. |
 | `document_versions` | Prepared CV wording and cover letters. `handoff_request_id` names the request a reply answered (one wording sheet and one letter per request). Origin (`external_ai`, `manual`), reported provider, claim checks, `draft`/`approved`, `prepared`/`submitted`. The original CV and profile are never changed. |
 
 ## Lifecycle and deletion

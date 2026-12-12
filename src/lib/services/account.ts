@@ -1,6 +1,8 @@
 import { maybe, type Ctx } from "./types";
 
-const TABLES = ["account_deletions", "accounts", "profile_versions", "cv_documents", "jobs", "applications", "application_events", "notes", "assessments", "handoff_requests", "document_versions"] as const;
+const TABLES = ["account_deletions", "accounts", "profile_versions", "cv_documents", "jobs", "applications", "application_events", "notes", "assessments", "handoff_requests", "document_versions", "job_sources", "found_jobs"] as const;
+/** Tables whose rows have no created_at; ordered by this column instead. */
+const ORDER_BY: Record<string, string> = { account_deletions: "requested_at", found_jobs: "first_seen_at" };
 const PAGE = 500;
 const BUCKET = "cvs";
 /** How long the CV download links in an export work. */
@@ -11,7 +13,7 @@ async function allRows(ctx: Ctx, table: string) {
   const rows: Record<string, unknown>[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await ctx.supabase.from(table).select("*").eq("user_id", ctx.userId)
-      .order(table === "account_deletions" ? "requested_at" : "created_at", { ascending: true })
+      .order(ORDER_BY[table] ?? "created_at", { ascending: true })
       .order(table === "accounts" || table === "account_deletions" ? "user_id" : "id", { ascending: true })
       .range(from, from + PAGE - 1);
     if (error) throw new Error(`export ${table}: ${error.message}`);
