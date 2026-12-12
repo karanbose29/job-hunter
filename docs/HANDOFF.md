@@ -23,6 +23,7 @@ All database changes through `20261212250000_scheduled_board_checks` are applied
 | Feature | State on job-hunter.tech |
 |---|---|
 | Job discovery, `/sources` (B2) with explained matching (B3) | **On** (`JOB_SOURCES_ENABLED=1`, Production) |
+| Jobs for you: 52 companies read daily, jobs matched to each profile (`20261213100000_job_catalog`) | Built in the job-feed PR; **not live until that migration is applied and the PR merged** |
 | Daily job-board re-check, `/api/cron/boards`, 03:00 UTC | **On**: `CRON_SECRET` set in Vercel, its hash in `alert_cron_keys`; endpoint verified with the secret (and 401 without) |
 | Complete CV, `/cv` and on job pages (B3) | On |
 | Saved answers `/answers`, message drafts on job pages (B3) | On |

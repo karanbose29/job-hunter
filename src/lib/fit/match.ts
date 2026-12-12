@@ -46,12 +46,19 @@ function roleCriterion(title: string, desired: string): Criterion {
   return { topic: "Role", result: "misses", note: `Not one of the roles you want (${phrases.join(", ")}).` };
 }
 
+// Countries and regions a remote posting may be limited to (APAC is left out: it can include India).
+const ABROAD = /\b(US|USA|U\.S\.|United States|Americas?|North America|Canada|UK|United Kingdom|England|London|Europe|EMEA|EU|Germany|France|Netherlands|Ireland|Spain|Poland|Portugal|LATAM|Brazil|Mexico|Australia|Japan|Philippines|New York|San Francisco|Seattle|NYC)\b/;
+const IN_INDIA = /\b(india|bengaluru|bangalore|mumbai|pune|hyderabad|chennai|gurugram|gurgaon|noida|delhi|kolkata|ahmedabad|jaipur|kochi|coimbatore|indore|chandigarh)\b/i;
+
 function locationCriterion(job: PostingFacts, prefs: Preferences, profile: ProfileData): Criterion {
   const loc = (job.location ?? "").trim();
   const wantedText = prefs.locations.trim() || profile.location.trim();
   const remote = job.workplace === "remote" || /\bremote\b/i.test(loc);
   if (remote) {
     if (/\bindia\b/i.test(loc)) return { topic: "Location", result: "meets", note: `Remote within India (${loc}).` };
+    // Remote, but only within another country or region, for someone looking in India.
+    const abroad = loc.match(ABROAD);
+    if (abroad && IN_INDIA.test(wantedText)) return { topic: "Location", result: "misses", note: `Remote only within ${abroad[0]} (${loc}); you are looking in India.` };
     return { topic: "Location", result: "unknown", note: loc ? `Remote (${loc}). Check that candidates in your country are eligible.` : "Remote, with no country stated. Check eligibility." };
   }
   if (!loc) return { topic: "Location", result: "unknown", note: "The posting has no location." };

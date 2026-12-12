@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BoardError, PROVIDERS, companyFromBoard, fetchBoard, parseBoardInput, summaryOf, type Fetcher, type Posting, type Provider } from "@/lib/sources/boards";
+import { BoardError, PROVIDERS, companyFromBoard, fetchBoard, fetchDescription, parseBoardInput, summaryOf, type FeedProvider, type Fetcher, type Posting, type Provider } from "@/lib/sources/boards";
 import { keysetPage } from "./paging";
 import { UserError, isUuid, maybe, must, type Ctx } from "./types";
 import type { Application, Job } from "./applications";
@@ -16,7 +16,7 @@ export type JobSource = {
   last_error: string | null; last_found: number | null;
 };
 export type FoundJob = {
-  id: string; user_id: string; source_id: string; external_id: string; title: string; company: string;
+  id: string; user_id: string; source_id: string | null; from_catalog: boolean; catalog_job_id: string | null; external_id: string; title: string; company: string;
   location: string | null; workplace: "remote" | "hybrid" | "onsite" | null; employment_type: string | null;
   department: string | null; compensation: string | null; url: string; summary: string;
   published_at: string | null; first_seen_at: string; last_seen_at: string; gone_at: string | null;
@@ -97,7 +97,7 @@ export async function checkSource(ctx: Ctx, sourceId: string, fetcher?: Fetcher)
   return rec.data as { added: number; gone: number; listed: number };
 }
 
-export type FeedFilter = { q?: string; source?: string; show?: "open" | "saved" | "dismissed" | "gone"; match?: MatchLevel | "fits" };
+export type FeedFilter = { q?: string; /** A followed board's id, or "catalog" for Job Hunter's company list. */ source?: string; show?: "open" | "saved" | "dismissed" | "gone"; match?: MatchLevel | "fits" };
 
 const MATCH_BATCH = 500;
 const MATCH_ROUNDS = 4;
@@ -139,7 +139,8 @@ export async function listFound(ctx: Ctx, filter: FeedFilter, cursor?: string, d
     if (show === "saved") q = q.not("saved_job_id", "is", null);
     if (show === "dismissed") q = q.not("dismissed_at", "is", null);
     if (show === "gone") q = q.not("gone_at", "is", null);
-    if (filter.source && isUuid(filter.source)) q = q.eq("source_id", filter.source);
+    if (filter.source === "catalog") q = q.eq("from_catalog", true);
+    else if (filter.source && isUuid(filter.source)) q = q.eq("source_id", filter.source);
     if (filter.match === "fits") q = q.in("match_level", ["meets", "partly"]);
     else if (filter.match) q = q.eq("match_level", filter.match);
     // One `or` parameter: the page boundary and the search must both hold.
@@ -162,21 +163,27 @@ export async function dismissFound(ctx: Ctx, foundId: string, dismissed: boolean
  */
 export async function saveFound(ctx: Ctx, foundId: string, fetcher?: Fetcher): Promise<{ job: Job; application: Application; created: boolean; full: boolean }> {
   if (!isUuid(foundId)) throw new UserError("That item no longer exists.");
-  const found = maybe(await ctx.supabase.from("found_jobs").select("*, job_sources(provider, board, company)").eq("id", foundId).eq("user_id", ctx.userId).maybeSingle(), "found job") as
-    (FoundJob & { job_sources: { provider: Provider; board: string; company: string } | null }) | null;
+  const found = maybe(await ctx.supabase.from("found_jobs")
+    .select("*, job_sources(provider, board, company), catalog_jobs(catalog_companies(provider, board, company))")
+    .eq("id", foundId).eq("user_id", ctx.userId).maybeSingle(), "found job") as
+    (FoundJob & {
+      job_sources: { provider: Provider; board: string; company: string } | null;
+      catalog_jobs: { catalog_companies: { provider: FeedProvider; board: string; company: string } | null } | null;
+    }) | null;
   if (!found) throw new UserError("That item no longer exists.");
+  // Where the posting came from: a board the candidate follows, or Job Hunter's company list.
+  const origin = found.job_sources ?? found.catalog_jobs?.catalog_companies ?? null;
   let description: string | null = null;
-  if (!found.saved_job_id && found.job_sources) {
+  if (!found.saved_job_id && origin) {
     try {
-      const all = await fetchBoard(found.job_sources.provider, found.job_sources.board, found.job_sources.company, fetcher);
-      description = all.find((p) => p.external_id === found.external_id)?.description.slice(0, 30000) ?? null;
+      description = (await fetchDescription(origin.provider, origin.board, origin.company, found.external_id, fetcher))?.slice(0, 30000) ?? null;
     } catch {
       description = null;
     }
   }
   const res = await ctx.supabase.rpc("save_found_job", {
     p_found: found.id,
-    p_description: description ?? `${found.summary}\n\nFull description: ${found.url}`,
+    p_description: description ?? `${found.summary}\n\nFull description: ${found.url}`.trim(),
     p_location: null,
     p_compensation: null,
   });

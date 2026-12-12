@@ -62,7 +62,12 @@ describe("B3 matching", () => {
   it("checks location and remote eligibility only from what is stated", () => {
     expect(crit(matchPosting(job({ location: "Mumbai" }), profile, prefs()), "Location").result).toBe("misses");
     expect(crit(matchPosting(job({ location: "Remote (India)", workplace: "remote" }), profile, prefs()), "Location").result).toBe("meets");
-    expect(crit(matchPosting(job({ location: "Remote (US)", workplace: "remote" }), profile, prefs()), "Location").result).toBe("unknown");
+    // Remote within another country is ruled out for someone looking in India; with no country stated it is to check.
+    const us = crit(matchPosting(job({ location: "Remote (US)", workplace: "remote" }), profile, prefs()), "Location");
+    expect(us.result).toBe("misses");
+    expect(us.note).toMatch(/Remote only within US/);
+    expect(crit(matchPosting(job({ location: "Remote", workplace: "remote" }), profile, prefs()), "Location").result).toBe("unknown");
+    expect(crit(matchPosting(job({ location: "Remote - APAC", workplace: "remote" }), profile, prefs()), "Location").result).toBe("unknown");
     expect(crit(matchPosting(job({ location: "Pune" }), profile, prefs({ locations: "" })), "Location").result).toBe("misses");
     expect(crit(matchPosting(job({ location: "Pune" }), { ...profile, location: "" }, prefs({ locations: "" })), "Location").result).toBe("unknown");
   });
