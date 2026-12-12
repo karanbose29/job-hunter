@@ -9,7 +9,7 @@ import { resetMessageAction, saveMessageAction } from "@/app/jobs/[id]/actions";
  * Drafts for this application. They start from the approved profile (facts quoted as written) and
  * are the candidate's to edit. Job Hunter never sends them: Copy, or open in their own email app.
  */
-export function MessageDrafts({ jobId, drafts, approved }: { jobId: string; drafts: MessageDraft[]; approved: boolean }) {
+export function MessageDrafts({ jobId, drafts, approved, recipients = [] }: { jobId: string; drafts: MessageDraft[]; approved: boolean; recipients?: { name: string; email: string }[] }) {
   return (
     <section id="messages" className="space-y-3" aria-labelledby="messages-h">
       <h2 id="messages-h">Messages</h2>
@@ -35,6 +35,7 @@ export function MessageDrafts({ jobId, drafts, approved }: { jobId: string; draf
                 <SubmitButton className="btn btn-primary">Save draft</SubmitButton>
                 <CopyButton text={`${d.subject}\n\n${d.body}`} label="Copy" />
                 <a href={mailtoHref(d.subject, d.body)} className="btn">Open in my email app</a>
+                {recipients.map((r) => <a key={r.email} href={mailtoHref(d.subject, d.body, r.email)} className="btn">Email {r.name}</a>)}
                 {d.saved && <SubmitButton formAction={resetMessageAction}>Start again from profile</SubmitButton>}
               </div>
               <p className="hint text-xs">Copy and the email app use the last saved version.</p>

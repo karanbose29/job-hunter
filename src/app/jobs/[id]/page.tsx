@@ -9,6 +9,9 @@ import { StageForm } from "@/components/StageForm";
 import { requireUser } from "@/lib/auth";
 import { bannerDue, columnOf, getJobWithApplication, listTimeline, needsConfirmation } from "@/lib/services/applications";
 import { MessageDrafts } from "@/components/MessageDrafts";
+import { PeopleCard } from "@/components/People";
+import { AddTaskForm, GroupedTasks } from "@/components/Tasks";
+import { contactOptions, listPeople, openTasks } from "@/lib/services/crm";
 import { listDrafts } from "@/lib/services/prep";
 import { cvForDocument, latestAssessment, listDocuments, type DocumentVersion, type SourceFact } from "@/lib/services/documents";
 import { getApprovedProfile } from "@/lib/services/profile";
@@ -154,7 +157,9 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
     getApprovedProfile(ctx), latestAssessment(ctx, id), listDocuments(ctx, id, sp.docs, sp.docs_dir),
     app ? listTimeline(ctx, app.id, { events: sp.ev, eventsDir: sp.ev_dir, notes: sp.notes, notesDir: sp.notes_dir }) : Promise.resolve({ events: empty, notes: empty }),
   ]);
-  const drafts = app ? await listDrafts(ctx, id) : null;
+  const [drafts, people, options, tasks] = app
+    ? await Promise.all([listDrafts(ctx, id), listPeople(ctx, app.id), contactOptions(ctx), openTasks(ctx, { applicationId: app.id })])
+    : [null, [], [], []];
   // For each approved CV wording on this page, how many accepted lines could not be placed in the complete CV.
   const unplacedBy = new Map(await Promise.all(docs.rows.filter((d) => d.kind === "cv_wording" && d.status === "approved")
     .map(async (d) => [d.id, (await cvForDocument(ctx, d).catch(() => null))?.cv.unplaced.length ?? 0] as const)));
@@ -227,7 +232,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
             </section>
           )}
 
-          {drafts && <MessageDrafts jobId={id} drafts={drafts} approved={!!profile} />}
+          {drafts && <MessageDrafts jobId={id} drafts={drafts} approved={!!profile} recipients={people.filter((p) => p.contact.email).map((p) => ({ name: p.contact.name, email: p.contact.email }))} />}
 
           {(docs.rows.length > 0 || docs.newer) && (
             <section className="space-y-3" aria-labelledby="docs">
@@ -287,6 +292,13 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
               <input id="next_action_due" name="next_action_due" type="date" defaultValue={app.next_action_due ?? ""} className="input" />
               <button className="btn">Save</button>
             </form>
+            <PeopleCard jobId={id} people={people} options={options} back={back} />
+            <section className="card space-y-3" aria-labelledby="job-tasks-h">
+              <h2 id="job-tasks-h">Tasks</h2>
+              {tasks.length > 0 && <GroupedTasks tasks={tasks} back={back} showLinks={false} />}
+              <AddTaskForm back={back} jobId={id} idPrefix="job-task" />
+              <Link href="/tasks" className="link text-sm">All tasks</Link>
+            </section>
             <form action={addNoteAction} className="card space-y-2">
               <input type="hidden" name="application_id" value={app.id} />
               <input type="hidden" name="back" value={back} />

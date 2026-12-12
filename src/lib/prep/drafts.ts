@@ -87,7 +87,7 @@ export function starterAnswers(profile: ProfileData, prefs: Preferences): Starte
   ];
 }
 
-/** A mailto: link that opens the candidate's own email app with the draft. They choose the recipient and send it themselves. */
-export function mailtoHref(subject: string, body: string): string {
-  return `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+/** A mailto: link that opens the candidate's own email app with the draft, addressed to one of their contacts or no one. They send it themselves. */
+export function mailtoHref(subject: string, body: string, to = ""): string {
+  return `mailto:${to ? encodeURIComponent(to).replace(/%40/g, "@") : ""}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
