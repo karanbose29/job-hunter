@@ -86,7 +86,7 @@ export function titleHasRole(title: string, desiredRoles: string): boolean {
 
 // Countries and regions a remote posting may be based in (APAC is left out: it can include India).
 const ABROAD = /\b(US|USA|U\.S\.|United States|Americas?|North America|Canada|UK|United Kingdom|England|London|Europe|EMEA|EU|Germany|France|Netherlands|Ireland|Spain|Poland|Portugal|LATAM|Brazil|Mexico|Australia|Japan|Philippines|New York|San Francisco|Seattle|NYC)\b/;
-const IN_INDIA = /\b(india|bengaluru|bangalore|mumbai|pune|hyderabad|chennai|gurugram|gurgaon|noida|delhi|kolkata|ahmedabad|jaipur|kochi|coimbatore|indore|chandigarh)\b/i;
+export const IN_INDIA = /\b(india|bengaluru|bangalore|mumbai|pune|hyderabad|chennai|gurugram|gurgaon|noida|delhi|kolkata|ahmedabad|jaipur|kochi|coimbatore|indore|chandigarh)\b/i;
 
 function locationCriterion(job: PostingFacts, prefs: Preferences, profile: ProfileData): Criterion {
   const loc = (job.location ?? "").trim();

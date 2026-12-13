@@ -2,23 +2,8 @@
 
 import { useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { CV_ACCEPT, CV_FORMATS, CV_FORMATS_LABEL, MAX_CV_BYTES } from "@/lib/cv/formats";
-
-const EXTENSIONS: readonly string[] = Object.values(CV_FORMATS);
-
-function sizeLabel(bytes: number) {
-  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
-/** Why this file cannot be uploaded, checked in the browser before sending; the server checks again. */
-function problemWith(file: File): string | null {
-  const ext = file.name.includes(".") ? file.name.split(".").pop()!.toLowerCase() : "";
-  if (ext === "pages") return "Apple Pages files can't be read. In Pages, choose File → Export To → PDF or Word, then upload that.";
-  if (!EXTENSIONS.includes(ext)) return `This file type can't be read. Use ${CV_FORMATS_LABEL}.`;
-  if (file.size === 0) return "This file is empty.";
-  if (file.size > MAX_CV_BYTES) return `This file is ${sizeLabel(file.size)}. The limit is 5 MB.`;
-  return null;
-}
+import { cvFileProblem, sizeLabel } from "@/lib/cv/file-check";
+import { CV_ACCEPT, CV_FORMATS_LABEL } from "@/lib/cv/formats";
 
 function UploadButton({ ready }: { ready: boolean }) {
   const { pending } = useFormStatus();
@@ -33,7 +18,7 @@ function UploadButton({ ready }: { ready: boolean }) {
 export function CvUpload({ compact }: { compact?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
-  const problem = file ? problemWith(file) : null;
+  const problem = file ? cvFileProblem(file)?.message ?? null : null;
 
   return (
     <div className={compact ? "flex flex-wrap items-center gap-2" : "space-y-3"}>

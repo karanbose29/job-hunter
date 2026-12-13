@@ -179,3 +179,16 @@ dialog.sheet-dialog::backdrop { background: rgb(0 0 0 / 0.35); }
   .pref-row { grid-template-columns: minmax(0, 1fr) auto; }
   .pref-row > :first-child { grid-column: 1 / -1; }
 }
+
+/* Landing page: the CV drop area and its results */
+.landing-title { font-size: clamp(2rem, 5vw, 3rem); line-height: 1.08; letter-spacing: -0.02em; }
+.dropzone { display: grid; gap: 14px; justify-items: start; background: var(--surface); border: 1.5px dashed var(--border); border-radius: 10px; padding: 28px 24px; }
+.dropzone.over { border-color: var(--accent); background: var(--soft); }
+.landing-trust { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 14px; font-weight: 500; }
+.landing-trust li { display: flex; align-items: center; gap: 8px; }
+.landing-trust li::before { content: ""; width: 12px; height: 7px; margin-top: -4px; border: solid var(--ok); border-width: 0 0 2px 2px; transform: rotate(-45deg) scale(0.85); flex: none; }
+.preview-read { display: grid; gap: 6px; font-size: 14px; }
+.preview-read > div { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 12px; }
+.preview-read dt { color: var(--muted); }
+.preview-score { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.preview-score strong { font-size: 1.25rem; }
