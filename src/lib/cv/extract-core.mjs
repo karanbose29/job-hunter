@@ -79,6 +79,79 @@ export function rtfText(rtf) {
   return out;
 }
 
+/** @typedef {{ str: string; transform: number[]; width: number; hasEOL: boolean }} PdfItem */
+
+/**
+ * Text of one PDF page, one line per text line (items are joined as unpdf joins them).
+ *
+ * Plain text printed to PDF (macOS cupsfilter, enscript, "print to PDF" of a .txt) uses a
+ * fixed-width font and wraps at a fixed column, even inside a word: "engi" ends one line and
+ * "neering," starts the next. On such a page, a line that fills the column to its last cell and
+ * ends in a letter or digit, followed by a line that starts in the first cell with a lowercase
+ * letter or digit, is one word cut by the wrap, so the two lines are joined with nothing between
+ * them. A wrap that fell on a space leaves the next line one cell in (or the last cell empty), so
+ * it stays a line break. Proportional-font PDFs (word processors) never cut words like this and
+ * are left as they are.
+ * @param {PdfItem[]} items
+ * @param {number} pageWidth
+ * @returns {string}
+ */
+export function pdfPageText(items, pageWidth) {
+  /** @type {{ text: string; start: number; end: number }[]} */
+  const lines = [];
+  let cur = { text: "", start: NaN, end: NaN };
+  /** @type {number[]} */
+  const charWidths = [];
+  for (const item of items) {
+    cur.text += item.str;
+    if (item.str.trim()) {
+      const x = item.transform[4];
+      if (Number.isNaN(cur.start)) cur.start = x;
+      cur.end = x + item.width;
+      charWidths.push(item.width / [...item.str].length);
+    } else if (item.str) {
+      cur.end = NaN; // the line ends in a space, not in a glyph
+    }
+    if (item.hasEOL) { lines.push(cur); cur = { text: "", start: NaN, end: NaN }; }
+  }
+  if (cur.text) lines.push(cur);
+
+  const cell = fixedCellWidth(charWidths);
+  if (cell) {
+    const starts = lines.map((l) => l.start).filter((x) => !Number.isNaN(x));
+    const ends = lines.map((l) => l.end).filter((x) => !Number.isNaN(x));
+    const left = Math.min(...starts);
+    const right = Math.max(...ends);
+    // Only a column that runs across the page (right margin about the left one) is a wrap column.
+    if (starts.length && right + left >= pageWidth - 4 * cell) {
+      for (let i = 0; i < lines.length - 1; i++) {
+        const a = lines[i];
+        const b = lines[i + 1];
+        const cut = a.end >= right - cell / 2 && b.start <= left + cell / 2
+          && /[\p{L}\p{N}]$/u.test(a.text) && /^[\p{Ll}\p{N}]/u.test(b.text);
+        if (!cut) continue;
+        lines.splice(i, 2, { text: a.text + b.text, start: a.start, end: b.end });
+        i--; // a long word may be cut more than once
+      }
+    }
+  }
+  return lines.map((l) => l.text).join("\n");
+}
+
+/**
+ * The cell width when every glyph run on the page is the same width per character (a fixed-width
+ * font at one size), else null. Needs enough text to tell.
+ * @param {number[]} widths
+ * @returns {number | null}
+ */
+function fixedCellWidth(widths) {
+  if (widths.length < 20) return null;
+  const sorted = [...widths].sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  if (!(median > 0)) return null;
+  return widths.every((w) => Math.abs(w - median) <= median * 0.03) ? median : null;
+}
+
 /**
  * Extract plain text. Never runs macros or embedded content. Scanned PDFs return no_text.
  * @param {Uint8Array} bytes
@@ -90,11 +163,17 @@ export async function extractText(bytes, ext, limits) {
   try {
     let text = "";
     if (ext === "pdf") {
-      const { extractText: pdfText, getDocumentProxy } = await import("unpdf");
+      const { getDocumentProxy } = await import("unpdf");
       const pdf = await getDocumentProxy(new Uint8Array(bytes));
       if (pdf.numPages > limits.maxPdfPages) return { status: "failed", text: "", reason: `More than ${limits.maxPdfPages} pages` };
-      const out = await pdfText(pdf, { mergePages: false });
-      text = /** @type {string[]} */ (out.text).join("\n");
+      /** @type {string[]} */
+      const pages = [];
+      for (let n = 1; n <= pdf.numPages; n++) {
+        const page = await pdf.getPage(n);
+        const content = await page.getTextContent();
+        pages.push(pdfPageText(/** @type {PdfItem[]} */ (content.items.filter((i) => "str" in i)), page.view[2] - page.view[0]));
+      }
+      text = pages.join("\n");
     } else if (ext === "docx") {
       const mammoth = await import("mammoth");
       const out = await mammoth.extractRawText({ buffer: Buffer.from(bytes) });
