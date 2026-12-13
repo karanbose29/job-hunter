@@ -39,7 +39,7 @@ export default async function SharePage({ searchParams }: PageProps<"/share">) {
       ) : (
         <form action={addJobAction} className="card space-y-3">
           <input type="hidden" name="request_id" value={randomUUID()} />
-          <p className="hint text-sm">Check the title and company, then save. You can add the description later from the job page.</p>
+          <p className="hint text-sm">Check the title and company, then save. {shared.description ? "" : "You can add the description later from the job page."}</p>
           <div><label htmlFor="title" className="label">Job title *</label><input id="title" name="title" required maxLength={300} defaultValue={shared.title} className="input w-full" /></div>
           <div><label htmlFor="company" className="label">Company *</label><input id="company" name="company" required maxLength={300} defaultValue={shared.company} className="input w-full" autoFocus={!shared.company} /></div>
           <div><label htmlFor="location" className="label">Location</label><input id="location" name="location" maxLength={300} className="input w-full" placeholder="Bengaluru (Hybrid)" /></div>
@@ -48,6 +48,13 @@ export default async function SharePage({ searchParams }: PageProps<"/share">) {
             <input id="source_url" name="source_url" type="url" defaultValue={shared.source_url} className="input w-full" />
             <p className="hint text-sm">Saved as a reference only. Job Hunter does not open or read the page.</p>
           </div>
+          {shared.description && (
+            <div>
+              <label htmlFor="description" className="label">Description</label>
+              <textarea id="description" name="description" maxLength={30000} defaultValue={shared.description} className="textarea" style={{ minHeight: "10rem" }} />
+              <p className="hint text-sm">The text you selected on the page.</p>
+            </div>
+          )}
           <SubmitButton className="btn btn-primary w-full">Save to board</SubmitButton>
         </form>
       )}

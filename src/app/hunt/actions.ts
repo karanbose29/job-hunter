@@ -3,11 +3,11 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
 import { isProvider } from "@/lib/ai/providers";
-import { getJobWithApplication, moveStage } from "@/lib/services/applications";
+import { moveStage } from "@/lib/services/applications";
 import { huntFailure, prepareApplicationPackage, resolveQuestions, runBatchHunt, type BatchSummary, type PackageResult } from "@/lib/services/hunt";
+import { cardIn, markApplied } from "@/lib/services/hunt-page";
 import { confirmInferredAnswer as confirmAnswer, listAnswers } from "@/lib/services/prep";
 import { dismissFound, saveFound } from "@/lib/services/sources";
-import { UserError, type Ctx, type Stage } from "@/lib/services/types";
 
 /**
  * Server actions for the Hunt page. Those its buttons call return results instead of redirecting,
@@ -80,13 +80,6 @@ export async function checkQuestionsAction(questions: string[]): Promise<ActionR
 const id = (fd: FormData, k: string) => String(fd.get(k) ?? "");
 const MATCHES = "/hunt?view=matches";
 
-/** The job's card, if it is still in the stage the page showed; another tab may have moved it on. */
-async function cardIn(c: Ctx, jobId: string, stage: Stage): Promise<string> {
-  const app = (await getJobWithApplication(c, jobId))?.application;
-  if (app?.stage !== stage) throw new UserError("That job has moved on. Find it on Track.");
-  return app.id;
-}
-
 /** Prepare by hand: put the job on the tracker if needed, then open the copy-and-paste panel for it. */
 export async function startHandoffAction(fd: FormData) {
   const c = await ctx();
@@ -110,6 +103,6 @@ export async function skipMatchAction(fd: FormData) {
 export async function markAppliedAction(fd: FormData) {
   const c = await ctx();
   await runAction("/hunt?view=ready", "Marked as applied. Find it in Applied on Track.", async () => {
-    await moveStage(c, await cardIn(c, id(fd, "job_id"), "preparing"), "applied");
+    await markApplied(c, id(fd, "job_id"));
   });
 }
