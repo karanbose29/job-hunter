@@ -61,7 +61,7 @@ export default function PrivacyPage() {
       <ul className="list-disc pl-5 space-y-1">
         <li>We do not sell your data, show ads, or share your data with employers or recruiters.</li>
         <li>We do not send your data to any AI provider unless you connect your own key and ask us to prepare an application. If you copy a request into your own AI app (such as ChatGPT, Claude or Gemini), that app&apos;s own terms and privacy settings apply to what you paste there.</li>
-        <li>We do not use analytics or advertising cookies. The only cookies keep you signed in.</li>
+        <li>We do not use analytics or advertising cookies. The only cookies keep you signed in. If you pick the light or dark theme, that choice is saved in your browser only.</li>
         <li>We never submit an application for you or contact anyone on your behalf. We prepare drafts; you review them, fill in the form and submit it on the employer&apos;s site yourself.</li>
       </ul>
 

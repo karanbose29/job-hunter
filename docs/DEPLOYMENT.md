@@ -50,7 +50,7 @@ The extension in `extension/` is not deployed by Vercel; each person loads it in
 Founder steps, for Step 10. No migration is needed.
 
 1. Vercel → project `job-hunter` → Settings → Environment Variables: add `BYOK_ENABLED` = `1`, **Production** only. `CRON_SECRET` must already be there; keys cannot be read without it.
-2. Redeploy production: a new variable does not reach a deployment that already exists. The landing page then says "Encrypted BYOK keys" instead of "No AI key or card needed".
+2. Redeploy production: a new variable does not reach a deployment that already exists. The landing page then says "Your AI key is stored encrypted" instead of "No AI key or card needed".
 3. Sign in to job-hunter.tech with a **synthetic** account that has an approved profile, and open Settings → "AI engine". The founder pastes their own key (a free Gemini key is enough: https://aistudio.google.com/apikey). It should show as connected with only its last four characters. Never paste a key into chat, a document or a screenshot.
 4. On Hunt, press "Prepare Package" on one match. Drafts should appear under Ready with nothing ticked, and the runs left should go from 25 to 24.
 5. Approve one line and the cover note. Check that the Chrome extension, set to Production, shows only those.
@@ -177,7 +177,7 @@ CV text is extracted in a worker thread (`src/lib/cv/parse-worker.mjs`, which lo
 
 ## Alert emails (B4)
 
-Built and off. The in-app Alerts page works without any of this. Steps 1, 3 (`CRON_SECRET` only) and 4 were done on 12 Dec 2026 for the board re-check. To send alert emails, what remains is step 2 and the rest of step 3 (`RESEND_API_KEY`, `APP_URL`, `ALERTS_EMAIL_ENABLED=1`), with the founder's approval, then a redeploy:
+Built and off. The in-app Notify me page (`/alerts`) works without any of this. Steps 1, 3 (`CRON_SECRET` only) and 4 were done on 12 Dec 2026 for the board re-check. To send alert emails, what remains is step 2 and the rest of step 3 (`RESEND_API_KEY`, `APP_URL`, `ALERTS_EMAIL_ENABLED=1`), with the founder's approval, then a redeploy:
 
 1. **Database secret.** Generate a secret of at least 32 characters (for example `openssl rand -hex 32`). In the Supabase SQL editor run `insert into public.alert_cron_keys (key_hash) values (extensions.digest('<secret>', 'sha256'));`. The app holds no all-access database key; this secret unlocks only `claim_alert_digests` and `record_alert_delivery`.
 2. **Resend key.** Create a separate **sending-only** Resend API key for alerts (not the Supabase SMTP key).
