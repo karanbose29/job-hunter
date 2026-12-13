@@ -35,7 +35,7 @@ type Profile = NonNullable<Awaited<ReturnType<typeof getProfileState>>["approved
 const VIEWS = ["matches", "ready", "pipeline"] as const;
 const log = (what: string) => (e: unknown) => console.error(`[${what}]`, e instanceof Error ? e.message.replace(/[0-9a-f-]{36}/gi, "<id>") : "unknown");
 
-/** New postings and matches, as on Find jobs: only a first delivery for this profile waits. If it cannot run, the page still shows what is there. */
+/** New postings and matches, as on Jobs: only a first delivery for this profile waits. If it cannot run, the page still shows what is there. */
 async function freshen(c: Ctx, profile: Profile) {
   const last = await lastDelivery(c).catch((e) => { log("jobs for you")(e); return null; });
   const due = deliveryDue(last, profile.id);
@@ -124,7 +124,7 @@ async function Matches({ c, profile, queue, picked, automatic }: { c: Ctx; profi
         <div className="card space-y-2">
           <p>Nothing is waiting to be prepared.</p>
           <p className="hint">{profile && sourcesEnabled()
-            ? <>New matches arrive every morning. <Link href="/sources" className="link">Find jobs</Link> shows everything we look through, and you can <Link href="/jobs/new" className="link">add a job yourself</Link>.</>
+            ? <>New matches arrive every morning. <Link href="/sources" className="link">Jobs</Link> shows everything we look through, and you can <Link href="/jobs/new" className="link">add a job yourself</Link>.</>
             : <><Link href="/jobs/new" className="link">Add a job</Link> and it will wait here until you prepare it.</>}</p>
         </div>
       ) : (
@@ -132,7 +132,7 @@ async function Matches({ c, profile, queue, picked, automatic }: { c: Ctx; profi
           {queue.items.map((i) => <QueueCard key={i.foundId ?? i.jobId} i={i} automatic={automatic} canPrepare={!!profile} />)}
         </ul>
       )}
-      {queue.matches > shown && <p className="hint">The best {shown} of {queue.matches} matches are shown. <Link href="/sources?match=fits" className="link">See the rest on Find jobs</Link></p>}
+      {queue.matches > shown && <p className="hint">The best {shown} of {queue.matches} matches are shown. <Link href="/sources?match=fits" className="link">See the rest in Jobs</Link></p>}
     </div>
   );
 }
@@ -289,7 +289,7 @@ function PipelineCounts({ ready, applied, interviewing }: { ready: number; appli
         {rows.map((r) => (
           <li key={r.label} data-col={r.col}>
             <Link href={r.href} className="flex items-center gap-2.5 py-3 hover:underline">
-              <span className="tone-dot" aria-hidden="true" /><span className="mr-auto">{r.label}</span><strong className="tabular-nums">{r.n}</strong>
+              <span className="mr-auto">{r.label}</span><strong className="tabular-nums">{r.n}</strong>
             </Link>
           </li>
         ))}

@@ -1,13 +1,13 @@
 import "server-only";
 import { safeEmployerUrl } from "@/lib/url";
-import type { Application, Job } from "./applications";
+import { getJobWithApplication, moveStage, type Application, type Job } from "./applications";
 import { CANDIDATE_COLUMNS, listFitting, listUnpreparedJobs, rankCandidates, type Candidate } from "./hunt";
 import type { SavedAnswer } from "./prep";
-import type { Ctx } from "./types";
+import { UserError, type Ctx, type Stage } from "./types";
 
 /** What the Hunt page shows: jobs still to prepare, packages to review, and counts of what is under way. */
 
-/** Matches shown at once, best first; the rest stay on Find jobs. */
+/** Matches shown at once, best first; the rest stay on Jobs. */
 export const QUEUE_SHOWN = 20;
 const READY_SHOWN = 50;
 
@@ -90,6 +90,18 @@ export async function pipelineCounts(ctx: Ctx): Promise<Pipeline> {
   };
   const [applied, interviewing, total] = await Promise.all([count("applied"), count("interviewing"), count()]);
   return { applied, interviewing, total };
+}
+
+/** The job's card, if it is still in the stage the page showed; another tab may have moved it on. */
+export async function cardIn(c: Ctx, jobId: string, stage: Stage): Promise<string> {
+  const app = (await getJobWithApplication(c, jobId))?.application;
+  if (app?.stage !== stage) throw new UserError("That job has moved on. Find it on Track.");
+  return app.id;
+}
+
+/** The candidate says they applied: a Ready card moves to Applied, dated now. */
+export async function markApplied(ctx: Ctx, jobId: string) {
+  return moveStage(ctx, await cardIn(ctx, jobId, "preparing"), "applied");
 }
 
 /** Answers to check first, then the rest, each by question. */

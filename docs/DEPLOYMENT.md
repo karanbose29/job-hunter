@@ -41,6 +41,10 @@ The landing page's match preview needs no new variables either: it is on with `J
 
 `CRON_SECRET` (Secret, Production) authorises Vercel's daily calls to `/api/cron/boards` and `/api/cron/alerts`; its SHA-256 hash is in `public.alert_cron_keys`. **Set since 12 Dec 2026.** It unlocks only the scheduled functions, never the whole database.
 
+### Chrome extension
+
+The extension in `extension/` is not deployed by Vercel; each person loads it into Chrome ([steps](../extension/README.md)). It needs no environment variable and no migration. Its side panel calls `GET /api/extension/ready-packages` and `POST /api/extension/mark-applied` with the candidate's normal session cookie, so row-level security applies as on the site. Those endpoints accept our own pages and the extension ids in `EXTENSION_ORIGINS` (`src/lib/same-origin.ts`). The id is fixed by the public `key` in the manifest; if a Chrome Web Store copy gets a different id, add it there and deploy first.
+
 ### DNS records at GoDaddy
 
 | Type | Name | Value | Purpose |

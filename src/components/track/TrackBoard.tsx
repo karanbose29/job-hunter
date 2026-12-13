@@ -134,7 +134,7 @@ export function TrackBoard({ columns: fromServer }: { columns: ColumnData[] }) {
                 el.focus({ preventScroll: true });
               }
             }}>
-            <span className="tone-dot" aria-hidden="true" />{c.label} <span className="text-muted">{c.total}</span>
+            {c.label} <span className="text-muted">{c.total}</span>
           </button>
         ))}
       </div>
@@ -258,7 +258,7 @@ function MoveMenu({ card, open, onOpen, onClose, onPick }: {
             return (
               <button key={m.to} type="button" role="menuitem" data-col={m.to} aria-disabled={here || undefined}
                 onClick={() => { if (!here) onPick(m.to); }}>
-                <span className="tone-dot" aria-hidden="true" />{m.label}{here ? " (here)" : ""}
+                {m.label}{here ? " (here)" : ""}
               </button>
             );
           })}

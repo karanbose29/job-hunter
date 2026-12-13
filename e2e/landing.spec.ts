@@ -4,7 +4,7 @@ import { env, newUser, signIn } from "./helpers";
 test("a visitor drops a CV and sees matched roles without an account", async ({ page }) => {
   test.skip(env.JOB_SOURCES_ENABLED !== "1" || !env.CRON_SECRET, "Needs the job list turned on (JOB_SOURCES_ENABLED and CRON_SECRET in .env.local).");
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your personal job-hunt agent.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Know what's worth pursuing.");
   await expect(page.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
 
   // A wrong file is refused in the page, without a request.

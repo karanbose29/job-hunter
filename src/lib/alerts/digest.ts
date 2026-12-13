@@ -60,12 +60,12 @@ export function renderDigestEmail(d: Digest, o: { appUrl: string; unsubscribeUrl
     "Matches are a guide from your stated preferences, not a judgement of your chances. Job Hunter never applies or sends messages for you.",
     footer,
   ].join("\n\n");
-  const html = `<!doctype html><html><body style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#1c1917;max-width:560px;margin:0 auto;padding:16px;line-height:1.5">
+  const html = `<!doctype html><html><body style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#0E0E10;max-width:560px;margin:0 auto;padding:16px;line-height:1.5">
 <p>Here's what needs you in your job search.</p>
-${secs.map((s) => `<h2 style="font-size:16px;margin:20px 0 6px">${esc(s.title)}</h2><ul style="padding-left:18px;margin:0">${s.lines.map((l) => `<li><a href="${esc(l.href)}" style="color:#1d4ed8">${esc(l.text)}</a></li>`).join("")}</ul>${s.tail ? `<p style="color:#57534e;margin:4px 0">${esc(s.tail)}</p>` : ""}`).join("\n")}
-<p style="margin-top:20px"><a href="${esc(o.appUrl)}/alerts" style="color:#1d4ed8">Open Job Hunter</a></p>
-<p style="color:#57534e;font-size:13px">Matches are a guide from your stated preferences, not a judgement of your chances. Job Hunter never applies or sends messages for you.</p>
-<p style="color:#57534e;font-size:13px">You get this ${o.frequency} because you turned on email alerts. <a href="${esc(o.appUrl)}/alerts" style="color:#57534e">Change them</a> · <a href="${esc(o.unsubscribeUrl)}" style="color:#57534e">Stop these emails</a></p>
+${secs.map((s) => `<h2 style="font-size:16px;margin:20px 0 6px">${esc(s.title)}</h2><ul style="padding-left:18px;margin:0">${s.lines.map((l) => `<li><a href="${esc(l.href)}" style="color:#B83A0B">${esc(l.text)}</a></li>`).join("")}</ul>${s.tail ? `<p style="color:#6B6B72;margin:4px 0">${esc(s.tail)}</p>` : ""}`).join("\n")}
+<p style="margin-top:20px"><a href="${esc(o.appUrl)}/alerts" style="color:#B83A0B">Open Job Hunter</a></p>
+<p style="color:#6B6B72;font-size:13px">Matches are a guide from your stated preferences, not a judgement of your chances. Job Hunter never applies or sends messages for you.</p>
+<p style="color:#6B6B72;font-size:13px">You get this ${o.frequency} because you turned on email alerts. <a href="${esc(o.appUrl)}/alerts" style="color:#6B6B72">Change them</a> · <a href="${esc(o.unsubscribeUrl)}" style="color:#6B6B72">Stop these emails</a></p>
 </body></html>`;
   return { subject: digestSubject(d), text, html };
 }

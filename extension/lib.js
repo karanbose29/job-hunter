@@ -1,0 +1,72 @@
+// Shared by the background worker and the side panel. No page is read here except in
+// captureTab(), which runs only when the candidate clicks.
+
+export const BASES = { production: "https://job-hunter.tech", local: "http://localhost:3000" };
+
+/** Which Job Hunter to talk to: "production" unless the candidate chose local. */
+export async function getSite() {
+  const { site } = await chrome.storage.local.get("site");
+  return site in BASES ? site : "production";
+}
+export const getBase = async () => BASES[await getSite()];
+
+const URL_MAX = 5500; // The sign-in page carries a /share address of up to 6,000 characters.
+
+/** Job Hunter's share page for a job: the candidate checks the details there and saves it. */
+export function shareUrl(base, { url = "", title = "", text = "" }) {
+  const build = (t) => `${base}/share?${new URLSearchParams({ url: url.slice(0, 2000), title: title.slice(0, 300), text: t })}`;
+  let t = text.trim().slice(0, 4000).toWellFormed();
+  while (t && build(t).length > URL_MAX) t = t.slice(0, Math.floor(t.length * 0.9)).toWellFormed();
+  return build(t);
+}
+
+export const isWebPage = (url) => /^https?:\/\//i.test(url ?? "");
+
+const AI_SITES = ["chatgpt.com", "chat.openai.com", "claude.ai", "gemini.google.com"];
+
+/** Pages that are never read or sent, even on a click: AI chats, Job Hunter itself, and Chrome's own pages. */
+export function offLimits(url) {
+  const u = parse(url);
+  return !u || !isWebPage(url) || Object.values(BASES).includes(u.origin) || AI_SITES.some((s) => u.hostname === s || u.hostname.endsWith(`.${s}`));
+}
+
+/**
+ * The tab's address, title and selected text. Chrome allows this only for a tab on which the
+ * candidate clicked the toolbar icon or our right-click item ("activeTab"); otherwise it throws.
+ */
+export async function captureTab(tab) {
+  const [{ result }] = await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    func: () => ({ url: location.href, title: document.title, text: String(getSelection() ?? "") }),
+  });
+  return result;
+}
+
+export async function openShare(tab, page) {
+  await chrome.tabs.create({ url: shareUrl(await getBase(), page), index: tab.index + 1, windowId: tab.windowId });
+}
+
+const parse = (u) => { try { return new URL(u); } catch { return null; } };
+const host = (u) => u.hostname.replace(/^www\./, "");
+/** Long numbers and UUIDs in an address: the job's own id on most boards. */
+const jobIds = (u) => (u.pathname + u.search).match(/[0-9a-f]{8}-[0-9a-f-]{27}|\d{6,}/gi) ?? [];
+
+/**
+ * The package for the page being viewed: "page" when the address is that job's, "site" when only
+ * the site is the same (it may be another job there), or null.
+ */
+export function matchPackage(packages, tabUrl) {
+  const tab = parse(tabUrl);
+  if (!tab || !isWebPage(tabUrl)) return null;
+  let site = null;
+  for (const p of packages) {
+    const job = parse(p.external_url);
+    if (!job || host(job) !== host(tab)) continue;
+    const ids = jobIds(job);
+    const path = job.pathname.replace(/\/$/, "");
+    const samePath = path !== "" && `${tab.pathname}/`.startsWith(`${path}/`);
+    if (ids.length ? jobIds(tab).some((id) => ids.includes(id)) : samePath) return { id: p.id, how: "page" };
+    site ??= { id: p.id, how: "site" };
+  }
+  return site;
+}
