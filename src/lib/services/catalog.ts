@@ -1,9 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { matchPosting, rolePhrases, rolesFor, type Match, type PostingFacts } from "@/lib/fit/match";
+import { matchPosting, rolesFor, titleHasRole, type Match, type PostingFacts } from "@/lib/fit/match";
 import { preferencesSchema, profileDataSchema } from "@/lib/profile";
 import { BoardError, fetchBoard, type FeedProvider, type Fetcher, type Posting } from "@/lib/sources/boards";
 import { postingRows } from "./sources";
 import type { Ctx } from "./types";
+
+export { titleHasRole };
 
 /**
  * Jobs for you. Job Hunter keeps a list of hiring companies (catalog_companies) and reads their
@@ -22,23 +24,6 @@ export type CatalogInputs = {
 
 /** At most this many jobs are delivered to one candidate in one go (the database caps a call at 200). */
 export const DELIVER_MAX = 200;
-
-const words = (t: string) => t.toLowerCase().replace(/[^a-z0-9+#]+/g, " ").trim().split(" ").filter(Boolean);
-const LEADING_SENIORITY = new Set(["senior", "sr", "junior", "jr", "lead", "principal", "staff", "associate"]);
-
-/**
- * Whether the title contains one of the wanted roles as a phrase, in order: "Senior Product
- * Manager II" contains "Product Manager"; "Product Marketing Manager" does not. Seniority words at
- * the start of a wanted role are left out, so "Senior Product Manager" also finds "Product Manager".
- */
-export function titleHasRole(title: string, desiredRoles: string): boolean {
-  const t = words(title);
-  return rolePhrases(desiredRoles).some((phrase) => {
-    const p = words(phrase);
-    while (p.length > 1 && LEADING_SENIORITY.has(p[0])) p.shift();
-    return p.length > 0 && t.some((_, i) => p.every((w, j) => t[i + j] === w));
-  });
-}
 
 /**
  * A related title, with every word of a wanted role but not as one phrase (Product Marketing

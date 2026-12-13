@@ -1,17 +1,20 @@
 import { z } from "zod";
-import { BoardError, PROVIDERS, companyFromBoard, fetchBoard, fetchDescription, parseBoardInput, summaryOf, type FeedProvider, type Fetcher, type Posting, type Provider } from "@/lib/sources/boards";
+import { BoardError, GOOGLE_ALERT_FEED, PROVIDERS, companyFromBoard, fetchBoard, fetchDescription, fetchHimalayasDescription, parseBoardInput, summaryOf, type FeedProvider, type Fetcher, type Posting, type SourceProvider } from "@/lib/sources/boards";
+import { CHANNELS } from "@/lib/sources/channels";
+import { readSource, sourceRoles } from "@/lib/sources/read";
+import { safeFeedUrl } from "@/lib/url";
 import { keysetPage } from "./paging";
 import { UserError, isUuid, maybe, must, type Ctx } from "./types";
 import type { Application, Job } from "./applications";
 import { getApprovedProfile } from "./profile";
-import { matchPosting, rolesFor, type Match, type MatchLevel } from "@/lib/fit/match";
+import { matchPosting, rolesFor, titleHasRole, type Match, type MatchLevel } from "@/lib/fit/match";
 
-/** Job discovery from employers' public boards. Off unless JOB_SOURCES_ENABLED=1. */
+/** Job discovery from employers' public boards and job feeds. Off unless JOB_SOURCES_ENABLED=1. */
 export const sourcesEnabled = () => process.env.JOB_SOURCES_ENABLED === "1";
 export const FEED_PAGE = 50;
 
 export type JobSource = {
-  id: string; user_id: string; provider: Provider; board: string; company: string; created_at: string;
+  id: string; user_id: string; provider: SourceProvider; board: string; company: string; feed_url: string | null; created_at: string;
   last_checked_at: string | null; check_open: boolean; last_status: "ok" | "not_found" | "failed" | null;
   last_error: string | null; last_found: number | null;
 };
@@ -31,7 +34,8 @@ const addInput = z.object({
 
 function dbMessage(message: string): string | null {
   if (message.includes("source limit reached")) return "You can follow up to 20 job boards. Remove one to add another.";
-  if (message.includes("checked recently")) return "This board was checked in the last 10 minutes. Try again shortly.";
+  if (message.includes("feed limit reached")) return "You can follow up to 20 channels and alerts. Remove one to add another.";
+  if (message.includes("checked recently")) return "This was checked in the last 10 minutes. Try again shortly.";
   if (message.includes("account is being deleted")) return "Your account is being deleted, so nothing new can be saved.";
   if (message.includes("source not found") || message.includes("found job not found")) return "That item no longer exists.";
   return null;
@@ -40,6 +44,44 @@ function fail(what: string, message: string): never {
   const friendly = dbMessage(message);
   if (friendly) throw new UserError(friendly);
   throw new Error(`${what}: ${message}`);
+}
+
+async function addFeed(ctx: Ctx, f: { provider: "rss" | "himalayas"; url: string; name: string }): Promise<JobSource> {
+  const res = await ctx.supabase.rpc("add_feed_source", { p_provider: f.provider, p_feed_url: f.url, p_name: f.name });
+  if (res.error) fail("add feed", res.error.message);
+  return res.data as JobSource;
+}
+
+/** Follow a ready-made channel and read it now. If its site cannot be read right now, the channel is kept and tried again daily. */
+export async function followChannel(ctx: Ctx, channelId: string, fetcher?: Fetcher) {
+  const channel = CHANNELS.find((c) => c.id === channelId);
+  if (!channel) throw new UserError("That channel does not exist.");
+  const source = await addFeed(ctx, { ...channel, name: `${channel.name} (${channel.site})` });
+  return { source, result: await checkSource(ctx, source.id, fetcher) };
+}
+
+/**
+ * Follow a feed from a link the candidate copied, normally their Google Alert's RSS link, and
+ * read it now. A new one that cannot be read is not kept, so a wrong link leaves nothing behind.
+ */
+export async function followFeed(ctx: Ctx, input: { url: string; name?: string }, fetcher?: Fetcher) {
+  const safe = safeFeedUrl(input.url);
+  if (!safe.ok) throw new UserError(safe.error);
+  const u = new URL(safe.url);
+  const google = safe.url.startsWith(GOOGLE_ALERT_FEED);
+  if (!google && /(^|\.)google\.[a-z.]+$/.test(u.hostname)) {
+    throw new UserError("That is a Google page, not the alert's RSS link. The link to copy starts with https://www.google.com/alerts/feeds/");
+  }
+  const before = maybe(await ctx.supabase.from("job_sources").select("*").eq("user_id", ctx.userId).eq("feed_url", safe.url).maybeSingle(), "find feed") as JobSource | null;
+  if (before) throw new UserError(`You already follow this feed (${before.company}).`);
+  const name = google ? `Google Alert: ${input.name?.trim().slice(0, 150) || "my search"}` : u.hostname.replace(/^www\./, "");
+  const source = await addFeed(ctx, { provider: "rss", url: safe.url, name });
+  try {
+    return { source, google, result: await checkSource(ctx, source.id, fetcher) };
+  } catch (e) {
+    await removeSource(ctx, source.id);
+    throw e;
+  }
 }
 
 /** Follow a company's board, from a careers link (Greenhouse, Lever or Ashby) or "provider:board". */
@@ -71,7 +113,7 @@ export async function removeSource(ctx: Ctx, sourceId: string) {
 export const postingRows = (postings: Posting[]) => postings.map((p) => ({
   external_id: p.external_id, title: p.title, company: p.company, location: p.location, workplace: p.workplace,
   employment_type: p.employment_type, department: p.department, compensation: p.compensation, url: p.url,
-  summary: summaryOf(p.description), published_at: p.published_at,
+  summary: summaryOf(p.description), published_at: p.published_at, expires_at: p.expires_at ?? null,
 }));
 
 /**
@@ -85,9 +127,10 @@ export async function checkSource(ctx: Ctx, sourceId: string, fetcher?: Fetcher)
   const source = claim.data as JobSource;
   let postings: Posting[];
   try {
-    postings = await fetchBoard(source.provider, source.board, source.company, fetcher);
+    const roles = source.feed_url ? sourceRoles(await getApprovedProfile(ctx)) : "";
+    postings = await readSource(source, roles, fetcher);
   } catch (e) {
-    const err = e instanceof BoardError ? e : new BoardError("failed", "Could not read the board.");
+    const err = e instanceof BoardError ? e : new BoardError("failed", "Could not be read.");
     const rec = await ctx.supabase.rpc("record_source_failure", { p_source: source.id, p_status: err.status, p_error: err.message });
     if (rec.error) fail("record failure", rec.error.message);
     throw new UserError(`${source.company}: ${err.message}`);
@@ -97,7 +140,7 @@ export async function checkSource(ctx: Ctx, sourceId: string, fetcher?: Fetcher)
   return rec.data as { added: number; gone: number; listed: number };
 }
 
-export type FeedFilter = { q?: string; /** A followed board's id, "catalog" for Job Hunter's company list, or "email" for forwarded job alerts. */ source?: string; show?: "open" | "saved" | "dismissed" | "gone"; match?: MatchLevel | "fits" };
+export type FeedFilter = { q?: string; /** A followed board's id, or "catalog" for Job Hunter's company list. */ source?: string; show?: "open" | "saved" | "dismissed" | "gone"; match?: MatchLevel | "fits" };
 
 const MATCH_BATCH = 500;
 const MATCH_ROUNDS = 4;
@@ -149,7 +192,6 @@ export async function listFound(ctx: Ctx, filter: FeedFilter, cursor?: string, d
     if (show === "dismissed") q = q.not("dismissed_at", "is", null);
     if (show === "gone") q = q.not("gone_at", "is", null);
     if (filter.source === "catalog") q = q.eq("from_catalog", true);
-    else if (filter.source === "email") q = q.eq("source_type", "inbound_email");
     else if (filter.source && isUuid(filter.source)) q = q.eq("source_id", filter.source);
     if (filter.match === "fits") q = q.in("match_level", ["meets", "partly"]);
     else if (filter.match) q = q.eq("match_level", filter.match);
@@ -177,16 +219,20 @@ export async function saveFound(ctx: Ctx, foundId: string, fetcher?: Fetcher): P
     .select("*, job_sources(provider, board, company), catalog_jobs(catalog_companies(provider, board, company))")
     .eq("id", foundId).eq("user_id", ctx.userId).maybeSingle(), "found job") as
     (FoundJob & {
-      job_sources: { provider: Provider; board: string; company: string } | null;
+      job_sources: { provider: SourceProvider; board: string; company: string } | null;
       catalog_jobs: { catalog_companies: { provider: FeedProvider; board: string; company: string } | null } | null;
     }) | null;
   if (!found) throw new UserError("That item no longer exists.");
   // Where the posting came from: a board the candidate follows, or Job Hunter's company list.
   const origin = found.job_sources ?? found.catalog_jobs?.catalog_companies ?? null;
   let description: string | null = null;
-  if (!found.saved_job_id && origin) {
+  // Other feeds carry only a summary.
+  if (!found.saved_job_id && origin && origin.provider !== "rss") {
     try {
-      description = (await fetchDescription(origin.provider, origin.board, origin.company, found.external_id, fetcher))?.slice(0, 30000) ?? null;
+      const text = origin.provider === "himalayas"
+        ? await fetchHimalayasDescription(found.external_id, fetcher)
+        : await fetchDescription(origin.provider, origin.board, origin.company, found.external_id, fetcher);
+      description = text?.slice(0, 30000) ?? null;
     } catch {
       description = null;
     }
@@ -200,6 +246,52 @@ export async function saveFound(ctx: Ctx, foundId: string, fetcher?: Fetcher): P
   if (res.error) fail("save found job", res.error.message);
   const out = res.data as { job: Job; application: Application; created: boolean };
   return { ...out, full: description !== null };
+}
+
+export type WatchResult = { company: string } & (
+  | { found: "list" }
+  | { found: "board"; name: string; sourceId: string; jobs: number; forRoles: number }
+  | { found: "none" }
+  | { found: "error"; message: string });
+
+export const WATCH_MAX = 5;
+const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+/** Names a company's board is likely to have: "Acme Labs Pvt Ltd" → acmelabs, acme-labs. */
+export function boardNames(company: string): string[] {
+  const words = company.toLowerCase().replace(/\b(pvt|private|ltd|limited|inc|llp|llc|corp|gmbh)\b\.?/g, " ").replace(/&/g, " and ").split(/[^a-z0-9]+/).filter(Boolean);
+  return [...new Set([words.join(""), words.join("-")])].filter(Boolean);
+}
+
+/**
+ * Companies the candidate names, without any links: each is looked up on Job Hunter's own list,
+ * then as a public Greenhouse, Lever or Ashby board of that name, which is followed when it has
+ * open jobs. `roles` only counts matching titles for the answer.
+ */
+export async function watchCompanies(ctx: Ctx, input: { companies: string; roles: string }, fetcher?: Fetcher): Promise<WatchResult[]> {
+  const names = [...new Map(input.companies.split(/[,;\n]/).map((s) => s.trim().slice(0, 100)).filter((s) => squash(s)).map((s) => [squash(s), s])).values()];
+  if (names.length === 0) throw new UserError("Type at least one company.");
+  if (names.length > WATCH_MAX) throw new UserError(`Look up at most ${WATCH_MAX} companies at a time.`);
+  const listed = must(await ctx.supabase.from("catalog_companies").select("company").eq("active", true), "company list") as { company: string }[];
+  const onList = new Set(listed.map((c) => squash(c.company)));
+  return Promise.all(names.map(async (company): Promise<WatchResult> => {
+    if (onList.has(squash(company))) return { company, found: "list" };
+    const tries = boardNames(company).flatMap((board) => PROVIDERS.map((provider) => ({ provider, board })));
+    const read = await Promise.all(tries.map(async (t) => {
+      try { return { ...t, jobs: await fetchBoard(t.provider, t.board, company, fetcher, { light: true }) }; } catch { return null; }
+    }));
+    const best = read.filter((r) => r !== null && r.jobs.length > 0).sort((a, b) => b!.jobs.length - a!.jobs.length)[0];
+    if (!best) return { company, found: "none" };
+    try {
+      const name = best.jobs[0].company || company;
+      const source = await addSource(ctx, { board: `${best.provider}:${best.board}`, company: name });
+      // Already followed and read in the last 10 minutes: its jobs are there.
+      if (!source.last_checked_at) await checkSource(ctx, source.id, fetcher);
+      return { company, found: "board", name: source.company, sourceId: source.id, jobs: best.jobs.length, forRoles: best.jobs.filter((p) => titleHasRole(p.title, input.roles)).length };
+    } catch (e) {
+      if (e instanceof UserError) return { company, found: "error", message: e.message };
+      throw e;
+    }
+  }));
 }
 
 export const SOURCE_PROVIDERS = PROVIDERS;

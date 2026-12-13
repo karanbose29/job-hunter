@@ -1,8 +1,10 @@
 "use server";
 import { notFound } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
-import { addSource, checkSource, dismissFound, removeSource, saveFound, sourcesEnabled } from "@/lib/services/sources";
+import { addSource, checkSource, dismissFound, followChannel, followFeed, removeSource, saveFound, sourcesEnabled, watchCompanies, type WatchResult } from "@/lib/services/sources";
+import { UserError } from "@/lib/services/types";
 
 async function ctx() {
   if (!sourcesEnabled()) notFound();
@@ -24,6 +26,42 @@ export async function addSourceAction(fd: FormData) {
   });
 }
 
+const jobs = (n: number) => `${n} ${n === 1 ? "job" : "jobs"}`;
+
+export async function followChannelAction(fd: FormData) {
+  const c = await ctx();
+  let msg = "";
+  await runAction("/sources", () => msg, async () => {
+    const { source, result } = await followChannel(c, id(fd, "channel"));
+    msg = `Following ${source.company}. ${result.listed ? `${jobs(result.listed)} for your roles added below.` : "Nothing for your roles today."} It is read again every morning.`;
+  });
+}
+
+export async function followFeedAction(fd: FormData) {
+  const c = await ctx();
+  let msg = "";
+  await runAction("/sources", () => msg, async () => {
+    const { source, google, result } = await followFeed(c, { url: id(fd, "url"), name: id(fd, "name") });
+    msg = `Following ${source.company}. ${result.listed ? `${jobs(result.listed)} added.` : google ? "It has no jobs yet: Google adds them as it finds new pages." : "It lists no jobs right now."} It is read again every morning.`;
+  });
+}
+
+export type WatchState = { results?: WatchResult[]; roles?: string; error?: string };
+
+export async function watchCompaniesAction(_: WatchState, fd: FormData): Promise<WatchState> {
+  const c = await ctx();
+  const roles = id(fd, "roles").trim().slice(0, 200);
+  try {
+    const results = await watchCompanies(c, { companies: id(fd, "companies").slice(0, 600), roles });
+    revalidatePath("/sources");
+    return { results, roles };
+  } catch (e) {
+    if (e instanceof UserError) return { error: e.message };
+    console.error("[company lookup failed]", e instanceof Error ? e.message.replace(/[0-9a-f-]{36}/gi, "<id>") : "unknown");
+    return { error: "Something went wrong. Please try again." };
+  }
+}
+
 export async function checkSourceAction(fd: FormData) {
   const c = await ctx();
   let msg = "";
@@ -35,7 +73,7 @@ export async function checkSourceAction(fd: FormData) {
 
 export async function removeSourceAction(fd: FormData) {
   const c = await ctx();
-  await runAction("/sources", "Board removed, with the jobs found on it. Jobs you saved stay on your board.", () => removeSource(c, id(fd, "source_id")));
+  await runAction("/sources", "Removed, with the jobs found there. Jobs you saved stay on your board.", () => removeSource(c, id(fd, "source_id")));
 }
 
 export async function dismissAction(fd: FormData) {

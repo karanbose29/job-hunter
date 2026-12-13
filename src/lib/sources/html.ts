@@ -18,10 +18,10 @@ export function htmlToText(html: string, opts: { keepTags?: boolean } = {}): str
   if (opts.keepTags) return decodeEntities(html);
   const text = html
     .replace(/<(script|style)[\s\S]*?<\/\1>/gi, "")
-    .replace(/<li[^>]*>/gi, "\n• ")
+    .replace(/<li[^<>]*>/gi, "\n• ")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div|li|ul|ol|h[1-6]|tr|section)>/gi, "\n")
-    .replace(/<[^>]*>/g, "");
+    .replace(/<[^<>]*>/g, "");
   return decodeEntities(text)
     .replace(/[ \t ]+/g, " ")
     .replace(/ *\n */g, "\n")

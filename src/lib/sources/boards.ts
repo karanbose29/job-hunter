@@ -5,14 +5,35 @@
  * candidate follows).
  * Only those fixed hosts are ever requested, the board name is checked first, and responses are
  * size- and time-limited. Candidates apply on the employer's own page; we keep a link to it.
+ *
+ * Feeds are read here too: RSS 2.0 and Atom (We Work Remotely, a candidate's Google Alert) and
+ * Himalayas' job search. A feed address can come from a candidate, so those go through
+ * safe-fetch.ts, which only connects to public hosts.
  */
-import { htmlToText } from "./html";
+import { createHash } from "node:crypto";
+import { cleanJobLink, safeFeedUrl } from "@/lib/url";
+import { channelByUrl } from "./channels";
+import { decodeEntities, htmlToText } from "./html";
+import { isJobPage, readListing } from "./listings";
+import { safeFetch } from "./safe-fetch";
 
 export const PROVIDERS = ["greenhouse", "lever", "ashby"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 /** Every provider Job Hunter can read; candidates follow boards on PROVIDERS only. */
 export type FeedProvider = Provider | "smartrecruiters";
 export const PROVIDER_LABEL: Record<FeedProvider, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", smartrecruiters: "SmartRecruiters" };
+/** What a candidate can follow: an employer's board, or a feed (which has an address). */
+export type SourceProvider = Provider | "rss" | "himalayas";
+export type SourceRef = { provider: SourceProvider; board: string; company: string; feed_url: string | null };
+
+/** Where a followed source's jobs come from, for "via …". */
+export function sourceLabel(s: Pick<SourceRef, "provider" | "feed_url">): string {
+  if (s.provider !== "rss" && s.provider !== "himalayas") return PROVIDER_LABEL[s.provider];
+  if (!s.feed_url) return "feed";
+  if (s.feed_url.startsWith(GOOGLE_ALERT_FEED)) return "Google Alert";
+  return channelByUrl(s.feed_url)?.site ?? new URL(s.feed_url).hostname.replace(/^www\./, "");
+}
+export const GOOGLE_ALERT_FEED = "https://www.google.com/alerts/feeds/";
 /** SmartRecruiters lists 100 postings a page. */
 const SR_PAGE = 100;
 
@@ -20,6 +41,8 @@ export const BOARD_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 export const MAX_POSTINGS = 500;
 export const SUMMARY_CHARS = 600;
 const MAX_BYTES = 15 * 1024 * 1024;
+const MAX_FEED_BYTES = 5 * 1024 * 1024;
+const MAX_FEED_ITEMS = 300;
 const TIMEOUT_MS = 15_000;
 const USER_AGENT = "JobHunter/1.0 (+https://job-hunter.tech)";
 
@@ -36,6 +59,8 @@ export type Posting = {
   url: string;
   description: string;
   published_at: string | null;
+  /** When the source says the job closes (Himalayas). */
+  expires_at?: string | null;
 };
 
 /** `light` leaves out Greenhouse descriptions (much smaller; enough for listing and matching). */
@@ -49,7 +74,7 @@ export function boardUrl(provider: FeedProvider, board: string, o: { light?: boo
     case "ashby": return `https://api.ashbyhq.com/posting-api/job-board/${b}?includeCompensation=true`;
   }
 }
-const API_HOSTS = new Set(["boards-api.greenhouse.io", "api.lever.co", "api.ashbyhq.com", "api.smartrecruiters.com"]);
+const API_HOSTS = new Set(["boards-api.greenhouse.io", "api.lever.co", "api.ashbyhq.com", "api.smartrecruiters.com", "himalayas.app"]);
 
 /**
  * Work out the provider and board from what a candidate pastes: a careers-page link on one of the
@@ -166,9 +191,12 @@ async function getJson(url: string, fetcher: Fetcher): Promise<unknown> {
   }
 }
 
-async function readLimited(res: Response): Promise<string> {
+async function readLimited(res: Response, max = MAX_BYTES, what = "board"): Promise<string> {
   const declared = Number(res.headers.get("content-length"));
-  if (declared > MAX_BYTES) throw new BoardError("failed", "The board is too large to read.");
+  if (declared > max) {
+    await res.body?.cancel();
+    throw new BoardError("failed", `The ${what} is too large to read.`);
+  }
   if (!res.body) return "";
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -177,13 +205,66 @@ async function readLimited(res: Response): Promise<string> {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > MAX_BYTES) {
+    if (size > max) {
       await reader.cancel();
-      throw new BoardError("failed", "The board is too large to read.");
+      throw new BoardError("failed", `The ${what} is too large to read.`);
     }
     chunks.push(value);
   }
   return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
+/**
+ * Read an RSS or Atom feed. Redirects are followed one at a time, at most four, and each address
+ * is checked again before it is requested.
+ */
+export async function fetchFeed(feedUrl: string, fetcher: Fetcher = safeFetch): Promise<Posting[]> {
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  let url = feedUrl;
+  try {
+    for (let hop = 0; hop < 5; hop++) {
+      const safe = safeFeedUrl(url);
+      if (!safe.ok) throw new BoardError("failed", hop ? "The feed redirected somewhere it should not." : safe.error);
+      const res = await fetcher(safe.url, {
+        headers: { accept: "application/atom+xml, application/rss+xml, application/xml;q=0.9, text/xml;q=0.8", "user-agent": USER_AGENT },
+        redirect: "manual", signal, cache: "no-store",
+      });
+      const to = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+      if (to) {
+        await res.body?.cancel();
+        url = new URL(to, safe.url).toString();
+        continue;
+      }
+      if (res.status === 404 || res.status === 410) throw new BoardError("not_found", "There is no feed at that link. It may have been deleted.");
+      if (!res.ok) throw new BoardError("failed", `The feed answered with an error (${res.status}).`);
+      return parseFeed(await readLimited(res, MAX_FEED_BYTES, "feed"));
+    }
+  } catch (e) {
+    if (e instanceof BoardError) throw e;
+    throw new BoardError("failed", signal.aborted ? "The feed took too long to answer." : "Could not reach the feed.");
+  }
+  throw new BoardError("failed", "The feed redirected too many times.");
+}
+
+/** Himalayas' job search, newest first: up to 40 jobs for each of the first three roles, or for any role if none. */
+export async function fetchHimalayas(searchUrl: string, roles: string[], fetcher: Fetcher = fetch): Promise<Posting[]> {
+  const searches = roles.length ? roles.slice(0, 3) : [""];
+  // Read together, so a slow answer takes one time limit and not several.
+  const found = await Promise.all(searches.flatMap((q) => ["1", "2"].map(async (page) => {
+    const u = new URL(searchUrl);
+    if (q) u.searchParams.set("q", q);
+    u.searchParams.set("page", page);
+    return parseHimalayas(await getJson(u.toString(), fetcher));
+  })));
+  return newestFirst([...new Map(found.flat().map((p) => [p.external_id, p])).values()]);
+}
+
+/** The full text of one Himalayas job; null once it has closed. */
+export async function fetchHimalayasDescription(externalId: string, fetcher: Fetcher = fetch): Promise<string | null> {
+  const m = externalId.match(/^([a-z0-9-]+)\/([a-z0-9-]+)$/i);
+  if (!m) return null;
+  const json = await getJson(`https://himalayas.app/jobs/api/companies/${m[1]}/jobs/${m[2]}`, fetcher);
+  return isObj(json) && isObj(json.job) && typeof json.job.description === "string" ? htmlToText(json.job.description) || null : null;
 }
 
 function newestFirst(list: Posting[]): Posting[] {
@@ -321,6 +402,99 @@ export function parseSmartRecruiters(json: unknown, board: string, company: stri
       url: /^[A-Za-z0-9-]+$/.test(id) ? `https://jobs.smartrecruiters.com/${encodeURIComponent(board)}/${id}` : "",
       description: "",
       published_at: iso(j.releasedDate),
+    };
+  }).filter(keep);
+}
+
+/** The text of the first `tag` in an XML item, whether escaped or in CDATA. Found by position, so odd input stays cheap. */
+function tagText(xml: string, tag: string, max: number): string {
+  const open = new RegExp(`<${tag}(?:\\s[^<>]*)?>`, "i").exec(xml);
+  if (!open) return "";
+  const from = open.index + open[0].length;
+  const to = xml.indexOf(`</${tag}>`, from);
+  if (to < 0) return "";
+  const raw = xml.slice(from, Math.min(to, from + max)).trim();
+  return raw.startsWith("<![CDATA[") ? raw.slice(9).replace(/\]\]>[\s\S]*$/, "") : decodeEntities(raw);
+}
+function blocks(xml: string, tag: string): string[] {
+  const out: string[] = [];
+  const open = new RegExp(`<${tag}(?:\\s[^<>]*)?>`, "gi");
+  while (out.length < MAX_FEED_ITEMS && open.exec(xml)) {
+    const end = xml.indexOf(`</${tag}>`, open.lastIndex);
+    if (end < 0) break;
+    out.push(xml.slice(open.lastIndex, end));
+    open.lastIndex = end;
+  }
+  return out;
+}
+/** Atom links are attributes; the article is the one with rel="alternate" or no rel. */
+function atomLink(entry: string): string {
+  const links = [...entry.matchAll(/<link\s([^<>]*)>/gi)].map((m) => ({
+    href: m[1].match(/\bhref\s*=\s*["']([^"']*)["']/i)?.[1] ?? "", rel: m[1].match(/\brel\s*=\s*["']([^"']*)["']/i)?.[1] ?? "alternate",
+  }));
+  return decodeEntities(links.find((l) => l.rel === "alternate")?.href ?? "");
+}
+
+/**
+ * Jobs from an RSS 2.0 (`<item>`) or Atom (`<entry>`) feed. Links are unwrapped and cleaned, bold
+ * tags and entities removed, and items that are not one job's page (a Google Alert also returns
+ * search pages) left out. An empty feed is fine: a new Google Alert starts empty.
+ */
+export function parseFeed(xml: string): Posting[] {
+  const atom = /<feed[\s>]/i.test(xml.slice(0, 5000));
+  if (!atom && !/<rss[\s>]/i.test(xml.slice(0, 5000))) throw new BoardError("failed", "That link is not an RSS feed.");
+  const jobs = blocks(xml, atom ? "entry" : "item").flatMap((item): Posting[] => {
+    const text = (tag: string, max = 2000) => str(htmlToText(tagText(item, tag, max)));
+    const pageTitle = text("title");
+    const url = cleanJobLink(atom ? atomLink(item) : tagText(item, "link", 4000));
+    if (!pageTitle || !url || !isJobPage(url, pageTitle)) return [];
+    const listing = readListing(pageTitle, url);
+    const remote = /(^|\.)weworkremotely\.com$/.test(new URL(url).hostname);
+    const place = (text("country") || text("region")).replace(/[^\p{L}\p{N} ,.()/-]/gu, "").trim();
+    return [{
+      external_id: `link-${createHash("sha256").update(url).digest("hex").slice(0, 40)}`,
+      title: str(listing.title),
+      company: str(listing.company),
+      location: str(listing.location || place),
+      workplace: remote ? "remote" : "",
+      employment_type: text("type").slice(0, 60),
+      department: remote ? text("category").slice(0, 200) : "",
+      compensation: "",
+      url,
+      description: htmlToText(tagText(item, "description", 8000) || tagText(item, "content", 8000) || tagText(item, "summary", 8000)),
+      published_at: iso(text("pubDate")) ?? iso(text("published")) ?? iso(text("updated")),
+    }];
+  }).filter(keep);
+  return newestFirst([...new Map(jobs.map((p) => [p.external_id, p])).values()]);
+}
+
+const PERIOD: Record<string, string> = { annual: "a year", monthly: "a month", weekly: "a week", hourly: "an hour", fortnightly: "every two weeks" };
+
+/** Himalayas jobs. Their link is kept exactly as given, as their terms ask, and closed jobs are left out. */
+export function parseHimalayas(json: unknown, now = Date.now()): Posting[] {
+  const jobs = isObj(json) && Array.isArray(json.jobs) ? json.jobs : null;
+  if (!jobs) throw new BoardError("failed", "The job search did not return job data.");
+  const seconds = (v: unknown) => (typeof v === "number" ? iso(v * 1000) : null);
+  return jobs.filter(isObj).filter((j) => typeof j.expiryDate !== "number" || j.expiryDate * 1000 > now).map((j): Posting => {
+    const places = Array.isArray(j.locationRestrictions) ? j.locationRestrictions.map((p) => str(p, 60)).filter(Boolean) : [];
+    const india = places.includes("India");
+    const guid = httpsUrl(j.guid).match(/^https:\/\/himalayas\.app\/companies\/([^/?#]+)\/jobs\/([^/?#]+)$/);
+    const link = httpsUrl(j.applicationLink);
+    return {
+      external_id: guid ? `${guid[1]}/${guid[2]}`.slice(0, 200) : "",
+      title: str(j.title),
+      company: str(j.companyName),
+      location: places.length === 0 ? "Worldwide"
+        : india && places.length > 1 ? `India and ${places.length - 1} other ${places.length === 2 ? "country" : "countries"}`
+        : places.length > 4 ? `${places.slice(0, 3).join(", ")} and ${places.length - 3} more` : places.join(", "),
+      workplace: "remote",
+      employment_type: str(j.employmentType, 60),
+      department: "",
+      compensation: money(j.minSalary, j.maxSalary, j.currency, PERIOD[str(j.salaryPeriod)] ?? ""),
+      url: link ? String(j.applicationLink) : "",
+      description: htmlToText(typeof j.description === "string" ? j.description : str(j.excerpt, 2000)),
+      published_at: seconds(j.pubDate),
+      expires_at: seconds(j.expiryDate),
     };
   }).filter(keep);
 }

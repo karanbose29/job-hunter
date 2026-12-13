@@ -67,6 +67,23 @@ function roleCriterion(title: string, desired: string): Criterion {
   return { topic: "Role", result: "misses", note: `Not one of the roles you want (${phrases.join(", ")}).` };
 }
 
+const words = (t: string) => t.toLowerCase().replace(/[^a-z0-9+#]+/g, " ").trim().split(" ").filter(Boolean);
+const LEADING_SENIORITY = new Set(["senior", "sr", "junior", "jr", "lead", "principal", "staff", "associate"]);
+
+/**
+ * Whether the title contains one of the wanted roles as a phrase, in order: "Senior Product
+ * Manager II" contains "Product Manager"; "Product Marketing Manager" does not. Seniority words at
+ * the start of a wanted role are left out, so "Senior Product Manager" also finds "Product Manager".
+ */
+export function titleHasRole(title: string, desiredRoles: string): boolean {
+  const t = words(title);
+  return rolePhrases(desiredRoles).some((phrase) => {
+    const p = words(phrase);
+    while (p.length > 1 && LEADING_SENIORITY.has(p[0])) p.shift();
+    return p.length > 0 && t.some((_, i) => p.every((w, j) => t[i + j] === w));
+  });
+}
+
 // Countries and regions a remote posting may be based in (APAC is left out: it can include India).
 const ABROAD = /\b(US|USA|U\.S\.|United States|Americas?|North America|Canada|UK|United Kingdom|England|London|Europe|EMEA|EU|Germany|France|Netherlands|Ireland|Spain|Poland|Portugal|LATAM|Brazil|Mexico|Australia|Japan|Philippines|New York|San Francisco|Seattle|NYC)\b/;
 const IN_INDIA = /\b(india|bengaluru|bangalore|mumbai|pune|hyderabad|chennai|gurugram|gurgaon|noida|delhi|kolkata|ahmedabad|jaipur|kochi|coimbatore|indore|chandigarh)\b/i;
@@ -115,7 +132,7 @@ export function parsePay(text: string): Pay | null {
   if (!t) return null;
   const currency = CURRENCY.find(([re]) => re.test(t))?.[1];
   if (!currency) return null;
-  if (/\b(hour|hourly|hr|day|daily|week|weekly)\b/i.test(t)) return null;
+  if (/\b(hour|hourly|hr|day|daily|weeks?|weekly|fortnight|fortnightly)\b/i.test(t)) return null;
   const period: Pay["period"] = /\b(month|monthly|per month|pm|p\.m\.)\b|\/\s*mo/i.test(t) ? "month" : "year";
   const lpa = /\blpa\b/i.test(t);
   const nums = [...t.matchAll(/(\d+(?:\.\d+)?)\s*(k|m|l|lakhs?|lacs?|lpa|cr|crores?|million)?\b/gi)]
