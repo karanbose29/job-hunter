@@ -4,7 +4,7 @@
 
 - Audience: India, starting with Bengaluru; product, consulting/strategy, marketing and relevant operations roles. 5–10 years of experience guides examples, not signup.
 - Budget: tentative maximum US$100/month in new operating costs.
-- **No paid model APIs without explicit founder approval.** AI help uses the candidate's own ChatGPT, Claude or Gemini app (copy and paste). Nothing in the app calls a model API.
+- **No paid model APIs without explicit founder approval.** AI help uses the candidate's own ChatGPT, Claude or Gemini app (copy and paste) or, since 13 Dec, their own API key, billed to them by the provider (built, behind `BYOK_ENABLED`). Job Hunter holds no model API key of its own.
 - Hosted Supabase must be a **new, separate account**, never Hula Global's account or projects.
 - First 30 days free per user; no card; no automatic charge. Prices and payment provider not yet approved.
 - The repo is public; interviewee names in the roadmap are anonymised.

@@ -15,10 +15,23 @@ Job Hunter is a private, candidate-first workspace: truthful application prepara
 
 "Built and tested" means automated and manual tests passed locally (see ACCEPTANCE.md). It does not mean the full journey has been run on the live site.
 
-## Milestone B (full V1, after submission)
+## Built since, ahead of submission
 
-Verified job sources and alerts, explained matching with preferences, versioned documents and reusable answers, selective Gmail sync for approved threads, trial entitlements with test-mode billing, a built-in assistant (only once a paid inference route is approved), and an authenticated MCP connector. See the master prompt sections 2 and 8–11.
+| Capability | Status on 13 Dec 2026 |
+|---|---|
+| Jobs from public job boards (Greenhouse, Lever, Ashby, SmartRecruiters), Himalayas, We Work Remotely and the candidate's own RSS or Atom feeds, matched to the profile with reasons | Live |
+| Landing-page preview: five matching roles from a CV, no account | Live |
+| Hunt page: matches, package review, saved answers the candidate confirms | Live |
+| Contacts, tasks, message drafts, alerts page | Live. Alert emails are built and off |
+| Candidate's own AI key (Gemini, OpenAI, Anthropic, OpenRouter), stored in Supabase Vault | Merged, off: needs `BYOK_ENABLED=1` |
+| Chrome extension: save the page in view, copy approved wording | Merged; its endpoints are live. Loaded by hand, not in the Chrome Web Store |
+
+Forwarding job-alert emails was built and removed on 13 Dec 2026.
+
+## Not built yet
+
+Selective Gmail sync for approved threads, trial entitlements with test-mode billing, and an authenticated MCP connector.
 
 ## Not planned for V1
 
-Recruiter dashboard, project marketplace, native mobile apps, credential verification, full referral network, phonebook sync, browser automation or auto-apply.
+Recruiter dashboard, project marketplace, native mobile apps, credential verification, full referral network, phonebook sync, browser automation that fills or submits forms, or auto-apply.

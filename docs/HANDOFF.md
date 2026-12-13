@@ -1,11 +1,11 @@
 # Handoff
 
-State as of 11 December 2026. The live site is https://job-hunter.tech, deployed from `main`.
+Newest state: AUDIT_STATUS.md, "Pre-launch status (13 Dec 2026)". The sections below record 11 and 12 December. The live site is https://job-hunter.tech, deployed from `main`.
 Three kinds of fact are kept apart here and in AUDIT_STATUS.md: **merged** (in `main`), **live**
 (deployed, with its migration applied to the live database) and **verified live** (someone used
 it on job-hunter.tech).
 
-## Live today (`main` at `0b909d6`, 6 of 10 migrations applied)
+## Live on 11 December 2026 (`main` at `0b909d6`)
 
 - The four submission features: CV upload (PDF, Word .docx/.doc, OpenDocument, RTF, text) and
   approved profile; tracking board; fit check and truthful preparation with the candidate's own
@@ -29,7 +29,7 @@ All database changes through `20261212250000_scheduled_board_checks` are applied
 | Complete CV, `/cv` and on job pages (B3) | On |
 | Saved answers `/answers`, message drafts on job pages (B3) | On |
 | Contacts `/contacts`, people and tasks on job pages, `/tasks` (B1) | On |
-| Alerts page `/alerts` (B4) | On |
+| Notify me page `/alerts` (B4) | On |
 | Alert emails, `/api/cron/alerts`, 03:30 UTC (B4) | **Off**: needs a sending-only Resend key, `RESEND_API_KEY`, `APP_URL` and `ALERTS_EMAIL_ENABLED=1` (DEPLOYMENT.md, "Alert emails"); answers `{"ok":true,"off":true}` |
 
 Checked signed in, read-only, on 12 Dec: `/alerts`, `/tasks`, `/contacts`, `/answers`, `/track`, `/cv?format=txt`, and `/sources` after the flag. None of these pages has a menu link yet; navigation belongs to the design work.
@@ -61,4 +61,4 @@ Checked signed in, read-only, on 12 Dec: `/alerts`, `/tasks`, `/contacts`, `/ans
 5. Set up Google and LinkedIn sign-in in those providers' consoles (DEPLOYMENT.md), if wanted.
 
 Next: run the hosted reviewer journey (REVIEWER_JOURNEY.md) with a synthetic account, now
-including Find jobs, contacts, tasks and alerts.
+including Jobs, contacts, tasks and alerts.

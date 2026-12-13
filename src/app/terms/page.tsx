@@ -6,12 +6,31 @@ export default function TermsPage() {
   return (
     <article className="max-w-3xl space-y-4 text-sm leading-relaxed">
       <h1>Terms of use</h1>
-      <p className="hint">Last updated 11 December 2026</p>
+      <p className="hint">Last updated 13 December 2026</p>
 
       <h2>What Job Hunter is</h2>
       <p>
-        Job Hunter helps you organise your job search: keep your profile, track applications, compare a job description with your own facts,
-        and prepare wording with your own AI app. It does not apply for you, contact employers, or promise interviews or offers.
+        Job Hunter helps you organise your job search: keep your profile, find and track jobs, compare a job description with your own facts,
+        and prepare wording with your own AI app or your own AI key. It does not apply for you, contact employers, or promise interviews or offers.
+      </p>
+
+      <h2>You review and submit</h2>
+      <p>
+        Job Hunter prepares CV wording, cover notes and answers as drafts. It never submits an application. You check each draft, then fill in
+        and submit the form on the employer&apos;s site yourself. The Chrome extension works only when you click it, and copies text for you to paste;
+        it does not fill in or submit forms.
+      </p>
+
+      <h2>Where jobs come from</h2>
+      <p>
+        Jobs come from public job postings and feeds listed in the <Link href="/privacy" className="link">privacy notice</Link>, or from links you add yourself. We do not scrape LinkedIn,
+        Naukri or employer portals, and we never ask for your passwords to them. Postings can be out of date or wrong; check the employer&apos;s own page before you apply.
+      </p>
+
+      <h2>If you connect your own AI key</h2>
+      <p>
+        This is optional, where it is offered; copying a request into your own AI app needs no key. Use only a key you are allowed to use. Your provider bills you for it
+        and its terms apply. We use the key only to check that it works and to prepare applications you ask for. You can remove it on the Settings page at any time.
       </p>
 
       <h2>Price</h2>
@@ -30,11 +49,11 @@ export default function TermsPage() {
       <h2>The service</h2>
       <p>
         Job Hunter is provided as it is, and may change as we improve it. We work to keep your data safe and available, but cannot guarantee
-        the service will always be available or error-free, so keep your own copy of anything important (you can download everything from the Account page).
+        the service will always be available or error-free, so keep your own copy of anything important (you can download your records from the Settings page).
       </p>
 
       <h2>Ending</h2>
-      <p>You can delete your account at any time from the <Link href="/account" className="link">Account</Link> page. See the <Link href="/privacy" className="link">privacy notice</Link> for what happens to your data.</p>
+      <p>You can delete your account at any time from the <Link href="/account" className="link">Settings</Link> page. See the <Link href="/privacy" className="link">privacy notice</Link> for what happens to your data.</p>
 
       <h2>Contact</h2>
       <p><a href="mailto:hello@job-hunter.tech" className="link">hello@job-hunter.tech</a></p>

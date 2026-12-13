@@ -1,6 +1,6 @@
 import { maybe, type Ctx } from "./types";
 
-const TABLES = ["account_deletions", "accounts", "profile_versions", "cv_documents", "jobs", "applications", "application_events", "notes", "assessments", "handoff_requests", "document_versions", "job_sources", "found_jobs", "saved_answers", "message_drafts", "contacts", "application_contacts", "tasks", "alert_settings", "alert_deliveries", "catalog_deliveries", "user_ai_connections", "inbound_verifications"] as const;
+const TABLES = ["account_deletions", "accounts", "profile_versions", "cv_documents", "cv_upload_attempts", "jobs", "applications", "application_events", "notes", "assessments", "handoff_requests", "document_versions", "job_sources", "found_jobs", "saved_answers", "message_drafts", "contacts", "application_contacts", "tasks", "alert_settings", "alert_deliveries", "catalog_deliveries", "user_ai_connections", "inbound_verifications"] as const;
 /** Tables whose rows have no created_at; ordered by this column instead. */
 const ORDER_BY: Record<string, string> = { account_deletions: "requested_at", found_jobs: "first_seen_at", catalog_deliveries: "delivered_at", inbound_verifications: "received_at" };
 const PAGE = 500;
@@ -41,7 +41,7 @@ export async function exportAll(ctx: Ctx) {
   const out: Record<string, unknown> = {
     exported_at: new Date().toISOString(),
     user_id: ctx.userId,
-    about: "Every record Job Hunter holds for your account. cv_files has a link to each original CV you uploaded; the links stop working 24 hours after this export was made.",
+    about: "The records Job Hunter holds for your account, without your sign-in details or any AI key. cv_files has a link to each original CV you uploaded; the links stop working 24 hours after this export was made.",
   };
   for (const t of TABLES) out[t] = await allRows(ctx, t);
   const paths = await listCvFiles(ctx);

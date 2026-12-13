@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { newUser, signIn } from "./helpers";
+import { env, newUser, signIn } from "./helpers";
 
-const MAILPIT = "http://127.0.0.1:54324/api/v1";
+// Local Supabase puts its mail catcher three ports above its API (54321 and 54324 unless changed).
+const MAILPIT = `http://127.0.0.1:${Number(new URL(env.NEXT_PUBLIC_SUPABASE_URL).port) + 3}/api/v1`;
 
 /** The newest email sent to this address by local Supabase, from its local mail catcher. */
 async function latestLink(to: string): Promise<string> {
