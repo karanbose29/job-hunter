@@ -120,19 +120,39 @@ async function textsFor(ids: string[], read: (chunk: string[]) => Promise<{ id: 
 /** How long a delivery made while the candidate views the list stays fresh (same profile). */
 const VIEW_FRESH_MS = 60 * 60 * 1000;
 
+export type LastDelivery = { profile_version: string | null; delivered_at: string } | null;
+
+/** The candidate's last delivery of jobs for you, if any. */
+export async function lastDelivery(ctx: Ctx): Promise<LastDelivery> {
+  const res = await ctx.supabase.from("catalog_deliveries").select("profile_version, delivered_at").eq("user_id", ctx.userId).maybeSingle();
+  if (res.error) throw new Error("load delivery: " + res.error.message);
+  return res.data;
+}
+
+/**
+ * Whether jobs for you need delivering for this approved profile: "first" when none were
+ * delivered for it yet (just approved, or never), so the list would be empty or out of date
+ * without it; "stale" when the last delivery is over an hour old; else "fresh".
+ */
+export function deliveryDue(last: LastDelivery, profileVersion: string, now = Date.now()): "first" | "stale" | "fresh" {
+  if (!last || last.profile_version !== profileVersion) return "first";
+  return now - Date.parse(last.delivered_at) < VIEW_FRESH_MS ? "fresh" : "stale";
+}
+
 /**
  * Bring the signed-in candidate's jobs for you up to date, when their last delivery is over an
  * hour old or used an older profile, or always with `force` (just after the list was read). Returns how many jobs were added (0 when it was fresh, or
  * there is no approved profile).
  */
 export async function deliverForMe(ctx: Ctx, o: { force?: boolean } = {}): Promise<number> {
-  const last = await ctx.supabase.from("catalog_deliveries").select("profile_version, delivered_at").eq("user_id", ctx.userId).maybeSingle();
-  if (last.error) throw new Error("load delivery: " + last.error.message);
-  const latest = await ctx.supabase.from("profile_versions").select("id").eq("user_id", ctx.userId).eq("status", "approved")
-    .order("version", { ascending: false }).limit(1).maybeSingle();
+  const [last, latest] = await Promise.all([
+    lastDelivery(ctx),
+    ctx.supabase.from("profile_versions").select("id").eq("user_id", ctx.userId).eq("status", "approved")
+      .order("version", { ascending: false }).limit(1).maybeSingle(),
+  ]);
   if (latest.error) throw new Error("load profile: " + latest.error.message);
   if (!latest.data) return 0;
-  if (!o.force && last.data && last.data.profile_version === latest.data.id && Date.now() - Date.parse(last.data.delivered_at) < VIEW_FRESH_MS) return 0;
+  if (!o.force && deliveryDue(last, latest.data.id) === "fresh") return 0;
   const inputs = await ctx.supabase.rpc("catalog_inputs");
   if (inputs.error) throw new Error("catalog inputs: " + inputs.error.message);
   if (!inputs.data) return 0;

@@ -107,19 +107,21 @@ const MATCH_ROUNDS = 4;
  * against an older profile, or changed since. Up to 2,000 a call (the per-candidate maximum is
  * 20 boards × 500); returns how many are still stale. Without an approved profile, does nothing.
  */
-export async function refreshMatches(ctx: Ctx): Promise<{ profileVersion: string | null; stale: number }> {
-  const profile = await getApprovedProfile(ctx);
-  if (!profile) return { profileVersion: null, stale: 0 };
+export async function refreshMatches(ctx: Ctx, known?: Awaited<ReturnType<typeof getApprovedProfile>>): Promise<{ profileVersion: string | null; stale: number; updated: number }> {
+  // The caller may pass the approved profile it already loaded (null: there is none), saving a round trip.
+  const profile = known === undefined ? await getApprovedProfile(ctx) : known;
+  if (!profile) return { profileVersion: null, stale: 0, updated: 0 };
   // Roles from the preferences, or the headline when none are chosen (as for jobs for you).
   const prefs = { ...profile.preferences, desired_roles: rolesFor(profile.preferences, profile.data) };
   const staleQuery = () => ctx.supabase.from("found_jobs")
     .select("id, title, location, workplace, compensation, department, summary, catalog_jobs(details)", { count: "exact" })
     .eq("user_id", ctx.userId).or(`match_profile_version.is.null,match_profile_version.neq.${profile.id}`);
+  let updated = 0;
   for (let round = 0; round < MATCH_ROUNDS; round++) {
     const res = await staleQuery().order("id").limit(MATCH_BATCH);
     if (res.error) throw new Error("load matches: " + res.error.message);
     const rows = res.data ?? [];
-    if (rows.length === 0) return { profileVersion: profile.id, stale: 0 };
+    if (rows.length === 0) return { profileVersion: profile.id, stale: 0, updated };
     const items = rows.map((r) => {
       // The posting's text for the skills check: the catalog's copy, else what is kept here.
       const row = r as unknown as Pick<FoundJob, "title" | "location" | "workplace" | "compensation" | "department" | "summary"> & { catalog_jobs: { details: string } | null };
@@ -129,9 +131,10 @@ export async function refreshMatches(ctx: Ctx): Promise<{ profileVersion: string
     });
     const rec = await ctx.supabase.rpc("record_matches", { p_profile_version: profile.id, p_items: items });
     if (rec.error) fail("record matches", rec.error.message);
+    updated += items.length;
   }
   const left = await staleQuery().limit(1);
-  return { profileVersion: profile.id, stale: left.count ?? 0 };
+  return { profileVersion: profile.id, stale: left.count ?? 0, updated };
 }
 
 /** Found postings, newest first, 50 a page. Search matches title, company, location or department. */

@@ -222,11 +222,13 @@ describe("B3 matching found jobs", () => {
     const M = await makeUser();
     const s = await addSource(M, { board: "lever:match-test", company: "Match Co" });
     await checkSource(M, s.id, serve(board));
-    expect(await refreshMatches(M)).toEqual({ profileVersion: null, stale: 0 });
+    expect(await refreshMatches(M)).toEqual({ profileVersion: null, stale: 0, updated: 0 });
 
     await approve(M, { desired_roles: "Product Manager", locations: "Bangalore", work_arrangement: "hybrid", salary_preference: "₹40 LPA" });
     const r = await refreshMatches(M);
     expect(r.stale).toBe(0);
+    expect(r.updated).toBeGreaterThan(0);
+    expect((await refreshMatches(M)).updated).toBe(0);
     const rows = (await listFound(M, { source: s.id })).rows;
     const by = Object.fromEntries(rows.map((f) => [f.external_id, f]));
     expect(by["m-1"].match_level).toBe("meets");
