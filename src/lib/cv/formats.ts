@@ -1,6 +1,8 @@
 // CV formats we accept. Shared by the server parser and the browser file picker, so it imports nothing.
 
 export const MAX_CV_BYTES = 5 * 1024 * 1024;
+/** The landing preview posts to a route, and the host refuses request bodies over 4.5 MB. */
+export const PREVIEW_MAX_CV_BYTES = 4 * 1024 * 1024;
 export const PDF_MIME = "application/pdf";
 export const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 export const DOC_MIME = "application/msword";

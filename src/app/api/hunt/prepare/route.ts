@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sameOrigin } from "@/lib/same-origin";
 import { createClient } from "@/lib/supabase/server";
 import { PROVIDERS } from "@/lib/ai/providers";
 import { huntFailure, prepareApplicationPackage, runBatchHunt, BATCH_MAX } from "@/lib/services/hunt";
@@ -23,9 +24,7 @@ const json = (data: unknown, status = 200) => Response.json(data, { status, head
  */
 export async function POST(req: Request) {
   // Same-site JSON only: a form on another site cannot send this with the candidate's cookies.
-  const origin = req.headers.get("origin");
-  // `null` (a sandboxed page, for example) is not an address, so it never matches.
-  if (origin && (!URL.canParse(origin) || new URL(origin).host !== req.headers.get("host"))) return json({ error: "Cross-site requests are not accepted." }, 403);
+  if (!sameOrigin(req)) return json({ error: "Cross-site requests are not accepted." }, 403);
   if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) return json({ error: "Send JSON." }, 415);
 
   const supabase = await createClient();

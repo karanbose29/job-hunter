@@ -37,6 +37,8 @@ Do not send Job Hunter mail through the Google account: it belongs to a differen
 
 Email forwarding was removed on 13 Dec 2026, so `INBOUND_EMAIL_ENABLED` and `INBOUND_EMAIL_SECRET` are no longer read and can be deleted in Vercel, along with the webhook and the `inbound` domain in Resend and the `inbound.job-hunter.tech` records at GoDaddy. Alert channels need no new variables: they are part of `JOB_SOURCES_ENABLED=1`, and need migration `20261218100000_alert_channels.sql` before the code that uses it.
 
+The landing page's match preview needs no new variables either: it is on with `JOB_SOURCES_ENABLED=1`, uses `CRON_SECRET` to read the company list, and needs migration `20261219100000_landing_preview.sql` first (without it, visitors get "We couldn't reach the job list"). The page's bring-your-own-key and Hunt Agent wording appears only when `BYOK_ENABLED=1`.
+
 `CRON_SECRET` (Secret, Production) authorises Vercel's daily calls to `/api/cron/boards` and `/api/cron/alerts`; its SHA-256 hash is in `public.alert_cron_keys`. **Set since 12 Dec 2026.** It unlocks only the scheduled functions, never the whole database.
 
 ### DNS records at GoDaddy

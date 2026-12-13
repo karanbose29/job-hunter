@@ -6,7 +6,7 @@ export default function PrivacyPage() {
   return (
     <article className="max-w-3xl space-y-4 text-sm leading-relaxed">
       <h1>Privacy notice</h1>
-      <p className="hint">Last updated 11 December 2026</p>
+      <p className="hint">Last updated 13 December 2026</p>
 
       <h2>What we keep</h2>
       <ul className="list-disc pl-5 space-y-1">
@@ -17,6 +17,13 @@ export default function PrivacyPage() {
         <li>Jobs you add, your application stages, notes, next actions and their history.</li>
         <li>Fit checks and the documents you prepare and approve, with a note of which AI app you said you used.</li>
       </ul>
+
+      <h2>If you try the preview without an account</h2>
+      <p>
+        We read the CV you choose in our server&apos;s memory, compare its job titles, skills and city with open jobs, and drop it when the
+        answer is sent. We do not save the file, its text or your results. To limit how often the preview can be used, the server keeps your
+        IP address in memory for about an hour.
+      </p>
 
       <h2>What we do not do</h2>
       <ul className="list-disc pl-5 space-y-1">

@@ -10,6 +10,7 @@ const nextConfig: NextConfig = {
   // The CV parse worker is started from a file path at run time, so tell the build to ship it.
   outputFileTracingIncludes: {
     "/profile": ["./src/lib/cv/parse-worker.mjs", "./src/lib/cv/extract-core.mjs"],
+    "/api/trial/preview": ["./src/lib/cv/parse-worker.mjs", "./src/lib/cv/extract-core.mjs"],
     "/profile/**": ["./src/lib/cv/parse-worker.mjs", "./src/lib/cv/extract-core.mjs"],
   },
   turbopack: {
