@@ -10,6 +10,9 @@ test("edit the draft profile in place, save it and approve it", async ({ page })
 
   const experience = page.getByRole("region", { name: "Experience" });
   await test.step("roles are grouped with their lines", async () => {
+    // Skills sit right under what the candidate is looking for, above the rest of the profile.
+    await expect(page.getByRole("heading", { level: 2 }).filter({ hasText: /^(What you are looking for|Skills|Experience)$/ }))
+      .toHaveText(["What you are looking for", "Skills", "Experience"]);
     await expect(experience.getByText("Senior Product Manager", { exact: true })).toBeVisible();
     await expect(experience.getByText("Lumen Payments, Bengaluru")).toBeVisible();
     await expect(experience.getByText("Jan 2021 to now")).toBeVisible();
@@ -52,6 +55,9 @@ test("edit the draft profile in place, save it and approve it", async ({ page })
     await expect(page).toHaveURL(/\/(track|sources)/);
     await page.goto("/profile");
     await expect(page.getByText(/Approved version 1/)).toBeVisible();
+    // Skills sit right under what the candidate is looking for, above the rest of the profile.
+    await expect(page.getByRole("heading", { level: 2 }).filter({ hasText: /^(What you are looking for|Skills|Experience)$/ }))
+      .toHaveText(["What you are looking for", "Skills", "Experience"]);
     await expect(page.getByRole("region", { name: "Experience" }).getByText("Wrote the weekly category report")).toBeVisible();
   });
 

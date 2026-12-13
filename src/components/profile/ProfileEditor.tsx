@@ -266,6 +266,17 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
               ))}
             </div>
           </section>
+          <section className="profile-sheet pref-sheet" aria-labelledby="h-skills" data-sec="skills">
+            <SectionHead id="h-skills" title="Skills" action={editButton("skills", "Edit skills")} />
+            {editing === "skills" ? (
+              <div className="fade-in">
+                <SkillPicker id="pf-skills" skills={chosen} typed={typedSkill} cvText={cvTextOf({ headline: about.headline, facts: kept })} work={`${prefs.desired_roles} ${about.headline}`}
+                  onChange={(s) => { setChosen(s); touch(); }} onTyped={(t) => { setTypedSkill(t); touch(); }} />
+                {linesOf("skills").length > 0 && <div className="grid gap-2 mt-3">{linesOf("skills").map((l) => lineRow(l, "Skill statement"))}</div>}
+                {doneBar("skills")}
+              </div>
+            ) : <SkillsView skills={skills} lines={shown("skills")} />}
+          </section>
 
           <div className="profile-sheet">
           <div className="py-5 flex justify-between items-start gap-4" data-sec="about">
@@ -357,18 +368,6 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
                 {doneBar("education")}
               </div>
             ) : <EducationView facts={shown("education")} />}
-          </section>
-
-          <section className="profile-sec" aria-labelledby="h-skills" data-sec="skills">
-            <SectionHead id="h-skills" title="Skills" action={editButton("skills", "Edit skills")} />
-            {editing === "skills" ? (
-              <div className="fade-in">
-                <SkillPicker id="pf-skills" skills={chosen} typed={typedSkill} cvText={cvTextOf({ headline: about.headline, facts: kept })} work={`${prefs.desired_roles} ${about.headline}`}
-                  onChange={(s) => { setChosen(s); touch(); }} onTyped={(t) => { setTypedSkill(t); touch(); }} />
-                {linesOf("skills").length > 0 && <div className="grid gap-2 mt-3">{linesOf("skills").map((l) => lineRow(l, "Skill statement"))}</div>}
-                {doneBar("skills")}
-              </div>
-            ) : <SkillsView skills={skills} lines={shown("skills")} />}
           </section>
 
           </div>

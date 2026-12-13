@@ -137,7 +137,7 @@ export function SkillsSection({ skills, lines, cvText, work }: { skills: string[
   };
 
   return (
-    <section id="skills" className="profile-sec scroll-mt-4" aria-labelledby="h-skills">
+    <section id="skills" className="profile-sheet pref-sheet min-w-0 scroll-mt-4" aria-labelledby="h-skills">
       <SectionHead id="h-skills" title="Skills" action={open ? null : <button ref={edit} type="button" className="btn" aria-label="Edit skills" onClick={() => { setSaved(false); setDraft(skills); }}>Edit</button>} />
       {open ? (
         <div className="fade-in">
