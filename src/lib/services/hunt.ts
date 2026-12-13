@@ -214,7 +214,7 @@ export type HuntDeps = {
   moveStage?: typeof moveStage;
   saveFound?: (ctx: Ctx, foundId: string) => Promise<{ job: { id: string } }>;
   getAgentQuota?: (ctx: Ctx) => Promise<QuotaState>;
-  listCandidates?: (ctx: Ctx, profileVersionId: string) => Promise<Candidate[]>;
+  listCandidates?: (ctx: Ctx, profileVersionId: string, opts: { withKey: boolean }) => Promise<Candidate[]>;
 };
 
 const NO_FACTS = "Your approved profile has no facts to tailor from. Add some on the Profile page.";
@@ -306,14 +306,35 @@ export function rankCandidates(rows: Candidate[]): Candidate[] {
     b.first_seen_at.localeCompare(a.first_seen_at));
 }
 
-/** Open postings matched against the current profile that fit, not yet saved to the tracker. */
-async function listCandidatesDb(ctx: Ctx, profileVersionId: string): Promise<Candidate[]> {
-  const res = await ctx.supabase.from("found_jobs").select("id, title, company, match_level, match, first_seen_at")
-    .eq("user_id", ctx.userId).is("dismissed_at", null).is("gone_at", null).is("saved_job_id", null)
+/**
+ * Jobs on the tracker still waiting to be prepared: in Saved, with no drafts. A failed provider
+ * call leaves a job like this, so the next batch tries it again. Without a key, jobs that already
+ * have a handoff request are left out, since another would be the same.
+ */
+async function listUnpreparedJobs(ctx: Ctx, withKey: boolean): Promise<string[]> {
+  const res = await ctx.supabase.from("applications").select("job_id, job:jobs!inner(document_versions(id), handoff_requests(id))")
+    .eq("user_id", ctx.userId).eq("stage", "saved")
+    .order("created_at", { ascending: false }).order("id")
+    .limit(1, { referencedTable: "job.document_versions" }).limit(1, { referencedTable: "job.handoff_requests" })
+    .limit(100);
+  if (res.error) throw new Error("load saved jobs: " + res.error.message);
+  const rows = (res.data ?? []) as unknown as { job_id: string; job: { document_versions: unknown[]; handoff_requests: unknown[] } }[];
+  return rows.filter((r) => r.job.document_versions.length === 0 && (withKey || r.job.handoff_requests.length === 0)).map((r) => r.job_id);
+}
+
+/** Open postings matched against the current profile that fit and are not prepared yet, on the tracker or not. */
+async function listCandidatesDb(ctx: Ctx, profileVersionId: string, opts: { withKey: boolean }): Promise<Candidate[]> {
+  const fitting = () => ctx.supabase.from("found_jobs").select("id, title, company, match_level, match, first_seen_at")
+    .eq("user_id", ctx.userId).is("dismissed_at", null).is("gone_at", null)
     .eq("match_profile_version", profileVersionId).in("match_level", ["meets", "partly"])
     .order("first_seen_at", { ascending: false }).limit(100);
-  if (res.error) throw new Error("load matches: " + res.error.message);
-  return (res.data ?? []) as Candidate[];
+  const [fresh, saved] = await Promise.all([
+    fitting().is("saved_job_id", null),
+    listUnpreparedJobs(ctx, opts.withKey).then((ids) => fitting().in("saved_job_id", ids)),
+  ]);
+  const error = fresh.error ?? saved.error;
+  if (error) throw new Error("load matches: " + error.message);
+  return [...(fresh.data ?? []), ...(saved.data ?? [])] as Candidate[];
 }
 
 export type BatchItem = { foundJobId: string; title: string; company: string } & (
@@ -336,7 +357,7 @@ const safeMessage = (e: unknown) =>
 
 /**
  * Prepare packages for up to `limit` (at most BATCH_MAX) of the candidate's best open matches:
- * each is saved to the tracker, then prepared. Two at a time; one job failing does not stop the rest.
+ * each is saved to the tracker if it is not there yet, then prepared. Two at a time; one job failing does not stop the rest.
  */
 export async function runBatchHunt(ctx: Ctx, opts: { limit?: number } = {}, deps: HuntDeps = {}): Promise<BatchSummary> {
   const d = withDefaults(deps);
@@ -345,10 +366,10 @@ export async function runBatchHunt(ctx: Ctx, opts: { limit?: number } = {}, deps
   if (!profile) throw new UserError("Approve your profile first.");
   // Checks that would fail every job come first, so nothing is saved to the tracker for nothing.
   tailorableFacts(profile);
-  const picks = rankCandidates(await d.listCandidates(ctx, profile.id)).slice(0, limit);
+  const willUseKey = d.enabled() && pickConnection(await d.listAiConnections(ctx)) !== null;
+  const picks = rankCandidates(await d.listCandidates(ctx, profile.id, { withKey: willUseKey })).slice(0, limit);
 
   // Do not save more postings to the tracker than there are runs left for (when a key will be used).
-  const willUseKey = d.enabled() && pickConnection(await d.listAiConnections(ctx)) !== null;
   let budget = willUseKey ? (await d.getAgentQuota(ctx)).remaining : Infinity;
 
   const items: BatchItem[] = new Array(picks.length);
