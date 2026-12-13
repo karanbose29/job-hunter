@@ -8,7 +8,7 @@ import { alertEmailEnabled, getAlertSettings, myDigest, recentDeliveries, WEEKDA
 import { sourcesEnabled } from "@/lib/services/sources";
 import { saveAlertsAction } from "./actions";
 
-export const metadata = { title: "Alerts · Job Hunter" };
+export const metadata = { title: "Notify me · Job Hunter" };
 
 const STATUS: Record<string, string> = { sent: "Sent", failed: "Couldn't send", skipped: "Nothing to send", sending: "Sending" };
 
@@ -21,7 +21,7 @@ export default async function AlertsPage({ searchParams }: PageProps<"/alerts">)
   return (
     <section className="space-y-6">
       <div>
-        <h1>Alerts</h1>
+        <h1>Notify me</h1>
         <p className="hint">What needs you in your search, in one place. The same list can come to you by email.</p>
       </div>
       <Flash ok={sp.ok} err={sp.err} />
@@ -64,7 +64,7 @@ export default async function AlertsPage({ searchParams }: PageProps<"/alerts">)
             <ul className="text-sm space-y-1">
               {d.jobs.items.map((j) => <li key={j.id}>{j.title}, {j.company}{j.location ? `, ${j.location}` : ""}{j.match_level === "partly" && <span className="hint"> · partly matches</span>}</li>)}
             </ul>
-            <Link href="/sources?match=fits" className="link text-sm">See them in Find jobs</Link>
+            <Link href="/sources?match=fits" className="link text-sm">See them in Jobs</Link>
             <p className="hint text-xs">From the job boards you follow, as of their last check. A guide from your stated preferences, not a judgement of your chances.</p>
           </div>
         )}

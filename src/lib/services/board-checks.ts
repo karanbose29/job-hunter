@@ -68,7 +68,7 @@ async function matchBoard(o: { anon: SupabaseClient; secret: string }, sourceId:
   const d = await matchInputs(o, sourceId);
   if (!d || d.postings.length === 0) return 0;
   const profile = profileDataSchema.parse(d.data);
-  // Roles from the preferences, or the headline when none are chosen, as on Find jobs.
+  // Roles from the preferences, or the headline when none are chosen, as on Jobs.
   const prefs = { ...preferencesSchema.parse(d.preferences ?? {}), desired_roles: rolesFor(d.preferences, d.data) };
   const items = d.postings.map((p) => {
     const m = matchPosting(p, profile, prefs);

@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { BoardShot } from "@/components/BoardShot";
 import { Flash } from "@/components/Flash";
+import { Icon } from "@/components/Icon";
 import { MatchPreview } from "@/components/MatchPreview";
 import { byokEnabled } from "@/lib/services/ai-connections";
 import { sourcesEnabled } from "@/lib/services/sources";
@@ -16,24 +18,29 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const agentReady = byokEnabled();
   const intro = (
     <div className="space-y-5">
-      <h1 className="landing-title text-balance">Your personal job-hunt agent.</h1>
-      <p className="text-lg text-muted max-w-prose">
+      <h1 className="landing-title text-balance">Know what&apos;s worth pursuing.</h1>
+      <p className="text-lg leading-7 text-secondary max-w-[34em]">
         {agentReady
-          ? "Bring your own AI key, skip the scraping, and review tailored applications before they go out."
-          : "See which open roles fit your CV, tailor each application with the AI app you already use, and review everything before it goes out."}
+          ? "See which open roles fit your CV, tailor each application with your own AI key, and check every line before you apply."
+          : "See which open roles fit your CV, tailor each application with the AI app you already use, and check every line before you apply."}
       </p>
       <ul className="landing-trust">
-        <li>Zero background scraping</li>
-        <li>{agentReady ? "Encrypted BYOK keys" : "No AI key or card needed"}</li>
-        <li>Human approval before every submit</li>
+        {["No background scraping", agentReady ? "Your AI key is stored encrypted" : "No AI key or card needed", "You approve every word"].map((t) => (
+          <li key={t}><Icon name="check" size={18} className="text-ok" />{t}</li>
+        ))}
       </ul>
     </div>
   );
   return (
     <>
       <Flash ok={sp.ok} err={sp.err} />
-      {sourcesEnabled() ? <MatchPreview intro={intro} agentReady={agentReady} /> : <div className="py-10 space-y-5">{intro}<Link href="/login" className="btn btn-primary">Get started</Link></div>}
-      <section id="your-own-ai" className="max-w-3xl border-t border-border mt-6 pt-6 pb-4 space-y-2 scroll-mt-4">
+      {sourcesEnabled() ? <MatchPreview intro={intro} below={<BoardShot />} agentReady={agentReady} /> : (
+        <>
+          <div className="pt-4 pb-12 lg:py-14 space-y-6">{intro}<Link href="/login" className="btn btn-primary btn-lg">Get started</Link></div>
+          <BoardShot />
+        </>
+      )}
+      <section id="your-own-ai" className="max-w-3xl pt-10 pb-6 space-y-2 scroll-mt-4">
         <h2>How using your own AI works</h2>
         {agentReady ? (
           <ul className="list-disc pl-5 space-y-1">

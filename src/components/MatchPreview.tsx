@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { Icon } from "@/components/Icon";
 import { cvFileProblem } from "@/lib/cv/file-check";
 import { CV_ACCEPT, CV_FORMATS_LABEL, PREVIEW_MAX_CV_BYTES } from "@/lib/cv/formats";
 import type { Preview } from "@/lib/services/match-preview";
@@ -11,9 +12,10 @@ const BOARDS: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever
 /**
  * The landing page for visitors: drop a CV, see five open roles. The file goes to one endpoint that
  * reads it in memory; the results live only in this page. `agentReady` is off until candidates can
- * connect their own AI key, so the page never offers what is not there yet.
+ * connect their own AI key, so the page never offers what is not there yet. `below` is what sits under the CV drop area until
+ * results replace it.
  */
-export function MatchPreview({ intro, agentReady }: { intro: ReactNode; agentReady: boolean }) {
+export function MatchPreview({ intro, below, agentReady }: { intro: ReactNode; below: ReactNode; agentReady: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [reading, setReading] = useState<string | null>(null);
@@ -58,7 +60,8 @@ export function MatchPreview({ intro, agentReady }: { intro: ReactNode; agentRea
   if (result) return <Results result={result} heading={heading} agentReady={agentReady} again={() => { setResult(null); setError(null); }} />;
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:items-center lg:gap-14 py-4 lg:py-12">
+    <>
+    <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] lg:items-center lg:gap-[72px] pt-4 pb-12 lg:pt-14 lg:pb-14">
       <div>{intro}</div>
       <section aria-labelledby="drop-title" className="space-y-3">
         <div
@@ -68,21 +71,24 @@ export function MatchPreview({ intro, agentReady }: { intro: ReactNode; agentRea
           onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); }}
           onDrop={onDrop}
         >
+          <Icon name="fileUp" size={28} className="text-secondary" />
           <h2 id="drop-title">See 5 open roles that fit your CV</h2>
           <input ref={input} type="file" accept={CV_ACCEPT} aria-label="CV file" className="sr-only" tabIndex={-1} onChange={(e) => void read(e.currentTarget.files?.[0])} />
-          <button type="button" className="btn btn-primary" disabled={!!reading} onClick={() => input.current?.click()}>
+          <button type="button" className="btn btn-primary btn-lg" disabled={!!reading} onClick={() => input.current?.click()}>
             {reading ? "Finding your matches…" : "Choose your CV"}
           </button>
-          <p className="hint" role="status">{reading ? `Reading ${reading} and checking it against open jobs.` : <>Or drop it here. {CV_FORMATS_LABEL}, up to 4 MB.</>}</p>
+          <p className="hint" role="status">{reading ? `Reading ${reading} and checking it against open jobs.` : <>Or drop it here. {CV_FORMATS_LABEL}, up to 4 MB. No account needed.</>}</p>
         </div>
         {error && (
           <p className="notice notice-warn" role="alert">
             {error.message} {error.limited && <Link href="/login" className="link">Create a free account</Link>}
           </p>
         )}
-        <p className="hint">No account needed. We read your CV in memory to find these roles, then drop it. <Link href="/privacy" className="link">Privacy</Link></p>
+        <p className="hint">We read your CV in memory to find these roles, then drop it. <Link href="/privacy" className="link">Privacy</Link></p>
       </section>
     </div>
+    {below}
+    </>
   );
 }
 
@@ -149,7 +155,7 @@ function Results({ result, heading, agentReady, again }: {
               : agentReady ? `Save these ${n} matches & let your Hunt Agent draft tailored CVs and answers`
               : `Keep these matches and prepare a tailored application for each`}
           </h2>
-          <p className="text-sm text-muted">We haven&apos;t kept your CV. After you sign up, add it once more and roles like these, plus new ones as they open, appear in Find jobs.</p>
+          <p className="text-sm text-muted">We haven&apos;t kept your CV. After you sign up, add it once more and roles like these, plus new ones as they open, appear in Jobs.</p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <Link href="/login" className="btn btn-primary">Create Free Account</Link>
             <button type="button" className="btn btn-link" onClick={() => document.getElementById("your-own-ai")?.scrollIntoView({ block: "start" })}>How using your own AI works</button>
