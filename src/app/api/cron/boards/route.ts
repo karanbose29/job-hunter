@@ -10,7 +10,7 @@ export const maxDuration = 60;
 /**
  * Daily job run, called by Vercel Cron with `Authorization: Bearer $CRON_SECRET`, half an hour
  * before alert emails: reads Job Hunter's company list with each posting's text (up to 25 s) and
- * delivers matched jobs to candidates (up to 8 s), then re-checks boards candidates follow (about
+ * delivers matched jobs to candidates (up to 8 s), then re-checks the boards and feeds candidates follow (about
  * 10 s), inside the 60 s limit. Does nothing unless JOB_SOURCES_ENABLED=1; the
  * same secret must be registered in the database (alert_cron_keys).
  */

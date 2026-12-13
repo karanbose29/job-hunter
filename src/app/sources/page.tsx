@@ -1,20 +1,20 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { after } from "next/server";
+import { CompanyRadar, GoogleAlertBuilder } from "@/components/AlertChannels";
 import { Flash } from "@/components/Flash";
-import { InboundSetup } from "@/components/InboundSetup";
 import { InstallApp } from "@/components/InstallApp";
 import { Pager } from "@/components/Pager";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireUser } from "@/lib/auth";
-import { PROVIDER_LABEL } from "@/lib/sources/boards";
+import { sourceLabel } from "@/lib/sources/boards";
+import { CHANNELS, channelByUrl } from "@/lib/sources/channels";
 import { listFound, listSources, refreshMatches, sourcesEnabled, type FeedFilter, type FoundJob, type JobSource } from "@/lib/services/sources";
-import { MATCH_LABEL, hasRoles, rolesFor, type Criterion } from "@/lib/fit/match";
+import { MATCH_LABEL, hasRoles, rolePhrases, rolesFor, type Criterion } from "@/lib/fit/match";
 import { deliverForMe, deliveryDue, fillCatalogIfStale, lastDelivery } from "@/lib/services/catalog";
 import { anonClient } from "@/lib/supabase/anon";
 import { getApprovedProfile } from "@/lib/services/profile";
-import { getInboundSetup, inboundEnabled } from "@/lib/services/inbound-email";
-import { addSourceAction, checkSourceAction, dismissAction, removeSourceAction, saveFoundAction } from "./actions";
+import { addSourceAction, checkSourceAction, dismissAction, followChannelAction, removeSourceAction, saveFoundAction } from "./actions";
 
 export const metadata = { title: "Find jobs · Job Hunter" };
 // Reading companies not read for a day (up to 20 s) runs after the page is sent, within this limit.
@@ -43,16 +43,14 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
   // Jobs for you and matching are conveniences: if they cannot run (for example during account
   // deletion), the list still shows.
   const log = (what: string) => (e: unknown) => console.error(`[${what}]`, e instanceof Error ? e.message.replace(/[0-9a-f-]{36}/gi, "<id>") : "unknown");
-  const inbound = inboundEnabled();
   const listPage = () => listFound(c, filter, one("page"), one("page_dir") === "newer" ? "newer" : "older");
   // Everything independent in one round trip to the database.
-  const [profile, last, sources, companies, openJobs, inboundSetup] = await Promise.all([
+  const [profile, last, sources, companies, openJobs] = await Promise.all([
     getApprovedProfile(c),
     lastDelivery(c).catch((e) => { log("jobs for you")(e); return null; }),
     listSources(c),
     supabase.from("catalog_companies").select("id", { count: "exact", head: true }).eq("active", true),
     supabase.from("catalog_jobs").select("id", { count: "exact", head: true }).is("gone_at", null),
-    inbound ? getInboundSetup(c).catch(() => null) : Promise.resolve(null),
   ]);
   const due = profile ? deliveryDue(last, profile.id) : "fresh";
   // Only a first delivery for this profile (just approved) waits, so the list is not empty. The
@@ -77,6 +75,7 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
   const searched = profile ? rolesFor(profile.preferences, profile.data) : "";
   const needsRoles = profile !== null && !hasRoles(profile.preferences, profile.data);
   const filtered = Boolean(filter.q || filter.source || match || show !== "open");
+  const cities = profile ? (profile.preferences.locations || profile.data.location).split(/[,;/|\n]/).map((x) => x.trim()).filter((x) => x && x.length <= 30 && !/^india$/i.test(x)).slice(0, 4) : [];
   const bySource = new Map(sources.map((s) => [s.id, s]));
   const here = (() => {
     const q = new URLSearchParams();
@@ -114,7 +113,6 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
             <select name="source" defaultValue={filter.source ?? ""} className="input">
               <option value="">All</option>
               <option value="catalog">Job Hunter&apos;s company list</option>
-              {inbound && <option value="email">Your job alert emails</option>}
               {sources.map((s) => <option key={s.id} value={s.id}>{s.company}</option>)}
             </select>
           </label>
@@ -151,28 +149,60 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
         <Pager path="/sources" param="page" older={feed.older} newer={feed.newer} current={sp} label="Jobs for you" />
       </section>
 
-      {inboundSetup && <InboundSetup setup={inboundSetup} />}
-
-      <details className="card space-y-4">
-        <summary className="cursor-pointer"><h2 id="boards" className="inline">Follow a company not on the list</h2> <span className="hint text-sm">(optional)</span></summary>
-        <form action={addSourceAction} className="grid gap-3 md:grid-cols-[2fr_1fr_auto] md:items-end">
-          <label className="block">
-            <span className="label">Careers page link</span>
-            <input name="board" required maxLength={500} placeholder="https://jobs.lever.co/company" className="input w-full" />
-          </label>
-          <label className="block">
-            <span className="label">Company name <span className="hint">(optional)</span></span>
-            <input name="company" maxLength={200} className="input w-full" />
-          </label>
-          <SubmitButton className="btn btn-primary">Follow</SubmitButton>
-        </form>
-        <p className="hint text-sm">Works with boards hosted on Greenhouse, Lever and Ashby. Up to 20 boards; each can be checked once every 10 minutes.</p>
+      <section aria-labelledby="channels" className="space-y-3">
+        <div>
+          <h2 id="channels">Alert channels</h2>
+          <p className="hint text-sm">More places to look, read every morning. Jobs appear in the list above.</p>
+        </div>
+        <ul className="grid gap-3 md:grid-cols-3">
+          {CHANNELS.map((ch) => {
+            const followed = sources.find((s) => s.feed_url === ch.url);
+            return (
+              <li key={ch.id} className="card flex flex-col gap-2">
+                <h3 className="font-medium">{ch.name}</h3>
+                <p className="text-sm hint">{ch.about}</p>
+                <p className="text-sm hint mt-auto">From <a className="link" href={ch.siteUrl} target="_blank" rel="noopener noreferrer">{ch.site}</a></p>
+                <form action={followed ? removeSourceAction : followChannelAction}>
+                  {followed ? <input type="hidden" name="source_id" value={followed.id} /> : <input type="hidden" name="channel" value={ch.id} />}
+                  <SubmitButton className={followed ? "btn" : "btn btn-primary"}>{followed ? "Stop following" : "Follow"}<span className="sr-only"> {ch.name}</span></SubmitButton>
+                </form>
+              </li>
+            );
+          })}
+        </ul>
+        <details className="card space-y-4">
+          <summary className="cursor-pointer font-medium">Companies you want to work for</summary>
+          <CompanyRadar roles={searched} />
+          <details className="text-sm">
+            <summary className="cursor-pointer hint">Have the company&apos;s job board link?</summary>
+            <form action={addSourceAction} className="mt-2 grid gap-3 md:grid-cols-[2fr_1fr_auto] md:items-end">
+              <label className="block">
+                <span className="label">Careers page link</span>
+                <input name="board" required maxLength={500} placeholder="https://jobs.lever.co/company" className="input w-full" />
+              </label>
+              <label className="block">
+                <span className="label">Company name <span className="hint">(optional)</span></span>
+                <input name="company" maxLength={200} className="input w-full" />
+              </label>
+              <SubmitButton>Follow</SubmitButton>
+            </form>
+            <p className="hint mt-2">Works with boards hosted on Greenhouse, Lever and Ashby.</p>
+          </details>
+        </details>
+        <details className="card space-y-4">
+          <summary className="cursor-pointer font-medium">Job alert from Google <span className="hint text-sm font-normal">(needs a Google account)</span></summary>
+          <GoogleAlertBuilder roles={rolePhrases(searched).slice(0, 5)} cities={cities} />
+        </details>
         {sources.length > 0 && (
-          <ul className="divide-y divide-border">
-            {sources.map((s) => <SourceRow key={s.id} s={s} />)}
-          </ul>
+          <div className="card">
+            <h3 className="font-medium">What you follow</h3>
+            <ul className="divide-y divide-border">
+              {sources.map((s) => <SourceRow key={s.id} s={s} />)}
+            </ul>
+            <p className="hint text-sm">Each can be checked once every 10 minutes.</p>
+          </div>
         )}
-      </details>
+      </section>
     </section>
   );
 }
@@ -185,7 +215,7 @@ function SourceRow({ s }: { s: JobSource }) {
       <div className="mr-auto min-w-0">
         <p className="font-medium">{s.company}</p>
         <p className={`text-sm ${s.last_status && s.last_status !== "ok" ? "text-bad" : "hint"}`}>
-          {PROVIDER_LABEL[s.provider]} board “{s.board}” · {status}
+          {s.feed_url ? sourceLabel(s) : `${sourceLabel(s)} board “${s.board}”`} · {status}
         </p>
       </div>
       <form action={checkSourceAction}>
@@ -201,6 +231,7 @@ function SourceRow({ s }: { s: JobSource }) {
 }
 
 function FoundRow({ f, source, back }: { f: FoundJob; source?: JobSource; back: string }) {
+  const credit = channelByUrl(source?.feed_url);
   const facts = [f.location, f.workplace ? WORKPLACE[f.workplace] : "", f.employment_type, f.department, f.compensation].filter(Boolean);
   return (
     <li className="card space-y-2">
@@ -214,7 +245,7 @@ function FoundRow({ f, source, back }: { f: FoundJob; source?: JobSource; back: 
       )}
       {f.match && <MatchLine m={f.match} />}
       {f.summary && <p className="text-sm hint line-clamp-3">{f.summary}</p>}
-      {f.gone_at && <p className="text-sm notice notice-warn">No longer listed on the board since {date(f.gone_at)}.</p>}
+      {f.gone_at && <p className="text-sm notice notice-warn">{source?.feed_url ? "No longer in this feed since" : "No longer listed on the board since"} {date(f.gone_at)}.</p>}
       <div className="flex flex-wrap items-center gap-2">
         {f.saved_job_id ? (
           <Link href={`/jobs/${f.saved_job_id}`} className="btn">Open on your board</Link>
@@ -236,8 +267,7 @@ function FoundRow({ f, source, back }: { f: FoundJob; source?: JobSource; back: 
         <a href={f.url} target="_blank" rel="noopener noreferrer" className="link text-sm">
           View posting<span className="sr-only"> for {f.title} (opens in a new tab)</span>
         </a>
-        {source && <span className="hint text-xs">via {PROVIDER_LABEL[source.provider]}</span>}
-        {f.source_type === "inbound_email" && <span className="hint text-xs">from your job alert email</span>}
+        {source && <span className="hint text-xs">via {credit ? <a className="link" href={credit.siteUrl} target="_blank" rel="noopener noreferrer">{credit.site}</a> : sourceLabel(source)}</span>}
       </div>
     </li>
   );
