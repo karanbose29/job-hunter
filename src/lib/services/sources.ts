@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { BoardError, GOOGLE_ALERT_FEED, PROVIDERS, companyFromBoard, fetchBoard, fetchDescription, fetchHimalayasDescription, parseBoardInput, summaryOf, type FeedProvider, type Fetcher, type Posting, type SourceProvider } from "@/lib/sources/boards";
-import { CHANNELS } from "@/lib/sources/channels";
+import { CHANNELS, channelByUrl } from "@/lib/sources/channels";
 import { readSource, sourceRoles } from "@/lib/sources/read";
 import { safeFeedUrl } from "@/lib/url";
 import { keysetPage } from "./paging";
@@ -57,7 +57,16 @@ export async function followChannel(ctx: Ctx, channelId: string, fetcher?: Fetch
   const channel = CHANNELS.find((c) => c.id === channelId);
   if (!channel) throw new UserError("That channel does not exist.");
   const source = await addFeed(ctx, { ...channel, name: `${channel.name} (${channel.site})` });
-  return { source, result: await checkSource(ctx, source.id, fetcher) };
+  const roles = sourceRoles(await getApprovedProfile(ctx));
+  return { source, roles, result: await checkSource(ctx, source.id, fetcher) };
+}
+
+/** After the candidate's roles change, read the ready-made channels again for the new ones. Any read in the last 10 minutes waits for the next check. */
+export async function recheckChannels(ctx: Ctx, fetcher?: Fetcher) {
+  const channels = (await listSources(ctx)).filter((s) => channelByUrl(s.feed_url));
+  await Promise.all(channels.map((s) => checkSource(ctx, s.id, fetcher).catch((e) => {
+    if (!(e instanceof UserError)) console.error("[recheck channels]", e instanceof Error ? e.message.replace(/[0-9a-f-]{36}/gi, "<id>") : "unknown");
+  })));
 }
 
 /**

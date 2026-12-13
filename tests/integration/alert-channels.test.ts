@@ -9,8 +9,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { Fetcher } from "@/lib/sources/boards";
 import { exportAll } from "@/lib/services/account";
 import { runBoardChecks } from "@/lib/services/board-checks";
-import { approveDraft, saveDraft, startManualDraft } from "@/lib/services/profile";
-import { boardNames, checkSource, followChannel, followFeed, listFound, listSources, saveFound, watchCompanies } from "@/lib/services/sources";
+import { approveDraft, getProfileState, saveDraft, startManualDraft, updatePreferences } from "@/lib/services/profile";
+import { boardNames, checkSource, followChannel, followFeed, listFound, listSources, recheckChannels, saveFound, watchCompanies } from "@/lib/services/sources";
 import { preferencesSchema, profileDataSchema } from "@/lib/profile";
 
 const E = Object.fromEntries(readFileSync(".env.local", "utf8").split("\n").map((l) => l.match(/^([A-Z_]+)=(.*)$/)).filter(Boolean).map((m) => [m![1], m![2]]));
@@ -116,6 +116,38 @@ describe("Alert channels", () => {
     expect(saved.full).toBe(true);
     expect(saved.job.description.length).toBeGreaterThan(1000);
     await expect(followChannel(u, "nope", fetcher)).rejects.toThrow(/does not exist/);
+  });
+
+  it("look again when the candidate changes their roles on an approved profile", async () => {
+    const u = await withProfile();
+    const job = (title: string) => ({ title, companyName: "Example Co", locationRestrictions: ["India"], pubDate: Math.floor(Date.now() / 1000), expiryDate: 4e9, applicationLink: `https://himalayas.app/companies/example/jobs/${title.length}`, guid: `https://himalayas.app/companies/example/jobs/${title.length}` });
+    const fetcher: Fetcher = async (url) => Response.json({ jobs: url.includes("page=1") ? [job("Product Manager"), job("Operations Director")] : [] });
+    const { source, roles } = await followChannel(u, "india-remote", fetcher);
+    expect(roles).toBe("Product Manager");
+    const before = (await getProfileState(u)).approved!;
+
+    expect(await updatePreferences(u, { desired_roles: " Operations Director " })).toEqual({ changed: true, rolesChanged: true });
+    const { draft, approved } = await getProfileState(u);
+    expect(draft).toBeNull();
+    expect(approved).toMatchObject({ version: before.version + 1, data: before.data, preferences: { ...before.preferences, desired_roles: "Operations Director" } });
+    await recheckChannels(u, fetcher); // read less than 10 minutes ago, so left for later
+    expect((await listFound(u, { source: source.id })).rows).toHaveLength(1);
+    await rewind(source.id);
+    await recheckChannels(u, fetcher);
+    expect((await listFound(u, { source: source.id })).rows.map((f) => f.title).sort()).toEqual(["Operations Director", "Product Manager"]);
+
+    expect(await updatePreferences(u, { desired_roles: "Operations Director" })).toEqual({ changed: false, rolesChanged: false });
+    expect((await getProfileState(u)).approved!.version).toBe(approved!.version);
+    await expect(updatePreferences(u, { desired_roles: "x".repeat(301) })).rejects.toThrow(/too long/);
+    // Two changes at once: one wins, the other is told, and no draft is left behind.
+    const both = await Promise.allSettled([updatePreferences(u, { locations: "Pune" }), updatePreferences(u, { notice_period: "30 days" })]);
+    expect(both.some((r) => r.status === "fulfilled")).toBe(true);
+    for (const r of both) if (r.status === "rejected") expect(String(r.reason.message)).toMatch(/Reload this page/);
+    expect((await getProfileState(u)).draft).toBeNull();
+    // An open draft is never overwritten or approved.
+    const open = await startManualDraft(u);
+    await expect(updatePreferences(u, { locations: "Delhi" })).rejects.toThrow(/draft profile open/);
+    expect((await getProfileState(u)).draft?.id).toBe(open.id);
   });
 
   it("find a company's board from its name alone", async () => {

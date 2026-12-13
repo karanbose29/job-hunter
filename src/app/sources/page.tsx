@@ -89,6 +89,7 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
       <div>
         <h1>Find jobs</h1>
         <p className="hint">Open roles from {companyCount} hiring companies, matched to the roles and skills in your profile. New ones arrive every morning. Save the ones you want; you apply on the company&apos;s own site.</p>
+        <p className="text-sm mt-1"><a href="#channels" className="link">More places to find jobs</a></p>
       </div>
       <Flash ok={sp.ok} err={sp.err} />
       <InstallApp />
@@ -137,8 +138,8 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
           : profile && !needsRoles && jobCount === 0 ? <p className="card hint">The company list has not been read yet. Reload in a minute to see matched jobs.</p>
           : profile && !needsRoles ? (
             <div className="card space-y-2">
-              <p>None of the {jobCount.toLocaleString("en-IN")} open roles on the list match the roles you are looking for: <strong>{searched}</strong>.</p>
-              <p className="hint text-sm">The list is mostly technology companies hiring in India and remotely. Try the job titles companies use (for example &quot;Product Manager, Program Manager&quot;) in your <Link href="/profile" className="link">profile</Link>. New roles arrive every morning, and you can still <Link href="/jobs/new" className="link">add a job yourself</Link>.</p>
+              <p>None of the {jobCount.toLocaleString("en-IN")} open roles on the list match the roles you are looking for: <strong>{searched}</strong>. <Link href="/profile#looking-for" className="link">Change roles</Link></p>
+              <p className="hint text-sm">The list is mostly technology companies hiring in India and remotely. Try the job titles companies use (for example &quot;Product Manager, Program Manager&quot;) in your profile. New roles arrive every morning, and you can still <Link href="/jobs/new" className="link">add a job yourself</Link>.</p>
             </div>
           ) : <p className="card hint">Jobs that match your profile will appear here.</p>
         ) : (
@@ -151,8 +152,8 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
 
       <section aria-labelledby="channels" className="space-y-3">
         <div>
-          <h2 id="channels">Alert channels</h2>
-          <p className="hint text-sm">More places to look, read every morning. Jobs appear in the list above.</p>
+          <h2 id="channels" className="scroll-mt-4">More places to find jobs</h2>
+          <p className="hint text-sm">Follow these and we read them every morning. Their jobs appear in the list above.</p>
         </div>
         <ul className="grid gap-3 md:grid-cols-3">
           {CHANNELS.map((ch) => {
@@ -197,7 +198,7 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
           <div className="card">
             <h3 className="font-medium">What you follow</h3>
             <ul className="divide-y divide-border">
-              {sources.map((s) => <SourceRow key={s.id} s={s} />)}
+              {sources.map((s) => <SourceRow key={s.id} s={s} roles={searched} profileSince={profile?.approved_at ?? null} />)}
             </ul>
             <p className="hint text-sm">Each can be checked once every 10 minutes.</p>
           </div>
@@ -207,7 +208,10 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
   );
 }
 
-function SourceRow({ s }: { s: JobSource }) {
+function SourceRow({ s, roles, profileSince }: { s: JobSource; roles: string; profileSince: string | null }) {
+  // Ready-made channels keep only jobs for the candidate's roles, so say which roles were looked for.
+  const byRole = Boolean(roles && channelByUrl(s.feed_url) && s.last_status === "ok");
+  const outdated = byRole && Boolean(profileSince && s.last_checked_at && Date.parse(profileSince) > Date.parse(s.last_checked_at));
   const status = s.last_status === "ok" ? `${s.last_found ?? 0} open ${s.last_found === 1 ? "job" : "jobs"}, checked ${date(s.last_checked_at)}`
     : s.last_status ? s.last_error ?? "Last check failed." : "Not checked yet.";
   return (
@@ -217,6 +221,8 @@ function SourceRow({ s }: { s: JobSource }) {
         <p className={`text-sm ${s.last_status && s.last_status !== "ok" ? "text-bad" : "hint"}`}>
           {s.feed_url ? sourceLabel(s) : `${sourceLabel(s)} board “${s.board}”`} · {status}
         </p>
+        {outdated ? <p className="text-sm hint">Your profile has changed since. Check now to look for “{roles}”.</p>
+          : byRole && s.last_found === 0 && <p className="text-sm">No jobs for “{roles}” there. <Link href="/profile#looking-for" className="link">Change roles</Link></p>}
       </div>
       <form action={checkSourceAction}>
         <input type="hidden" name="source_id" value={s.id} />

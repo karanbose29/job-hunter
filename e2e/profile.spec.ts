@@ -30,14 +30,15 @@ test("edit the draft profile in place, save it and approve it", async ({ page })
   });
 
   await test.step("edit preferences and save the draft", async () => {
-    await page.getByRole("button", { name: "Edit what you are looking for" }).click();
-    await page.getByLabel("Roles you want").fill("Senior Product Manager");
-    await page.getByRole("button", { name: "Done" }).click();
+    const roles = page.getByLabel("Roles", { exact: true });
+    await roles.fill("Senior Product Manager");
+    await roles.press("Enter"); // must not approve
+    await expect(page.getByText("Unsaved changes")).toBeVisible();
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.getByText("Draft saved.")).toBeVisible();
     await expect(experience.getByText("Wrote the weekly category report")).toBeVisible();
     await expect(experience.getByText("Built SQL dashboards")).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "What you are looking for" }).getByText("Senior Product Manager")).toBeVisible();
+    await expect(page.getByLabel("Roles", { exact: true })).toHaveValue("Senior Product Manager");
   });
 
   await test.step("approval is blocked without a name, then succeeds", async () => {
@@ -51,6 +52,29 @@ test("edit the draft profile in place, save it and approve it", async ({ page })
     await expect(page).toHaveURL(/\/(track|sources)/);
     await page.goto("/profile");
     await expect(page.getByText(/Approved version 1/)).toBeVisible();
+    await expect(page.getByRole("region", { name: "Experience" }).getByText("Wrote the weekly category report")).toBeVisible();
+  });
+
+  await test.step("on the approved profile, change one line and it is saved straight away", async () => {
+    const looking = page.getByRole("region", { name: "What you are looking for" });
+    await looking.getByRole("button", { name: /^Roles/ }).click();
+    await expect(looking.getByLabel("Roles")).toBeFocused();
+    await looking.getByLabel("Roles").fill("Something else");
+    await page.keyboard.press("Escape");
+    const roles = looking.getByRole("button", { name: /^Roles.*Senior Product Manager/ });
+    await expect(roles).toBeFocused();
+    await roles.click();
+    await looking.getByLabel("Roles").fill("General Manager, Operations Director");
+    await page.keyboard.press("Enter");
+    await expect(looking.getByText("Roles saved.")).toBeVisible();
+    await looking.getByRole("button", { name: /^Work arrangement/ }).click();
+    await looking.getByLabel("Work arrangement").selectOption("hybrid");
+    await looking.getByRole("button", { name: "Save" }).click();
+    await expect(looking.getByText("Work arrangement saved.")).toBeVisible();
+    await page.reload();
+    await expect(page.getByText(/Approved version 3/)).toBeVisible();
+    await expect(looking.getByRole("button", { name: /General Manager, Operations Director/ })).toBeVisible();
+    await expect(looking.getByRole("button", { name: /Hybrid/ })).toBeVisible();
     await expect(page.getByRole("region", { name: "Experience" }).getByText("Wrote the weekly category report")).toBeVisible();
   });
 });
