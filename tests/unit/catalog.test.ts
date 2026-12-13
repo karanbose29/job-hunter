@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { boardUrl, fetchBoard, fetchDescription, parseSmartRecruiters, type Fetcher } from "@/lib/sources/boards";
-import { detailRows, pickForCandidate, shortlist, titleHasRole, type CatalogInputs } from "@/lib/services/catalog";
+import { deliveryDue, detailRows, pickForCandidate, shortlist, titleHasRole, type CatalogInputs } from "@/lib/services/catalog";
 import { hasRoles, rolesFor } from "@/lib/fit/match";
 
 const respond = (body: unknown, url: string, status = 200) =>
@@ -133,5 +133,18 @@ describe("Jobs for you: picking", () => {
   it("gives at most 200", () => {
     const many = Array.from({ length: 450 }, (_, i) => ({ id: `${i}`, title: "Product Manager", location: "Bengaluru", workplace: null, compensation: null }));
     expect(pickForCandidate(inputs("Product Manager", { postings: many }))).toHaveLength(200);
+  });
+});
+
+describe("deliveryDue", () => {
+  const now = Date.parse("2026-12-13T10:00:00Z");
+  it("is first when nothing was delivered for this profile, so the page waits for it", () => {
+    expect(deliveryDue(null, "pv-2", now)).toBe("first");
+    expect(deliveryDue({ profile_version: "pv-1", delivered_at: "2026-12-13T09:59:00Z" }, "pv-2", now)).toBe("first");
+    expect(deliveryDue({ profile_version: null, delivered_at: "2026-12-13T09:59:00Z" }, "pv-2", now)).toBe("first");
+  });
+  it("is fresh within the hour and stale after it (the top-up runs after the page is sent)", () => {
+    expect(deliveryDue({ profile_version: "pv-2", delivered_at: "2026-12-13T09:30:00Z" }, "pv-2", now)).toBe("fresh");
+    expect(deliveryDue({ profile_version: "pv-2", delivered_at: "2026-12-13T08:59:00Z" }, "pv-2", now)).toBe("stale");
   });
 });

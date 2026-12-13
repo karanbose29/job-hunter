@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { after } from "next/server";
 import { Flash } from "@/components/Flash";
 import { InboundSetup } from "@/components/InboundSetup";
 import { InstallApp } from "@/components/InstallApp";
@@ -9,14 +10,14 @@ import { requireUser } from "@/lib/auth";
 import { PROVIDER_LABEL } from "@/lib/sources/boards";
 import { listFound, listSources, refreshMatches, sourcesEnabled, type FeedFilter, type FoundJob, type JobSource } from "@/lib/services/sources";
 import { MATCH_LABEL, hasRoles, rolesFor, type Criterion } from "@/lib/fit/match";
-import { deliverForMe, fillCatalogIfStale } from "@/lib/services/catalog";
+import { deliverForMe, deliveryDue, fillCatalogIfStale, lastDelivery } from "@/lib/services/catalog";
 import { anonClient } from "@/lib/supabase/anon";
 import { getApprovedProfile } from "@/lib/services/profile";
 import { getInboundSetup, inboundEnabled } from "@/lib/services/inbound-email";
 import { addSourceAction, checkSourceAction, dismissAction, removeSourceAction, saveFoundAction } from "./actions";
 
 export const metadata = { title: "Find jobs · Job Hunter" };
-// The first visit after a missed daily run reads the company list (up to 20 s).
+// Reading companies not read for a day (up to 20 s) runs after the page is sent, within this limit.
 export const maxDuration = 60;
 
 const SHOW: { key: NonNullable<FeedFilter["show"]>; label: string }[] = [
@@ -41,19 +42,36 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
   const filter: FeedFilter = { q: one("q"), source: one("source"), show, match };
   // Jobs for you and matching are conveniences: if they cannot run (for example during account
   // deletion), the list still shows.
-  const profile = await getApprovedProfile(c);
   const log = (what: string) => (e: unknown) => console.error(`[${what}]`, e instanceof Error ? e.message.replace(/[0-9a-f-]{36}/gi, "<id>") : "unknown");
-  const filled = profile ? await fillCatalogIfStale(c, anonClient(), process.env.CRON_SECRET, 20_000).catch((e) => { log("company list")(e); return false; }) : false;
-  await deliverForMe(c, { force: filled }).catch(log("jobs for you"));
-  const matching = await refreshMatches(c).catch(() => ({ profileVersion: null, stale: 0, failed: true as const }));
   const inbound = inboundEnabled();
-  const [sources, feed, companies, openJobs, inboundSetup] = await Promise.all([
+  const listPage = () => listFound(c, filter, one("page"), one("page_dir") === "newer" ? "newer" : "older");
+  // Everything independent in one round trip to the database.
+  const [profile, last, sources, companies, openJobs, inboundSetup] = await Promise.all([
+    getApprovedProfile(c),
+    lastDelivery(c).catch((e) => { log("jobs for you")(e); return null; }),
     listSources(c),
-    listFound(c, filter, one("page"), one("page_dir") === "newer" ? "newer" : "older"),
     supabase.from("catalog_companies").select("id", { count: "exact", head: true }).eq("active", true),
     supabase.from("catalog_jobs").select("id", { count: "exact", head: true }).is("gone_at", null),
     inbound ? getInboundSetup(c).catch(() => null) : Promise.resolve(null),
   ]);
+  const due = profile ? deliveryDue(last, profile.id) : "fresh";
+  // Only a first delivery for this profile (just approved) waits, so the list is not empty. The
+  // hourly top-up and reading companies not read for a day run after the page is sent: the
+  // candidate sees what is there now, and the rest on their next visit.
+  if (due === "first") await deliverForMe(c).catch(log("jobs for you"));
+  if (profile) {
+    after(async () => {
+      const filled = await fillCatalogIfStale(c, anonClient(), process.env.CRON_SECRET, 20_000).catch((e) => { log("company list")(e); return false; });
+      if (filled || due === "stale") await deliverForMe(c, { force: filled }).catch(log("jobs for you"));
+    });
+  }
+  // Matching usually has nothing to do, so the list is read at the same time and read again only
+  // when matches changed.
+  const [matching, firstFeed] = await Promise.all([
+    refreshMatches(c, profile).catch(() => ({ profileVersion: null, stale: 0, updated: 0, failed: true as const })),
+    listPage(),
+  ]);
+  const feed = matching.updated > 0 ? await listPage() : firstFeed;
   const companyCount = companies.count ?? 0;
   const jobCount = openJobs.count ?? 0;
   const searched = profile ? rolesFor(profile.preferences, profile.data) : "";
