@@ -5,7 +5,9 @@ import { latestAssessment } from "./documents";
 import { getApprovedProfile } from "./profile";
 import { isUuid, must, UserError, type Ctx } from "./types";
 
-export type SavedAnswer = { id: string; question: string; answer: string; fact_ids: string[]; created_at: string; updated_at: string };
+/** "verified": the candidate's own words. "inferred": drafted by an agent run, not yet checked by the candidate. */
+export type AnswerConfidence = "verified" | "inferred";
+export type SavedAnswer = { id: string; question: string; answer: string; fact_ids: string[]; confidence: AnswerConfidence; created_at: string; updated_at: string };
 export type MessageDraft = { kind: DraftKind; subject: string; body: string; saved: boolean; updated_at: string | null; fact_ids: string[] };
 
 function dbError(what: string, message: string): never {
@@ -32,13 +34,42 @@ export async function saveAnswer(ctx: Ctx, input: z.input<typeof answerInput>, i
   const v = parsed.data;
   if (id) {
     if (!isUuid(id)) throw new UserError("That answer no longer exists.");
-    const res = await ctx.supabase.from("saved_answers").update({ question: v.question, answer: v.answer }).eq("id", id).eq("user_id", ctx.userId).select("id");
+    // Saving an answer is the candidate standing behind it, so an agent's draft becomes theirs.
+    const res = await ctx.supabase.from("saved_answers").update({ question: v.question, answer: v.answer, confidence: "verified" }).eq("id", id).eq("user_id", ctx.userId).select("id");
     if (res.error) dbError("update answer", res.error.message);
     if (!res.data?.length) throw new UserError("That answer no longer exists.");
     return;
   }
   const res = await ctx.supabase.from("saved_answers").insert({ user_id: ctx.userId, question: v.question, answer: v.answer });
   if (res.error) dbError("add answer", res.error.message);
+}
+
+/** The candidate checked (and perhaps edited) an agent's draft answer: it becomes their own. */
+export async function confirmInferredAnswer(ctx: Ctx, id: string, editedText: string) {
+  if (!isUuid(id)) throw new UserError("That answer no longer exists.");
+  const answer = editedText.trim();
+  if (!answer) throw new UserError("Add the answer.");
+  if (answer.length > 4000) throw new UserError("Keep the answer under 4,000 characters.");
+  const res = await ctx.supabase.from("saved_answers").update({ answer, confidence: "verified" }).eq("id", id).eq("user_id", ctx.userId).select("id");
+  if (res.error) dbError("confirm answer", res.error.message);
+  if (!res.data?.length) throw new UserError("That answer no longer exists.");
+}
+
+export type InferredInsert = "added" | "exists" | "full";
+
+/**
+ * Keep an agent's draft answer as "inferred", for the candidate to check. Never replaces an
+ * answer already saved to the same question, whoever wrote it.
+ */
+export async function addInferredAnswer(ctx: Ctx, input: { question: string; answer: string; fact_ids: string[] }): Promise<InferredInsert> {
+  const res = await ctx.supabase.from("saved_answers").insert({
+    user_id: ctx.userId, question: input.question.trim().slice(0, 300), answer: input.answer.trim().slice(0, 4000),
+    fact_ids: input.fact_ids, confidence: "inferred",
+  });
+  if (res.error?.code === "23505") return "exists";
+  if (res.error?.message.includes("answer limit reached")) return "full";
+  if (res.error) dbError("add drafted answer", res.error.message);
+  return "added";
 }
 
 export async function deleteAnswer(ctx: Ctx, id: string) {

@@ -87,6 +87,15 @@ export const importSchema = z.object({
     .object({ text: z.string().trim().min(1).max(8000), fact_ids: z.array(z.string().regex(/^F\d+$/)).max(50).default([]) })
     .nullable()
     .optional(),
+  /** Drafts for screening questions. Only agent runs on the candidate's own key ask for these. */
+  answers: z
+    .array(z.object({
+      question: z.string().trim().min(1).max(300),
+      answer: z.string().trim().min(1).max(4000),
+      fact_ids: z.array(z.string().regex(/^F\d+$/)).max(20).default([]),
+    }))
+    .max(20)
+    .default([]),
 });
 export type ImportedResult = z.infer<typeof importSchema>;
 

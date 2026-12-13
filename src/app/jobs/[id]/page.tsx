@@ -17,6 +17,7 @@ import { cvForDocument, latestAssessment, listDocuments, type DocumentVersion, t
 import { getApprovedProfile } from "@/lib/services/profile";
 import { OUTCOME_LABEL, STAGE_LABEL } from "@/lib/services/types";
 import { ASSESSMENT_METHOD } from "@/lib/fit/assess";
+import { aiSource } from "@/lib/ai/provenance";
 import { addNoteAction, followedUpAction, nextActionAction, roundAction } from "@/app/track/actions";
 import { approveDocAction, assessAction, documentUseAction } from "./actions";
 
@@ -58,7 +59,7 @@ function DocumentCard({ doc, jobId, currentJob, unplaced }: { doc: DocumentVersi
   const jobChanged = snap && (snap.title !== currentJob.title || snap.company !== currentJob.company || (snap.location ?? null) !== (currentJob.location ?? null));
   const meta = (
     <p className="hint">
-      {doc.kind === "cover_letter" ? "Cover letter" : "CV wording"} · from your own AI app{doc.reported_provider ? ` (${doc.reported_provider}, as you reported)` : ""} ·{" "}
+      {doc.kind === "cover_letter" ? "Cover letter" : "CV wording"} · from {aiSource(doc.reported_provider, "your")} ·{" "}
       {doc.status === "approved" ? (doc.usage_label === "submitted" ? "You marked this as used in your application" : "Prepared, not marked as used") : "Draft, not approved"}
     </p>
   );
