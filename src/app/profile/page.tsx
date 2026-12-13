@@ -58,6 +58,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
         <div className="grid gap-8 min-[960px]:grid-cols-[minmax(0,1fr)_280px] min-[960px]:gap-10">
           <div className="min-w-0 grid gap-4 content-start">
           <LookingFor prefs={approved.preferences} findJobs={sourcesEnabled()} />
+          <SkillsSection skills={d.skills} lines={of("skills")} cvText={cvTextOf(d)} work={`${rolesFor(approved.preferences, d)} ${d.headline}`} />
           <div className="profile-sheet min-w-0">
             <div className="py-5">
               <p className="hint m-0">
@@ -86,7 +87,6 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
               <SectionHead id="h-education" title="Education and certifications" />
               <EducationView facts={of("education")} />
             </section>
-            <SkillsSection skills={d.skills} lines={of("skills")} cvText={cvTextOf(d)} work={`${rolesFor(approved.preferences, d)} ${d.headline}`} />
           </div>
           </div>
           <aside aria-label="About this version" className="grid gap-3 self-start order-first min-[960px]:order-none min-[960px]:sticky min-[960px]:top-4">
