@@ -5,7 +5,7 @@ import { GROUP_LABEL, taskGroup, type Task, type TaskGroup } from "@/lib/service
 import { addTaskAction, deleteTaskAction, finishTaskAction, updateTaskAction } from "@/app/contacts/actions";
 
 /** Add a task, optionally tied to a job or a contact. */
-export function AddTaskForm({ back, jobId, contactId, idPrefix = "task" }: { back: string; jobId?: string; contactId?: string; idPrefix?: string }) {
+export function AddTaskForm({ back, jobId, contactId, idPrefix = "task", main = false }: { back: string; jobId?: string; contactId?: string; idPrefix?: string; main?: boolean }) {
   return (
     <form action={addTaskAction} className="flex flex-wrap items-end gap-2">
       <input type="hidden" name="back" value={back} />
@@ -19,7 +19,7 @@ export function AddTaskForm({ back, jobId, contactId, idPrefix = "task" }: { bac
         <label htmlFor={`${idPrefix}-due`} className="label">Due <span className="hint">(optional)</span></label>
         <input id={`${idPrefix}-due`} name="due_on" type="date" className="input" />
       </div>
-      <SubmitButton>Add task</SubmitButton>
+      <SubmitButton className={main ? "btn btn-primary" : "btn"}>Add task</SubmitButton>
     </form>
   );
 }

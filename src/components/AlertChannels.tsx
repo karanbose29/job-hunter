@@ -6,7 +6,6 @@ import { followFeedAction, watchCompaniesAction, type WatchState } from "@/app/s
 import { ALERT_SITES, alertQuery, alertUrl, type AlertSite } from "@/lib/sources/channels";
 
 const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Gurugram", "Noida", "Hyderabad", "Pune", "Chennai", "Remote"];
-const chip = (on: boolean) => `btn ${on ? "btn-primary" : ""}`;
 
 /** Companies and roles in, jobs out: no links to find or paste. */
 export function CompanyRadar({ roles }: { roles: string }) {
@@ -22,7 +21,7 @@ export function CompanyRadar({ roles }: { roles: string }) {
           <span className="label">Roles</span>
           <input name="roles" maxLength={200} defaultValue={roles} placeholder="Product Manager" className="input" />
         </label>
-        <SubmitButton className="btn btn-primary">Find their jobs</SubmitButton>
+        <SubmitButton className="btn">Find their jobs</SubmitButton>
       </form>
       <p className="hint text-sm">Up to 5 companies at a time. We look for each company&apos;s own job board and follow it for you.</p>
       <div aria-live="polite">
@@ -60,7 +59,7 @@ export function CompanyRadar({ roles }: { roles: string }) {
 function Chips({ label, options, value, onPick }: { label: string; options: string[]; value: string; onPick: (v: string) => void }) {
   return (
     <div role="group" aria-label={label} className="flex flex-wrap gap-2">
-      {options.map((o) => <button key={o} type="button" aria-pressed={o === value} className={chip(o === value)} onClick={() => onPick(o === value ? "" : o)}>{o}</button>)}
+      {options.map((o) => <button key={o} type="button" aria-pressed={o === value} className="btn" onClick={() => onPick(o === value ? "" : o)}>{o}</button>)}
     </div>
   );
 }
@@ -89,12 +88,12 @@ export function GoogleAlertBuilder({ roles, cities }: { roles: string[]; cities:
         <div role="group" aria-label="Where to look" className="flex flex-wrap gap-2">
           {ALERT_SITES.map((s) => {
             const on = sites.includes(s.id);
-            return <button key={s.id} type="button" aria-pressed={on} className={chip(on)} onClick={() => setSites(on ? sites.filter((x) => x !== s.id) : [...sites, s.id])}>{s.label}</button>;
+            return <button key={s.id} type="button" aria-pressed={on} className="btn" onClick={() => setSites(on ? sites.filter((x) => x !== s.id) : [...sites, s.id])}>{s.label}</button>;
           })}
         </div>
       </div>
       {ready
-        ? <a className="btn btn-primary" target="_blank" rel="noopener noreferrer" href={alertUrl(alertQuery({ role, city, sites }))}>Open pre-filled Google Alert<span className="sr-only"> (opens in a new tab)</span></a>
+        ? <a className="btn" target="_blank" rel="noopener noreferrer" href={alertUrl(alertQuery({ role, city, sites }))}>Open pre-filled Google Alert<span className="sr-only"> (opens in a new tab)</span></a>
         : <p className="hint text-sm">Choose a role and at least one place to look.</p>}
       <ol className="list-decimal pl-5 text-sm space-y-1">
         <li>On Google, sign in, choose <strong>Show options</strong>, set <strong>Deliver to</strong> to <strong>RSS feed</strong>, then <strong>Create Alert</strong>.</li>
@@ -106,7 +105,7 @@ export function GoogleAlertBuilder({ roles, cities }: { roles: string[]; cities:
           <span className="label">Paste Google Alert RSS link</span>
           <input name="url" type="url" required maxLength={2000} placeholder="https://www.google.com/alerts/feeds/…" className="input" spellCheck={false} autoComplete="off" />
         </label>
-        <SubmitButton className="btn btn-primary">Add alert</SubmitButton>
+        <SubmitButton className="btn">Add alert</SubmitButton>
       </form>
       <p className="hint text-sm">A new alert often starts empty. Google adds job pages as it finds them, and we read it every morning.</p>
     </div>

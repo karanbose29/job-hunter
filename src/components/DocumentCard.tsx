@@ -28,8 +28,10 @@ function Sources({ sources }: { sources?: SourceFact[] }) {
  * One prepared document: a draft to check and approve, or an approved one to download. `back` is the
  * page to return to after approving or marking it as used (the job's page when not given).
  */
-export function DocumentCard({ doc, jobId, currentJob, unplaced, back }: {
+export function DocumentCard({ doc, jobId, currentJob, unplaced, back, main = true }: {
   doc: DocumentVersion; jobId: string; currentJob: { title: string; company: string; location: string | null }; unplaced?: number; back?: string;
+  /** Whether this card holds the screen's main action. */
+  main?: boolean;
 }) {
   const c = doc.content;
   const snap = c.job;
@@ -61,14 +63,14 @@ export function DocumentCard({ doc, jobId, currentJob, unplaced, back }: {
           {"text" in c && <CopyButton text={c.text} label="Copy text" />}
           {doc.kind === "cv_wording" ? (
             <>
-              <a href={`/jobs/${jobId}/documents/${doc.id}?format=cv`} className="btn btn-primary">Complete CV (Word)</a>
+              <a href={`/jobs/${jobId}/documents/${doc.id}?format=cv`} className={main ? "btn btn-primary" : "btn"}>Complete CV (Word)</a>
               <a href={`/jobs/${jobId}/documents/${doc.id}?format=cv-txt`} className="btn">Complete CV (text)</a>
               <a href={`/jobs/${jobId}/documents/${doc.id}?format=docx`} className="btn">Wording sheet (Word)</a>
               <a href={`/jobs/${jobId}/documents/${doc.id}`} className="btn">Wording sheet (text)</a>
             </>
           ) : (
             <>
-              <a href={`/jobs/${jobId}/documents/${doc.id}?format=docx`} className="btn btn-primary">Download Word (.docx)</a>
+              <a href={`/jobs/${jobId}/documents/${doc.id}?format=docx`} className={main ? "btn btn-primary" : "btn"}>Download Word (.docx)</a>
               <a href={`/jobs/${jobId}/documents/${doc.id}`} className="btn">Plain text (.txt)</a>
             </>
           )}
@@ -118,7 +120,7 @@ export function DocumentCard({ doc, jobId, currentJob, unplaced, back }: {
         </div>
       )}
       {"items" in c && <p className="hint">Nothing is ticked for you. Tick only the lines that are true for you, after comparing each with your facts.</p>}
-      <button className="btn btn-primary">{"items" in c ? "Approve ticked lines" : "Approve"}</button>
+      <button className={main ? "btn btn-primary" : "btn"}>{"items" in c ? "Approve ticked lines" : "Approve"}</button>
     </form>
   );
 }

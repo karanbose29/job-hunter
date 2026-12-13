@@ -55,7 +55,7 @@ function Answer({ a }: { a: SavedAnswer }) {
           {gaps.length > 0 && <p className="text-sm notice notice-warn">Fill in before using: {gaps.join(", ")}</p>}
           <div className="flex flex-wrap items-center gap-2">
             {(inferred || text.trim() !== saved.answer) && (
-              <button type="button" onClick={confirm} disabled={pending || !text.trim()} className="btn btn-primary">{pending ? "Saving…" : inferred ? "Confirm & Save to Memory" : "Save change"}</button>
+              <button type="button" onClick={confirm} disabled={pending || !text.trim()} className="btn">{pending ? "Saving…" : inferred ? "Confirm and save to memory" : "Save change"}</button>
             )}
             {inferred ? <span className="hint">Check it is true for you. You can copy it once you confirm.</span> : <CopyButton text={text} label="Copy answer" />}
             <span role="status" className={`text-sm ${note?.ok ? "text-ok" : "text-bad"}`}>{note?.text}</span>

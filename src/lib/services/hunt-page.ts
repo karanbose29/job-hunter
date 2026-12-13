@@ -78,18 +78,11 @@ export async function listReady(ctx: Ctx): Promise<{ items: ReadyItem[]; total: 
   return { items, total: res.count ?? items.length };
 }
 
-export type Pipeline = { applied: number; interviewing: number; total: number };
-
-/** How many applications are out, and how many cards there are in all. */
-export async function pipelineCounts(ctx: Ctx): Promise<Pipeline> {
-  const count = async (stage?: "applied" | "interviewing") => {
-    const q = ctx.supabase.from("applications").select("id", { count: "exact", head: true }).eq("user_id", ctx.userId);
-    const res = await (stage ? q.eq("stage", stage) : q);
-    if (res.error) throw new Error("count applications: " + res.error.message);
-    return res.count ?? 0;
-  };
-  const [applied, interviewing, total] = await Promise.all([count("applied"), count("interviewing"), count()]);
-  return { applied, interviewing, total };
+/** How many applications there are in all, in any stage. */
+export async function countApplications(ctx: Ctx): Promise<number> {
+  const res = await ctx.supabase.from("applications").select("id", { count: "exact", head: true }).eq("user_id", ctx.userId);
+  if (res.error) throw new Error("count applications: " + res.error.message);
+  return res.count ?? 0;
 }
 
 /** The job's card, if it is still in the stage the page showed; another tab may have moved it on. */

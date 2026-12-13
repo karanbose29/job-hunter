@@ -4,25 +4,27 @@ import { ConfirmBanner } from "@/components/ConfirmBanner";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { SortSelect } from "@/components/track/SortSelect";
+import { TrackHeader } from "@/components/track/TrackHeader";
 import { TrackBoard, type CardData, type ColumnData } from "@/components/track/TrackBoard";
 import { requireUser } from "@/lib/auth";
 import {
   bannerDue, columnOf, COLUMN_LABEL, COLUMNS, isQuiet, listActive, listAwaitingConfirmation, listBoard, listStage, needsConfirmation,
   SORTS, type BoardCard, type Column, type Sort,
 } from "@/lib/services/applications";
+import { countOpenTasks } from "@/lib/services/crm";
 import { getAccount, getProfileState, trialEndsAt } from "@/lib/services/profile";
 import { sourcesEnabled } from "@/lib/services/sources";
 import { OUTCOME_LABEL } from "@/lib/services/types";
 import { reopenAction } from "./actions";
 
-const HINT: Record<Column, string> = {
-  saved: "Jobs you added and have not started",
-  preparing: "Getting your CV and cover letter ready to send",
-  applied: "Waiting for a reply",
-  followup: "No reply 7 days after applying. Cards arrive here by themselves",
-  interviewing: "Screens, assignments and rounds",
-  offer: "Offers and negotiation",
-  on_hold: "No reply for a long time. Suggested after 30 quiet days",
+const EMPTY: Record<Column, string> = {
+  saved: "No saved jobs.",
+  preparing: "Nothing in progress.",
+  applied: "No applications waiting.",
+  followup: "Nothing to chase yet. Cards arrive here by themselves 7 days after you apply.",
+  interviewing: "No interviews yet.",
+  offer: "No offers yet.",
+  on_hold: "No one has gone quiet.",
 };
 const DAY = 864e5;
 const fmt = (d: string) => new Date(d.length === 10 ? `${d}T12:00:00` : d).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
@@ -46,18 +48,6 @@ function toCard(c: BoardCard, now: Date): CardData {
   };
 }
 
-function ViewSwitch({ view, sort }: { view: string; sort: Sort }) {
-  const views = [["board", "Board"], ["list", "List"], ["archive", "Archive"]] as const;
-  return (
-    <nav aria-label="Track views" className="inline-flex border border-border rounded-lg p-0.5 bg-surface">
-      {views.map(([v, label]) => (
-        <Link key={v} href={`/track?view=${v}${sort !== "due" ? `&sort=${sort}` : ""}`} aria-current={view === v ? "page" : undefined}
-          className={`px-3 py-1.5 rounded-md text-sm min-h-8 ${view === v ? "bg-soft font-semibold" : "text-muted hover:text-foreground"}`}>{label}</Link>
-      ))}
-    </nav>
-  );
-}
-
 export default async function TrackPage({ searchParams }: PageProps<"/track">) {
   const sp = await searchParams;
   const { supabase, user } = await requireUser();
@@ -72,7 +62,7 @@ export default async function TrackPage({ searchParams }: PageProps<"/track">) {
     const col = stageParam as Column;
     const list = await listStage(ctx, col, sp.page, sp.page_dir, now);
     return (
-      <section className="space-y-4">
+      <section className="track-page space-y-4">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="mr-auto">{COLUMN_LABEL[col]} <span className="hint">({list.total})</span></h1>
           <Link href="/track" className="btn">Back to board</Link>
@@ -85,25 +75,22 @@ export default async function TrackPage({ searchParams }: PageProps<"/track">) {
     );
   }
 
-  const [{ approved, draft }, board, pending, account] = await Promise.all([
-    getProfileState(ctx), listBoard(ctx, sort, now), listAwaitingConfirmation(ctx), getAccount(ctx),
+  const [{ approved, draft }, board, pending, account, tasks] = await Promise.all([
+    getProfileState(ctx), listBoard(ctx, sort, now), listAwaitingConfirmation(ctx), getAccount(ctx), countOpenTasks(ctx),
   ]);
   const active = board.columns.reduce((n, c) => n + c.total, 0);
   if (!approved && !draft && active + board.closedTotal === 0) redirect("/profile");
   const ends = trialEndsAt(account?.trial_started_at ?? null);
+  const empty = active + board.closedTotal === 0;
 
   return (
-    <section>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 mb-3">
-        <h1 className="mr-1">Track</h1>
-        <ViewSwitch view={view} sort={sort} />
-        <span className="text-sm text-muted">{view === "archive" ? `${board.closedTotal} closed` : `${active} active`}</span>
-        <div className="flex flex-wrap items-center gap-3 ml-auto">
-          {ends && <span className="hint">Free period ends {ends.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}</span>}
-          {view !== "archive" && <SortSelect value={sort} options={SORTS} />}
-          <Link href="/jobs/new" className="btn btn-primary">Add a job</Link>
-        </div>
-      </div>
+    // The board fills the screen; the other views are ordinary pages.
+    <section className={`track-page ${view === "board" && !empty ? "track-fit" : ""}`}>
+      <TrackHeader tab={view} tasks={tasks} sort={sort === "due" ? "" : sort}>
+        {ends && <span className="hint">Free period ends {ends.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}</span>}
+        {view !== "archive" && !empty && <SortSelect value={sort} options={SORTS} />}
+        {!empty && <Link href="/jobs/new" className="btn btn-primary">Add a job</Link>}
+      </TrackHeader>
       <Flash ok={sp.ok} err={sp.err} />
       {!approved && (
         <p className="notice notice-warn mb-4">
@@ -111,7 +98,7 @@ export default async function TrackPage({ searchParams }: PageProps<"/track">) {
         </p>
       )}
       <ConfirmBanner cards={pending} back={`/track${view !== "board" ? `?view=${view}` : ""}`} />
-      {active + board.closedTotal === 0 ? (
+      {empty ? (
         <div className="card text-center py-10 space-y-3">
           <p>No applications yet.</p>
           {sourcesEnabled() ? (
@@ -125,7 +112,7 @@ export default async function TrackPage({ searchParams }: PageProps<"/track">) {
         </div>
       ) : view === "board" ? (
         <TrackBoard columns={board.columns.map((c): ColumnData => ({
-          column: c.column, label: COLUMN_LABEL[c.column], hint: HINT[c.column], total: c.total, cards: c.cards.map((x) => toCard(x, now)),
+          column: c.column, label: COLUMN_LABEL[c.column], empty: EMPTY[c.column], total: c.total, cards: c.cards.map((x) => toCard(x, now)),
         }))} />
       ) : view === "list" ? (
         <ListView ctx={ctx} sort={sort} now={now} />
@@ -165,6 +152,7 @@ async function ListView({ ctx, sort, now }: { ctx: Parameters<typeof listActive>
   const { rows, total } = await listActive(ctx, sort);
   return (
     <>
+      <p className="hint mb-2.5">{total} active.</p>
       <Rows rows={rows} now={now} />
       {total > rows.length && <p className="hint mt-3">Showing the first {rows.length} of {total}. Use the board&apos;s &quot;See all&quot; for the rest of a stage.</p>}
     </>

@@ -8,7 +8,7 @@ import { recordExternalOpenAction } from "@/app/track/actions";
  * page in a new tab. When they come back to this tab we refresh, so the
  * "Did you submit?" question appears. Opening a page is never counted as applying.
  */
-export function OpenEmployerSite({ applicationId, defaultUrl, label = "Continue on employer site" }: { applicationId: string; defaultUrl: string; label?: string }) {
+export function OpenEmployerSite({ applicationId, defaultUrl, label = "Continue on employer site", main = true }: { applicationId: string; defaultUrl: string; label?: string; main?: boolean }) {
   const router = useRouter();
   const [url, setUrl] = useState(defaultUrl);
   const [error, setError] = useState("");
@@ -46,7 +46,7 @@ export function OpenEmployerSite({ applicationId, defaultUrl, label = "Continue 
       <label htmlFor={`emp-${applicationId}`} className="label">Employer application link</label>
       <div className="flex flex-wrap sm:flex-nowrap gap-2">
         <input id={`emp-${applicationId}`} className="input" type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://careers.example.com/jobs/123" />
-        <button type="button" onClick={go} disabled={busy} className="btn btn-primary whitespace-nowrap">
+        <button type="button" onClick={go} disabled={busy} className={`btn whitespace-nowrap ${main ? "btn-primary" : ""}`}>
           {busy ? "Saving…" : label}
         </button>
       </div>

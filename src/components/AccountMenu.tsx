@@ -16,11 +16,6 @@ const LINKS: { href: string; label: string; icon: IconName }[] = [
   { href: "/share", label: "Save jobs from other apps", icon: "share" },
   { href: "/account", label: "Settings", icon: "settings" },
 ];
-// Reached from Track; here until they become tabs on it.
-const TRACK_LINKS: typeof LINKS = [
-  { href: "/tasks", label: "Tasks", icon: "tasks" },
-  { href: "/contacts", label: "Contacts", icon: "contacts" },
-];
 
 /**
  * The account menu at the top right: the person's initials open a menu with their own pages, the
@@ -125,8 +120,6 @@ export function AccountMenu({ initials, name, email, signOut }: {
             <p className="m-0 text-[13px] text-muted break-all">{email}</p>
           </div>
           {LINKS.map(link)}
-          <div role="separator" className="h-px bg-[var(--line)] my-1.5 mx-1" />
-          {TRACK_LINKS.map(link)}
           <div role="separator" className="h-px bg-[var(--line)] my-1.5 mx-1" />
           <ThemeSwitch />
           <div role="separator" className="h-px bg-[var(--line)] my-1.5 mx-1" />

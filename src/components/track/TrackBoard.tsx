@@ -2,14 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { followUpCard, moveCard, roundCard } from "@/app/track/actions";
 import { ConfirmSubmitted } from "@/components/ConfirmBanner";
+import { Icon } from "@/components/Icon";
 
 /**
  * The Track board. Cards move by drag and drop, or with each card's ⋯ menu (keyboard and touch).
  * A move shows at once, saves in the background, and can be undone; if saving fails the card
- * goes back and the error is shown. Follow up is not a stage you move cards into: Applied cards
+ * goes back and the error is shown. The whole board fits the screen: seven columns, or two rows on
+ * a narrower one, and a long column scrolls inside itself; phones show one stage at a time. Follow up is not a stage you move cards into: Applied cards
  * show there by themselves 7 days after they were applied or last followed up.
  */
 
@@ -22,7 +24,7 @@ export type CardData = {
   round: string | null; appliedAt: string | null; followedUpAt: string | null; daysSinceFollowUpClock: number | null;
   quietDays: number | null; fit: { have: number; of: number } | null; docsToReview: number; needsConfirm: boolean; confirmed: boolean;
 };
-export type ColumnData = { column: Column; label: string; hint: string; total: number; cards: CardData[] };
+export type ColumnData = { column: Column; label: string; empty: string; total: number; cards: CardData[] };
 
 const MOVE_TO: { to: Stored | "closed"; label: string }[] = [
   { to: "saved", label: "Saved" }, { to: "preparing", label: "Ready" }, { to: "applied", label: "Applied" },
@@ -122,21 +124,10 @@ export function TrackBoard({ columns: fromServer }: { columns: ColumnData[] }) {
 
   return (
     <>
-      <div className="stage-strip" role="group" aria-label="Stages">
-        {columns.map((c) => (
-          <button key={c.column} type="button" data-col={c.column} data-pick={c.column}
-            aria-pressed={phoneCol === c.column}
-            onClick={() => {
-              setPhoneCol(c.column);
-              const el = document.getElementById(`col-${c.column}`);
-              if (el && matchMedia("(min-width: 720px)").matches) {
-                el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", inline: "start", block: "nearest" });
-                el.focus({ preventScroll: true });
-              }
-            }}>
-            {c.label} <span className="text-muted">{c.total}</span>
-          </button>
-        ))}
+      <div className="stage-pick">
+        <select aria-label="Stage" className="select" value={phoneCol} onChange={(e) => setPhoneCol(e.target.value as Column)}>
+          {columns.map((c) => <option key={c.column} value={c.column}>{c.label} ({c.total})</option>)}
+        </select>
       </div>
       <div className="board">
         {columns.map((c) => (
@@ -145,44 +136,39 @@ export function TrackBoard({ columns: fromServer }: { columns: ColumnData[] }) {
             onDragOver={(e) => { if (dragId && c.column !== "followup") { e.preventDefault(); setOverCol(c.column); } }}
             onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOverCol(null); }}
             onDrop={(e) => { e.preventDefault(); onDrop(c.column); }}>
-            <div className="board-col-head">
-              <h2 id={`h-${c.column}`} className="text-sm font-semibold flex gap-1.5 items-baseline">{c.label} <span className="text-[13px] font-medium text-muted">{c.total}</span></h2>
-              <p className="text-xs text-muted m-0 mt-0.5">{c.hint}</p>
-            </div>
-            <div className="p-2 grid gap-2 content-start flex-1">
-              {c.cards.length === 0 && <p className="text-[13px] text-muted px-1 py-1.5">{c.column === "followup" ? "Nothing to chase yet." : "Nothing here."}</p>}
+            <h2 id={`h-${c.column}`} className="board-col-head">{c.label} <span>{c.total}</span></h2>
+            <div className="board-cards">
+              {c.cards.length === 0 && <p className="text-[13px] text-muted px-1.5 py-0.5">{c.empty}</p>}
               {c.cards.map((card) => (
                 <article key={card.id} className={`board-card ${dragId === card.id ? "dragging" : ""}`} aria-labelledby={`t-${card.id}`}
                   draggable onDragStart={(e) => { setDragId(card.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", card.id); }}
                   onDragEnd={() => { setDragId(null); setOverCol(null); }}>
-                  <h3 id={`t-${card.id}`} className="text-sm font-semibold pr-7 break-words m-0">
-                    <Link href={`/jobs/${card.jobId}`} className="hover:underline">{card.title}</Link>
-                  </h3>
-                  <p className="text-[13px] text-muted m-0">{card.company}{card.location ? ` · ${card.location}` : ""}</p>
-                  <Tags card={card} />
+                  <h3 id={`t-${card.id}`}><Link href={`/jobs/${card.jobId}`} className="hover:underline">{card.title}</Link></h3>
+                  <p className="text-[13px] text-secondary">{card.company}{card.location ? ` · ${card.location}` : ""}</p>
+                  <Details card={card} />
                   {card.nextAction && (
-                    <p className={`text-[13px] m-0 mt-1 ${card.overdue ? "text-bad" : ""}`}>
+                    <p className={card.overdue ? "text-bad" : ""}>
                       Next: {card.nextAction}{card.nextDue ? `, ${card.overdue ? "overdue since" : "by"} ${fmt(card.nextDue)}` : ""}
                     </p>
                   )}
                   {card.column === "followup" && (
-                    <div className="mt-1.5"><button type="button" className="btn text-[13px]" onClick={() => followedUp(card)}>Mark followed up</button></div>
+                    <button type="button" className="btn" onClick={() => followedUp(card)}>Followed up<span className="sr-only"> with {card.company}, {card.title}</span></button>
                   )}
                   {card.stage === "interviewing" && (
-                    <div><button type="button" className="text-[13px] text-accent hover:underline min-h-7" data-round={card.id} onClick={() => setRounding(card)}>{card.round ? "Change round" : "Add round"}</button></div>
+                    <button type="button" className="card-link" data-round={card.id} onClick={() => setRounding(card)}>{card.round ? "Change round" : "Add round"}<span className="sr-only"> {card.title}</span></button>
                   )}
-                  {card.needsConfirm && <div className="mt-1"><ConfirmSubmitted applicationId={card.id} back="/track" compact /></div>}
+                  {card.needsConfirm && <ConfirmSubmitted applicationId={card.id} back="/track" compact />}
                   {card.quietDays !== null && card.stage !== "on_hold" && (
-                    <p className="text-xs text-muted m-0 mt-1.5 pt-1.5 border-t border-dashed border-[var(--line)]">
-                      No change for {card.quietDays} days. <button type="button" className="text-accent hover:underline" onClick={() => request(card, "on_hold")}>Move to Ghosted</button>
-                    </p>
+                    <>
+                      <p>No change for {card.quietDays} days.</p>
+                      <button type="button" className="card-link" onClick={() => request(card, "on_hold")}>Move to Ghosted<span className="sr-only"> {card.title}</span></button>
+                    </>
                   )}
                   <MoveMenu card={card} open={menu === card.id} onOpen={() => setMenu(menu === card.id ? null : card.id)} onClose={() => setMenu(null)} onPick={(to) => request(card, to)} />
                 </article>
               ))}
               {c.total > c.cards.length && <Link href={`/track?stage=${c.column}`} className="btn w-full justify-center text-sm">See all {c.total}</Link>}
             </div>
-            {c.column === "saved" && <Link href="/jobs/new" className="mx-2 mb-2 btn justify-center border-dashed text-muted">+ Add a job</Link>}
           </section>
         ))}
       </div>
@@ -208,16 +194,20 @@ export function TrackBoard({ columns: fromServer }: { columns: ColumnData[] }) {
   );
 }
 
-function Tags({ card }: { card: CardData }) {
-  const tags: React.ReactNode[] = [];
-  if (card.column === "followup" && card.daysSinceFollowUpClock !== null) {
-    tags.push(<span key="f" className="tag tag-warn">{card.followedUpAt ? "Followed up" : "Applied"} {card.daysSinceFollowUpClock} days ago</span>);
-  } else if (card.stage === "applied" && card.appliedAt) tags.push(<span key="a" className="tag">Applied {fmt(card.appliedAt)}</span>);
-  if (card.stage === "interviewing" && card.round) tags.push(<span key="r" className="tag tag-round">{card.round}</span>);
-  if (card.confirmed) tags.push(<span key="c" className="tag tag-ok">Submission confirmed by you</span>);
-  if (card.docsToReview) tags.push(<span key="d" className="tag">{card.docsToReview === 1 ? "1 document to review" : `${card.docsToReview} documents to review`}</span>);
-  if (card.fit) tags.push(<span key="fit" className="tag">Fit: {card.fit.have} of {card.fit.of} requirements</span>);
-  return tags.length ? <div className="flex flex-wrap gap-1.5 mt-1">{tags}</div> : null;
+/** What is known about the card, one short line each. */
+function Details({ card }: { card: CardData }) {
+  const due = card.column === "followup" && card.daysSinceFollowUpClock !== null;
+  return (
+    <>
+      {due && <p>{card.followedUpAt ? "Followed up" : "Applied"} {card.daysSinceFollowUpClock} days ago</p>}
+      {!due && card.stage === "applied" && card.appliedAt && <p>Applied {fmt(card.appliedAt)}</p>}
+      {card.stage === "interviewing" && card.round && <p className="font-medium !text-foreground">{card.round}</p>}
+      {card.confirmed && <p>Submission confirmed by you</p>}
+      {card.docsToReview > 0 && <p>{card.docsToReview === 1 ? "1 document to review" : `${card.docsToReview} documents to review`}</p>}
+      {card.fit && <p>Fit: {card.fit.have} of {card.fit.of} requirements</p>}
+      {due && <p className="tag tag-warn card-due"><Icon name="clock" size={13} />Follow-up due</p>}
+    </>
+  );
 }
 
 function MoveMenu({ card, open, onOpen, onClose, onPick }: {
@@ -225,12 +215,26 @@ function MoveMenu({ card, open, onOpen, onClose, onPick }: {
 }) {
   const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
+  // Placed against the window, not the card: a column clips what hangs out of it.
+  useLayoutEffect(() => {
+    if (!open || !pop.current || !btn.current) return;
+    const b = btn.current.getBoundingClientRect(), m = pop.current;
+    m.style.left = `${Math.max(8, Math.min(b.right - m.offsetWidth, window.innerWidth - m.offsetWidth - 8))}px`;
+    m.style.top = `${Math.max(8, Math.min(b.bottom + 4, window.innerHeight - m.offsetHeight - 8))}px`;
+  }, [open]);
   useEffect(() => {
     if (!open) return;
-    pop.current?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')?.focus();
+    pop.current?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')?.focus({ preventScroll: true });
+    const moved = (e: Event) => { if (!pop.current?.contains(e.target as Node)) onClose(); }; // the card has moved from under it
     const away = (e: PointerEvent) => { if (!pop.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node)) onClose(); };
     document.addEventListener("pointerdown", away);
-    return () => document.removeEventListener("pointerdown", away);
+    document.addEventListener("scroll", moved, true);
+    window.addEventListener("resize", onClose);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("scroll", moved, true);
+      window.removeEventListener("resize", onClose);
+    };
   }, [open, onClose]);
   function onKey(e: React.KeyboardEvent) {
     const list = [...(pop.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
@@ -244,10 +248,10 @@ function MoveMenu({ card, open, onOpen, onClose, onPick }: {
     else if (e.key === "Tab") onClose();
   }
   return (
-    <div className="absolute top-1.5 right-1.5">
+    <div className="card-menu">
       <button ref={btn} type="button" data-move={card.id} aria-haspopup="menu" aria-expanded={open}
         aria-label={`Move ${card.title}, ${card.company}`} onClick={onOpen}
-        className="size-7 grid place-items-center rounded-md text-muted hover:bg-soft hover:text-foreground cursor-pointer">
+        className="grid place-items-center rounded-md text-muted hover:bg-soft hover:text-foreground cursor-pointer">
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
       </button>
       {open && (

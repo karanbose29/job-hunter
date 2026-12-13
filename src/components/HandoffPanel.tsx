@@ -17,6 +17,7 @@ export function HandoffPanel({ jobId, company, facts, hasName, back, next }: {
   const [request, setRequest] = useState<{ id: string; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [taken, setTaken] = useState(false); // once the request is copied or downloaded, the next step is the reply
   const [creating, startCreating] = useTransition();
 
   // Any change to what is shared makes the saved request out of date; a new one must be created.
@@ -24,6 +25,7 @@ export function HandoffPanel({ jobId, company, facts, hasName, back, next }: {
     update();
     setRequest(null);
     setCopied(false);
+    setTaken(false);
   }
   const toggle = (id: string) => changed(() => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id])));
 
@@ -39,6 +41,7 @@ export function HandoffPanel({ jobId, company, facts, hasName, back, next }: {
     if (!request) return;
     await navigator.clipboard.writeText(request.text);
     setCopied(true);
+    setTaken(true);
     setTimeout(() => setCopied(false), 2500);
   }
   function download() {
@@ -49,6 +52,7 @@ export function HandoffPanel({ jobId, company, facts, hasName, back, next }: {
     a.download = `job-hunter-request-${company.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${request.id.slice(0, 8)}.txt`;
     a.click();
     URL.revokeObjectURL(a.href);
+    setTaken(true);
   }
 
   return (
@@ -87,7 +91,7 @@ export function HandoffPanel({ jobId, company, facts, hasName, back, next }: {
           <textarea id="pkg" readOnly value={request.text} className="textarea font-mono text-xs" style={{ minHeight: "10rem" }} />
           <p className="hint mt-1">Request {request.id.slice(0, 8)}. Changing the facts above needs a new request.</p>
           <div className="flex gap-2 mt-2">
-            <button type="button" onClick={copy} className="btn btn-primary">{copied ? "Copied" : "Copy request"}</button>
+            <button type="button" onClick={copy} className={taken ? "btn" : "btn btn-primary"}>{copied ? "Copied" : "Copy request"}</button>
             <button type="button" onClick={download} className="btn">Download as .txt</button>
           </div>
         </div>
@@ -109,7 +113,7 @@ export function HandoffPanel({ jobId, company, facts, hasName, back, next }: {
           <textarea id="result" name="result" required className="textarea font-mono text-xs" style={{ minHeight: "8rem" }} />
           <p className="hint mt-1">The reply must include the request_id from a request you created here. Earlier requests stay valid while your profile and this job are unchanged.</p>
         </div>
-        <button className="btn btn-primary">Check and import</button>
+        <button className={taken ? "btn btn-primary" : "btn"}>Check and import</button>
       </form>
     </div>
   );

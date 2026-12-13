@@ -7,7 +7,7 @@ import { FailureNotice } from "./FailureNotice";
 import { prepareJob, type Failure } from "./prepare";
 
 /** Prepares one job on the candidate's own key, then opens it for review. A match not on the tracker yet is saved first. */
-export function PrepareButton({ foundId, jobId, title }: { foundId: string | null; jobId: string | null; title: string }) {
+export function PrepareButton({ foundId, jobId, title, main = true }: { foundId: string | null; jobId: string | null; title: string; main?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -40,8 +40,8 @@ export function PrepareButton({ foundId, jobId, title }: { foundId: string | nul
 
   return (
     <>
-      <button type="button" onClick={go} disabled={busy} className="btn btn-primary">
-        {busy ? "Preparing…" : "Prepare Package"}<span className="sr-only"> for {title}</span>
+      <button type="button" onClick={go} disabled={busy} className={main ? "btn btn-primary" : "btn"}>
+        {busy ? "Preparing…" : "Prepare"}<span className="sr-only"> {title}</span>
       </button>
       <div aria-live="polite" className={busy || failure ? "order-last basis-full space-y-2" : "sr-only"}>
         {busy && <><div className="hunt-progress" aria-hidden="true" /><p className="hint">Drafting your CV wording and cover note. This usually takes under a minute.</p></>}

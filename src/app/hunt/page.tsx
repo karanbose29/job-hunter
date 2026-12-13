@@ -19,7 +19,7 @@ import { bannerDue, getJobWithApplication } from "@/lib/services/applications";
 import { deliverForMe, deliveryDue, fillCatalogIfStale, lastDelivery } from "@/lib/services/catalog";
 import { cvForDocument, listDocuments } from "@/lib/services/documents";
 import { getAgentQuota, pickConnection } from "@/lib/services/hunt";
-import { listQueue, listReady, pipelineCounts, reviewOrder, safeLink, type QueueItem, type ReadyItem } from "@/lib/services/hunt-page";
+import { countApplications, listQueue, listReady, reviewOrder, safeLink, type QueueItem, type ReadyItem } from "@/lib/services/hunt-page";
 import { listAnswers } from "@/lib/services/prep";
 import { getProfileState } from "@/lib/services/profile";
 import { refreshMatches, sourcesEnabled } from "@/lib/services/sources";
@@ -32,7 +32,7 @@ export const metadata = { title: "Hunt · Job Hunter" };
 export const maxDuration = 60;
 
 type Profile = NonNullable<Awaited<ReturnType<typeof getProfileState>>["approved"]>;
-const VIEWS = ["matches", "ready", "pipeline"] as const;
+const VIEWS = ["matches", "ready"] as const;
 const log = (what: string) => (e: unknown) => console.error(`[${what}]`, e instanceof Error ? e.message.replace(/[0-9a-f-]{36}/gi, "<id>") : "unknown");
 
 /** New postings and matches, as on Jobs: only a first delivery for this profile waits. If it cannot run, the page still shows what is there. */
@@ -55,10 +55,10 @@ export default async function HuntPage({ searchParams }: PageProps<"/hunt">) {
   const picked = typeof sp.job === "string" ? sp.job : null;
   const byok = byokEnabled();
 
-  const [{ approved: profile, draft }, ready, pipeline, quota, connections] = await Promise.all([
-    getProfileState(c), listReady(c), pipelineCounts(c), getAgentQuota(c), byok ? listAiConnections(c) : [],
+  const [{ approved: profile, draft }, ready, tracked, quota, connections] = await Promise.all([
+    getProfileState(c), listReady(c), countApplications(c), getAgentQuota(c), byok ? listAiConnections(c) : [],
   ]);
-  if (!profile && !draft && pipeline.total === 0) redirect("/profile");
+  if (!profile && !draft && tracked === 0) redirect("/profile");
   if (profile && sourcesEnabled() && view === "matches") await freshen(c, profile);
   const queue = await listQueue(c, profile?.id ?? null);
 
@@ -66,17 +66,29 @@ export default async function HuntPage({ searchParams }: PageProps<"/hunt">) {
   // With no usable key, or no runs left, jobs are prepared through the candidate's own AI app.
   const automatic = !!connection && quota.remaining > 0 && !!profile;
   const tabs = [
-    { view: "matches", label: "Today's Matches", short: "Matches", count: queue.matches + queue.items.filter((i) => !i.foundId).length },
-    { view: "ready", label: "Ready for Review", short: "Ready", count: ready.total },
-    { view: "pipeline", label: "Pipeline", short: "Pipeline", count: null },
+    { view: "matches", label: "Today's matches", short: "Matches", count: queue.matches + queue.items.filter((i) => !i.foundId).length },
+    { view: "ready", label: "Ready for review", short: "Ready", count: ready.total },
   ] as const;
 
+  // One orange button a screen: the Hunt Agent's when it can run, otherwise the best match's.
+  const agentCanRun = byok && !!profile && !!connection && quota.remaining > 0 && queue.matches > 0;
+
   return (
-    <section className="space-y-4">
-      <div>
+    <section className="mx-auto max-w-[960px] space-y-4">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
         <h1>Hunt</h1>
-        <p className="hint">Pick a match, prepare your CV and cover note, check every word, then apply on the employer&apos;s site yourself.</p>
+        <nav aria-label="Hunt views" className="seg">
+          {tabs.map((t) => (
+            <Link key={t.view} href={`/hunt?view=${t.view}`} aria-current={view === t.view ? "page" : undefined}>
+              <span className="hidden sm:inline">{t.label}</span><span className="sm:hidden">{t.short}</span>
+              <span className="seg-count"> {t.count}</span>
+            </Link>
+          ))}
+        </nav>
       </div>
+      <p className="text-secondary">{view === "matches"
+        ? "Pick a match and prepare your CV and cover note. You check every word before you apply."
+        : "Check each draft, then apply on the employer's own site."}</p>
       {!profile && <p className="notice notice-warn">Approve your <Link href="/profile" className="link">profile</Link> to see matches and prepare applications.</p>}
       {byok && profile && (
         <HuntBar
@@ -84,28 +96,19 @@ export default async function HuntPage({ searchParams }: PageProps<"/hunt">) {
           keyRejected={!connection && connections.length > 0}
           quota={{ cap: quota.cap, remaining: quota.remaining, resets: new Date(quota.resetsAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", timeZone: "UTC" }) }}
           matches={queue.matches}
+          main={view === "matches" && !picked}
         />
       )}
-      <nav aria-label="Hunt views" className="inline-flex max-w-full border border-border rounded-lg p-0.5 bg-surface">
-        {tabs.map((t) => (
-          <Link key={t.view} href={`/hunt?view=${t.view}`} aria-current={view === t.view ? "page" : undefined}
-            className={`px-3 py-1.5 rounded-md text-sm whitespace-nowrap ${view === t.view ? "bg-soft font-semibold" : "text-muted hover:text-foreground"}`}>
-            <span className="hidden sm:inline">{t.label}</span><span className="sm:hidden">{t.short}</span>
-            {t.count !== null && <span className="text-muted font-normal"> {t.count}</span>}
-          </Link>
-        ))}
-      </nav>
       <Flash ok={sp.ok} err={sp.err} />
-      {view === "matches" && <Matches c={c} profile={profile} queue={queue} picked={picked} automatic={automatic} />}
+      {view === "matches" && <Matches c={c} profile={profile} queue={queue} picked={picked} automatic={automatic} agentCanRun={agentCanRun} />}
       {view === "ready" && <Ready c={c} profile={profile} ready={ready} picked={picked} automatic={automatic} />}
-      {view === "pipeline" && <PipelineCounts ready={ready.total} applied={pipeline.applied} interviewing={pipeline.interviewing} />}
     </section>
   );
 }
 
 // ---------- Today's matches ----------
 
-async function Matches({ c, profile, queue, picked, automatic }: { c: Ctx; profile: Profile | null; queue: Awaited<ReturnType<typeof listQueue>>; picked: string | null; automatic: boolean }) {
+async function Matches({ c, profile, queue, picked, automatic, agentCanRun }: { c: Ctx; profile: Profile | null; queue: Awaited<ReturnType<typeof listQueue>>; picked: string | null; automatic: boolean; agentCanRun: boolean }) {
   const byHand = profile && picked ? await getJobWithApplication(c, picked) : null;
   const shown = queue.items.filter((i) => i.foundId).length;
   return (
@@ -129,7 +132,7 @@ async function Matches({ c, profile, queue, picked, automatic }: { c: Ctx; profi
         </div>
       ) : (
         <ul className="space-y-2">
-          {queue.items.map((i) => <QueueCard key={i.foundId ?? i.jobId} i={i} automatic={automatic} canPrepare={!!profile} />)}
+          {queue.items.map((i, n) => <QueueCard key={i.foundId ?? i.jobId} i={i} automatic={automatic} canPrepare={!!profile} main={n === 0 && !byHand && !agentCanRun} />)}
         </ul>
       )}
       {queue.matches > shown && <p className="hint">The best {shown} of {queue.matches} matches are shown. <Link href="/sources?match=fits" className="link">See the rest in Jobs</Link></p>}
@@ -137,7 +140,7 @@ async function Matches({ c, profile, queue, picked, automatic }: { c: Ctx; profi
   );
 }
 
-function QueueCard({ i, automatic, canPrepare }: { i: QueueItem; automatic: boolean; canPrepare: boolean }) {
+function QueueCard({ i, automatic, canPrepare, main }: { i: QueueItem; automatic: boolean; canPrepare: boolean; main: boolean }) {
   const url = safeLink(i.url);
   const skills = i.match?.skills ?? [];
   const ids = (
@@ -163,8 +166,8 @@ function QueueCard({ i, automatic, canPrepare }: { i: QueueItem; automatic: bool
       {i.match ? <MatchLine m={i.match} /> : <p className="hint">You saved this job. It has no drafts yet.</p>}
       <div className="flex flex-wrap items-center gap-2">
         {canPrepare && (automatic
-          ? <PrepareButton foundId={i.foundId} jobId={i.jobId} title={i.title} />
-          : <form action={startHandoffAction}>{ids}<SubmitButton className="btn btn-primary">Prepare Package<span className="sr-only"> for {i.title}</span></SubmitButton></form>)}
+          ? <PrepareButton foundId={i.foundId} jobId={i.jobId} title={i.title} main={main} />
+          : <form action={startHandoffAction}>{ids}<SubmitButton className={main ? "btn btn-primary" : "btn"}>Prepare<span className="sr-only"> {i.title}</span></SubmitButton></form>)}
         <form action={skipMatchAction}>{ids}<SubmitButton>{i.jobId ? "Archive" : "Skip"}<span className="sr-only"> {i.title}</span></SubmitButton></form>
         {url && <a href={url} target="_blank" rel="noopener noreferrer" className="link text-sm">View posting<span className="sr-only"> for {i.title} (opens in a new tab)</span></a>}
       </div>
@@ -182,7 +185,7 @@ async function Ready({ c, profile, ready, picked, automatic }: { c: Ctx; profile
     return (
       <div className="card space-y-1">
         <p>Nothing to review yet.</p>
-        <p className="hint">Prepare a job from <Link href="/hunt?view=matches" className="link">Today&apos;s Matches</Link> and its drafts wait here for you to check.</p>
+        <p className="hint">Prepare a job from <Link href="/hunt?view=matches" className="link">Today&apos;s matches</Link> and its drafts wait here for you to check.</p>
       </div>
     );
   }
@@ -220,6 +223,7 @@ async function Review({ c, profile, item, automatic }: { c: Ctx; profile: Profil
   const unplaced = new Map(await Promise.all(latest.filter((d) => d.kind === "cv_wording" && d.status === "approved")
     .map(async (d) => [d.id, (await cvForDocument(c, d).catch(() => null))?.cv.unplaced.length ?? 0] as const)));
   const toApprove = latest.filter((d) => d.status === "draft").length;
+  const next = latest.find((d) => d.status === "draft"); // the one main action: approve this, and after the last one, apply
   const toConfirm = answers.filter((a) => a.confidence === "inferred").length;
   const left = [toApprove && `approve ${many(toApprove, "draft")}`, toConfirm && `check ${many(toConfirm, "drafted answer")}`].filter(Boolean);
   return (
@@ -233,7 +237,7 @@ async function Review({ c, profile, item, automatic }: { c: Ctx; profile: Profil
 
       <section aria-labelledby="drafts-h" className="space-y-3">
         <h3 id="drafts-h" className="font-bold">CV and cover note</h3>
-        {latest.map((d) => <DocumentCard key={d.id} doc={d} jobId={job.id} currentJob={job} unplaced={unplaced.get(d.id)} back={here} />)}
+        {latest.map((d) => <DocumentCard key={d.id} doc={d} jobId={job.id} currentJob={job} unplaced={unplaced.get(d.id)} back={here} main={d === next} />)}
         {docs.rows.length > latest.length && <p className="hint">Earlier versions are on the <Link href={`/jobs/${job.id}`} className="link">job&apos;s page</Link>.</p>}
         {latest.length === 0 && (!profile ? <p className="card hint">Approve your profile to prepare this application.</p>
           : automatic ? (
@@ -264,37 +268,13 @@ async function Review({ c, profile, item, automatic }: { c: Ctx; profile: Profil
       <section aria-labelledby="apply-h" className="card space-y-3">
         <h3 id="apply-h" className="font-bold">Apply</h3>
         {left.length > 0 && <p className="notice notice-warn">Before you apply: {left.join(" and ")}.</p>}
-        <OpenEmployerSite applicationId={app.id} defaultUrl={app.employer_url ?? job.source_url ?? ""} label="Open Employer Application" />
+        <OpenEmployerSite applicationId={app.id} defaultUrl={app.employer_url ?? job.source_url ?? ""} label="Open employer application" main={latest.length > 0 && !next} />
         <form action={markAppliedAction} className="flex flex-wrap items-center gap-2 border-t border-[var(--line)] pt-3">
           <input type="hidden" name="job_id" value={job.id} />
-          <SubmitButton>Mark as Applied</SubmitButton>
+          <SubmitButton>Mark as applied</SubmitButton>
           <span className="hint">Once you have submitted it yourself. Moves it to Applied on Track.</span>
         </form>
       </section>
     </article>
-  );
-}
-
-// ---------- Pipeline ----------
-
-function PipelineCounts({ ready, applied, interviewing }: { ready: number; applied: number; interviewing: number }) {
-  const rows = [
-    { label: "Ready for review", n: ready, href: "/hunt?view=ready", col: "preparing" },
-    { label: "Applied", n: applied, href: "/track", col: "applied" },
-    { label: "Interviewing", n: interviewing, href: "/track?stage=interviewing", col: "interviewing" },
-  ];
-  return (
-    <div className="space-y-3 max-w-xl">
-      <ul className="card !py-1 divide-y divide-[var(--line)]">
-        {rows.map((r) => (
-          <li key={r.label} data-col={r.col}>
-            <Link href={r.href} className="flex items-center gap-2.5 py-3 hover:underline">
-              <span className="mr-auto">{r.label}</span><strong className="tabular-nums">{r.n}</strong>
-            </Link>
-          </li>
-        ))}
-      </ul>
-      <Link href="/track" className="btn">Open Track</Link>
-    </div>
   );
 }

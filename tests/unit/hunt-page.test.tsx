@@ -23,12 +23,12 @@ describe("the agent bar", () => {
     const html = bar();
     expect(text(html)).toContain("Connected Gemini 3.5 Flash-Lite");
     expect(text(html)).toContain("22 of 25 runs left this month");
-    expect(text(html)).toContain("Run Hunt on Top 5 Matches");
+    expect(text(html)).toContain("Run Hunt on top 5 matches");
     expect(html).not.toContain("disabled");
   });
   it("offers only what the runs and matches allow", () => {
-    expect(text(bar({ quota: { cap: 25, remaining: 2, resets: "" } }))).toContain("Run Hunt on Top 2 Matches");
-    expect(text(bar({ matches: 1 }))).toContain("Run Hunt on Top Match");
+    expect(text(bar({ quota: { cap: 25, remaining: 2, resets: "" } }))).toContain("Run Hunt on top 2 matches");
+    expect(text(bar({ matches: 1 }))).toContain("Run Hunt on top match");
     const none = bar({ quota: { cap: 25, remaining: 0, resets: "1 January" } });
     expect(none).toContain("disabled");
     expect(text(none)).toContain("they reset on 1 January");
@@ -62,7 +62,7 @@ describe("answer memory", () => {
     expect(ordered.map((a) => a.question)).toEqual(["Z", "A", "B"]);
     const drafted = text(renderToStaticMarkup(<AnswerMemory answers={[answer("Z", "inferred", "I can start in [weeks].")]} />));
     expect(drafted).toContain("AI Inferred: Review");
-    expect(drafted).toContain("Confirm & Save to Memory");
+    expect(drafted).toContain("Confirm and save to memory");
     expect(drafted).toContain("Fill in before using: [weeks]");
     expect(drafted).not.toContain("Copy answer");
     const own = text(renderToStaticMarkup(<AnswerMemory answers={[answer("A", "verified")]} />));

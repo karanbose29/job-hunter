@@ -27,7 +27,7 @@ export function InstallApp({ className = "" }: { className?: string }) {
   return (
     <div className={`notice flex flex-wrap items-center gap-3 ${className}`}>
       <span className="mr-auto">Install Job Hunter to save jobs straight from LinkedIn, Naukri or any app with Share.</span>
-      <button type="button" className="btn btn-primary" onClick={async () => {
+      <button type="button" className="btn" onClick={async () => {
         await offer.prompt();
         const { outcome } = await offer.userChoice;
         setOffer(null);

@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { addJob, listBoard, moveStage } from "@/lib/services/applications";
-import { listQueue, listReady, pipelineCounts } from "@/lib/services/hunt-page";
+import { countApplications, listQueue, listReady } from "@/lib/services/hunt-page";
 import { dismissFound, saveFound } from "@/lib/services/sources";
 import type { Ctx } from "@/lib/services/types";
 
@@ -107,7 +107,7 @@ it("moves a Ready package to Applied on Track, dated now", async () => {
   const moved = await moveStage(A, application.id, "applied");
   expect(new Date(moved.applied_at!).getTime()).toBeGreaterThan(before);
   expect((await listReady(A)).total).toBe(0);
-  expect(await pipelineCounts(A)).toEqual({ applied: 1, interviewing: 0, total: 2 });
+  expect(await countApplications(A)).toBe(2);
   const board = await listBoard(A);
   expect(board.columns.find((c) => c.column === "applied")?.cards.map((c) => c.job.title)).toEqual(["Best"]);
 });

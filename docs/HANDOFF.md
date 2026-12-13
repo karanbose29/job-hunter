@@ -29,7 +29,7 @@ All database changes through `20261212250000_scheduled_board_checks` are applied
 | Complete CV, `/cv` and on job pages (B3) | On |
 | Saved answers `/answers`, message drafts on job pages (B3) | On |
 | Contacts `/contacts`, people and tasks on job pages, `/tasks` (B1) | On |
-| Alerts page `/alerts` (B4) | On |
+| Notify me page `/alerts` (B4) | On |
 | Alert emails, `/api/cron/alerts`, 03:30 UTC (B4) | **Off**: needs a sending-only Resend key, `RESEND_API_KEY`, `APP_URL` and `ALERTS_EMAIL_ENABLED=1` (DEPLOYMENT.md, "Alert emails"); answers `{"ok":true,"off":true}` |
 
 Checked signed in, read-only, on 12 Dec: `/alerts`, `/tasks`, `/contacts`, `/answers`, `/track`, `/cv?format=txt`, and `/sources` after the flag. None of these pages has a menu link yet; navigation belongs to the design work.
@@ -61,4 +61,4 @@ Checked signed in, read-only, on 12 Dec: `/alerts`, `/tasks`, `/contacts`, `/ans
 5. Set up Google and LinkedIn sign-in in those providers' consoles (DEPLOYMENT.md), if wanted.
 
 Next: run the hosted reviewer journey (REVIEWER_JOURNEY.md) with a synthetic account, now
-including Find jobs, contacts, tasks and alerts.
+including Jobs, contacts, tasks and Notify me.
