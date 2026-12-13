@@ -38,7 +38,7 @@ export function DocumentCard({ doc, jobId, currentJob, unplaced, back, main = tr
   const jobChanged = snap && (snap.title !== currentJob.title || snap.company !== currentJob.company || (snap.location ?? null) !== (currentJob.location ?? null));
   const meta = (
     <p className="hint">
-      {doc.kind === "cover_letter" ? "Cover letter" : "CV wording"} · from {aiSource(doc.reported_provider, "your")} ·{" "}
+      {doc.kind === "cover_letter" ? "Cover letter" : "CV wording"} · from {aiSource(doc.reported_provider, "your")}{c.adapted_from ? `, adapted from your ${c.adapted_from.company} package` : ""} ·{" "}
       {doc.status === "approved" ? (doc.usage_label === "submitted" ? "You marked this as used in your application" : "Prepared, not marked as used") : "Draft, not approved"}
     </p>
   );

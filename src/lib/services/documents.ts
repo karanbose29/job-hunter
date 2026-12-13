@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { assessFit, type Assessment } from "@/lib/fit/assess";
-import { buildHandoffPackage, checkClaims, checkOriginal, PACKAGE_VERSION, parseImportedResult, type ClaimCheck, type HandoffRequest } from "@/lib/ai/handoff";
+import { buildHandoffPackage, checkClaims, checkOriginal, normText, PACKAGE_VERSION, parseImportedResult, type ClaimCheck, type HandoffRequest } from "@/lib/ai/handoff";
 import { profileDataSchema } from "@/lib/profile";
 import { aiSource, OWN_KEY_SUFFIX } from "@/lib/ai/provenance";
 import { getApprovedProfile } from "./profile";
@@ -34,7 +34,9 @@ export type DocItem = { original: string; proposed: string; fact_ids: string[]; 
 export type Binding = { profile_version_id: string; job_fingerprint: string; shared_fact_ids: string[]; package_version: string; request_id?: string; inputs_sha256?: string };
 /** The job as it was when the document was prepared; exports use this, not the job's current wording. */
 export type JobSnapshot = { title: string; company: string; location: string | null };
-type Common = { binding?: Binding; job?: JobSnapshot };
+/** The candidate's earlier application a draft started from. */
+export type AdaptedFrom = { application_id: string; title: string; company: string };
+type Common = { binding?: Binding; job?: JobSnapshot; adapted_from?: AdaptedFrom };
 export type DocContent = Common & ({ items: DocItem[]; accepted?: number[] } | { text: string; fact_ids: string[]; checks: ClaimCheck[]; sources?: SourceFact[] });
 
 export type DocumentVersion = {
@@ -76,6 +78,18 @@ async function getHandoffRequest(ctx: Ctx, requestId: string) {
   return res.data as HandoffRequest | null;
 }
 
+/**
+ * An adapted draft must not still name the earlier job's company. Not raised when the candidate's
+ * own facts name it (they worked there) or it is the same company.
+ */
+function earlierCompanyCheck(text: string, from: AdaptedFrom | undefined, company: string, facts: { text: string }[]): ClaimCheck[] {
+  const name = from?.company.trim();
+  if (!name) return [];
+  const names = (t: string) => ` ${normText(t)} `.includes(` ${normText(name)} `);
+  if (!normText(name) || !names(text) || names(company) || facts.some((f) => names(f.text))) return [];
+  return [{ severity: "warn", message: `Still names ${name}, the company this was adapted from. Change it before you use this.` }];
+}
+
 export type ImportOutcome = "imported" | "already_imported";
 
 /**
@@ -85,7 +99,7 @@ export type ImportOutcome = "imported" | "already_imported";
  * it was made from must still be current, and claims are checked only against the facts it shared.
  * Importing the same reply again creates nothing new.
  */
-export async function importExternalResult(ctx: Ctx, jobId: string, raw: string, provider: string, opts: { ownKey?: boolean } = {}): Promise<ImportOutcome> {
+export async function importExternalResult(ctx: Ctx, jobId: string, raw: string, provider: string, opts: { ownKey?: boolean; adaptedFrom?: AdaptedFrom } = {}): Promise<ImportOutcome> {
   const parsed = parseImportedResult(raw);
   if (!parsed.ok) throw new UserError(parsed.error);
   const requestId = parsed.value.request_id;
@@ -121,6 +135,7 @@ export async function importExternalResult(ctx: Ctx, jobId: string, raw: string,
       package_version: req.package_version, request_id: req.id, inputs_sha256: req.inputs_sha256,
     },
     job: { title: snap.title, company: snap.company, location: snap.location },
+    ...(opts.adaptedFrom ? { adapted_from: opts.adaptedFrom } : {}),
   };
   const base = {
     user_id: ctx.userId, job_id: jobId, profile_version_id: req.profile_version_id, origin: "external_ai",
@@ -131,13 +146,13 @@ export async function importExternalResult(ctx: Ctx, jobId: string, raw: string,
     const items: DocItem[] = parsed.value.suggestions.map((s) => ({
       ...s,
       sources: sourcesFor(s.fact_ids),
-      checks: [...checkClaims(s.proposed, s.fact_ids, shared, skills, jobNames), ...checkOriginal(s.original, s.fact_ids, shared)],
+      checks: [...checkClaims(s.proposed, s.fact_ids, shared, skills, jobNames), ...checkOriginal(s.original, s.fact_ids, shared), ...earlierCompanyCheck(s.proposed, opts.adaptedFrom, snap.company, shared)],
     }));
     rows.push({ ...base, kind: "cv_wording", content: { ...common, items }, claim_checks: items.flatMap((i) => i.checks) });
   }
   const cl = parsed.value.cover_letter;
   if (cl) {
-    const checks = checkClaims(cl.text, cl.fact_ids, shared, skills, jobNames);
+    const checks = [...checkClaims(cl.text, cl.fact_ids, shared, skills, jobNames), ...earlierCompanyCheck(cl.text, opts.adaptedFrom, snap.company, shared)];
     rows.push({ ...base, kind: "cover_letter", content: { ...common, text: cl.text, fact_ids: cl.fact_ids, checks, sources: sourcesFor(cl.fact_ids) }, claim_checks: checks });
   }
   // One insert for all drafts: either all are saved or none. A replay hits the one-per-request rule.
@@ -167,7 +182,7 @@ async function recheckLetter(ctx: Ctx, doc: DocumentVersion, text: string, factI
   const sharedIds = doc.content.binding?.shared_fact_ids;
   const shared = sharedIds ? profile.facts.filter((f) => sharedIds.includes(f.id)) : profile.facts;
   const job = doc.content.job;
-  return checkClaims(text, factIds, shared, profile.skills, job ? [job.company, job.title] : []);
+  return [...checkClaims(text, factIds, shared, profile.skills, job ? [job.company, job.title] : []), ...earlierCompanyCheck(text, doc.content.adapted_from, job?.company ?? "", shared)];
 }
 
 export type ApproveOutcome = "approved" | "needs_review";

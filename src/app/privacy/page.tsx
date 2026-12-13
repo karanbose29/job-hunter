@@ -37,7 +37,7 @@ export default function PrivacyPage() {
       <ul className="list-disc pl-5 space-y-1">
         <li>You can connect a Gemini, OpenAI, Anthropic or OpenRouter key. It is encrypted at rest in Supabase Vault, read only on our server, never shown again and never written to our logs.</li>
         <li>We use it for two things: one very short test message when you save it, and preparing applications when you ask us to.</li>
-        <li>To prepare an application we send that provider your approved profile facts, headline, years of experience and skills, the job&apos;s details, and any new screening questions. We do not add your name, email or phone number, but anything you wrote inside a fact is sent as it is.</li>
+        <li>To prepare an application we send that provider your approved profile facts, headline, years of experience and skills, the job&apos;s details, and any new screening questions. If you choose to adapt an earlier application, we also send its CV wording, its cover note, and that job&apos;s title and company. We do not add your name, email or phone number, but anything you wrote inside a fact is sent as it is.</li>
         <li>The provider handles what it receives under its own terms, and bills you for it. On Gemini&apos;s free tier, Google may use it to improve its products. OpenRouter passes it on to the company that runs the model you choose.</li>
         <li>When you remove a key, or delete your account, the stored key is deleted straight away. An encrypted copy may stay in Supabase&apos;s backups until they expire, so you can also cancel the key itself with the provider.</li>
       </ul>

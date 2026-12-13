@@ -138,3 +138,49 @@ test("with a connected key: runs left, batch results and clear failures", async 
   await page.getByRole("link", { name: "Prepare it with your own AI app instead" }).click();
   await expect(page.getByRole("heading", { name: "Prepare Product Lead at Acme Pay" })).toBeVisible();
 });
+
+test("a match like an earlier package offers to adapt it, or to start fresh", async ({ page }) => {
+  test.skip(env.BYOK_ENABLED !== "1", "Needs candidates' own keys turned on (BYOK_ENABLED=1 in .env.local).");
+  const { u, client } = await candidate(["Head of Onboarding", "Data Analyst"]);
+  const user_id = (await client.auth.getUser()).data.user!.id;
+  const ok = <T,>(r: { data: T; error: unknown }) => { expect(r.error).toBeNull(); return r.data; };
+  ok(await client.rpc("upsert_user_ai_connection", { p_provider: "gemini", p_api_key: "synthetic-e2e-key-not-real", p_key_hint: "...real", p_default_model: "gemini-3.5-flash-lite" }));
+  ok(await admin.from("user_ai_connections").update({ is_valid: true, verified_at: new Date().toISOString() }).eq("user_id", user_id));
+  const pv = ok(await admin.from("profile_versions").select("id").eq("user_id", user_id).single())!;
+  const job = ok(await admin.from("jobs").insert({ user_id, title: "Head of Onboarding", company: "Beta Pay", description: "Own onboarding. SQL." }).select("id").single())!;
+  const app = ok(await admin.from("applications").insert({ user_id, job_id: job.id, stage: "preparing" }).select("id").single())!;
+  const item = { original: FACT, proposed: "Cut merchant onboarding from 9 days to 4 days", fact_ids: ["F3"], reason: "Focus", checks: [], sources: [{ id: "F3", text: FACT }] };
+  const doc = (job_id: string, content: object) => admin.from("document_versions").insert({ user_id, job_id, profile_version_id: pv.id, kind: "cv_wording", origin: "external_ai", reported_provider: "gemini (own key)", content });
+  ok(await doc(job.id, { items: [item] }));
+
+  const sent: { jobId: string }[] = [];
+  let status = 422;
+  await page.route("**/api/hunt/prepare", async (route) => {
+    sent.push(route.request().postDataJSON());
+    const jobId = sent.at(-1)!.jobId;
+    if (status === 422) return route.fulfill({ status, json: { error: "Your AI provider is busy." } });
+    // What the server saves for an adapted job; the provider is never called.
+    ok(await doc(jobId, { items: [item], adapted_from: { application_id: app.id, title: "Head of Onboarding", company: "Beta Pay" } }));
+    ok(await admin.from("applications").update({ stage: "preparing" }).eq("job_id", jobId));
+    return route.fulfill({ json: { status: "prepared", jobId } });
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, u);
+  const card = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Head of Onboarding" }) });
+  await expect(card).toContainText("100% similar to your Beta Pay package");
+  const other = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Data Analyst" }) });
+  await expect(other).not.toContainText("similar to your");
+  await expect(other.getByRole("button", { name: "Prepare Data Analyst" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await card.getByRole("button", { name: "Generate Fresh" }).click();
+  await expect(card.getByRole("alert")).toContainText("provider is busy");
+  expect(Object.keys(sent.at(-1)!)).toEqual(["jobId"]);
+
+  status = 200;
+  await card.getByRole("button", { name: "Adapt from Beta Pay" }).click();
+  await expect(page).toHaveURL(/view=ready&job=/);
+  expect(sent.at(-1)).toMatchObject({ donorApplicationId: app.id });
+  await expect(page.getByRole("article", { name: "Head of Onboarding" })).toContainText("adapted from your Beta Pay package");
+});

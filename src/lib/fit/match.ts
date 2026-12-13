@@ -223,3 +223,65 @@ export const MATCH_LABEL: Record<MatchLevel, string> = {
   partly: "Partly matches",
   misses: "Outside your preferences",
 };
+
+// ---------- similar packages ----------
+
+/** An application the candidate already has in Ready or Applied, as the similarity check sees it. */
+export type DonorPackage = {
+  applicationId: string; company: string; title: string;
+  /** The candidate's skills that job's posting mentions. */
+  skills: string[];
+  /** Whether the candidate has approved its CV wording. */
+  approved: boolean;
+};
+export type DonorMatch = { donorApplicationId: string; donorCompany: string; donorTitle: string; similarityPct: number };
+
+/** From this similarity on, an earlier package is offered as a starting point. */
+export const SIMILAR_PCT = 75;
+const TITLE_SHARE = 0.6;
+
+const LEVEL = /^(i{1,3}|iv|v|l?\d+)$/;
+const NOT_ROLE = new Set(["remote", "hybrid", "onsite", "india"]);
+
+/** The role a title names: no brackets, seniority, level or workplace. "Senior Product Manager II (Remote)" → product manager. */
+function roleWords(title: string): string[] {
+  const all = words(title);
+  const w = words(title.replace(/\([^)]*\)/g, " ")).filter((x) => !NOT_ROLE.has(x));
+  while (w.length > 1 && LEADING_SENIORITY.has(w[0])) w.shift();
+  while (w.length > 1 && LEVEL.test(w[w.length - 1])) w.pop();
+  return w.length ? w : all;
+}
+
+/** Shared words and word pairs, 0 to 1. Pairs keep "Product Marketing Manager" apart from "Product Manager". */
+function titleOverlap(a: string, b: string): number {
+  const parts = (t: string) => {
+    const w = roleWords(t);
+    return new Set([...w, ...w.slice(1).map((x, i) => `${w[i]} ${x}`)]);
+  };
+  const [x, y] = [parts(a), parts(b)];
+  if (x.size === 0 || y.size === 0) return 0;
+  return (2 * [...x].filter((t) => y.has(t)).length) / (x.size + y.size);
+}
+
+/**
+ * How alike two jobs are for this candidate, 0 to 100: 60% the role in the title, 40% which of the
+ * candidate's skills both postings mention. With no skills found on either side there is nothing to
+ * compare, so a matching title alone stays below SIMILAR_PCT.
+ */
+export function similarityPct(a: { title: string; skills: string[] }, b: { title: string; skills: string[] }): number {
+  const [x, y] = [a, b].map((j) => new Set(j.skills.map((s) => s.trim().toLowerCase()).filter(Boolean)));
+  const both = [...x].filter((s) => y.has(s)).length;
+  const either = x.size + y.size - both;
+  return Math.round(100 * (TITLE_SHARE * titleOverlap(a.title, b.title) + (1 - TITLE_SHARE) * (either ? both / either : 0)));
+}
+
+/** The earlier package most like this job, if any is close enough: the most similar, then an approved one, then the first listed. */
+export function findBestDonorPackage(target: { title: string; skills: string[] }, existing: DonorPackage[]): DonorMatch | null {
+  let best: { p: DonorPackage; pct: number } | null = null;
+  for (const p of existing) {
+    const pct = similarityPct(target, p);
+    if (pct < SIMILAR_PCT) continue;
+    if (!best || pct > best.pct || (pct === best.pct && p.approved && !best.p.approved)) best = { p, pct };
+  }
+  return best && { donorApplicationId: best.p.applicationId, donorCompany: best.p.company, donorTitle: best.p.title, similarityPct: best.pct };
+}
