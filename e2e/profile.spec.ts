@@ -77,6 +77,28 @@ test("edit the draft profile in place, save it and approve it", async ({ page })
     await expect(looking.getByRole("button", { name: /Hybrid/ })).toBeVisible();
     await expect(page.getByRole("region", { name: "Experience" }).getByText("Wrote the weekly category report")).toBeVisible();
   });
+
+  await test.step("on the approved profile, change skills with built-in tags and typed ones", async () => {
+    const skills = page.getByRole("region", { name: "Skills" });
+    await skills.getByRole("button", { name: "Edit skills" }).click();
+    const box = skills.getByLabel("Add a skill");
+    await expect(box).toBeFocused();
+    await box.fill("negot");
+    await skills.getByRole("button", { name: "Add Negotiation", exact: true }).click();
+    await box.fill("power bi, Contract farming");
+    await box.press("Enter");
+    const chosen = skills.getByRole("list", { name: "Your skills" });
+    await expect(chosen.getByText("Power BI", { exact: true })).toBeVisible(); // the built-in spelling
+    await skills.getByRole("button", { name: "Remove Contract farming" }).click();
+    await box.fill("Budgeting"); // typed but not added: still saved
+    await skills.getByRole("button", { name: "Save skills" }).click();
+    await expect(skills.getByText("Skills saved.")).toBeVisible();
+    await page.reload();
+    await expect(page.getByText(/Approved version 4/)).toBeVisible();
+    for (const s of ["Negotiation", "Power BI", "Budgeting"]) await expect(skills.getByText(s, { exact: true })).toBeVisible();
+    await expect(skills.getByText("Contract farming")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /General Manager, Operations Director/ })).toBeVisible();
+  });
 });
 
 test("on a phone, the checklist opens from the bottom bar", async ({ page }) => {
