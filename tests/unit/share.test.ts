@@ -5,7 +5,7 @@ import { afterSignIn, readShared } from "@/lib/share";
 describe("Share to Job Hunter: reading what was shared", () => {
   it("reads 'job at Company: Title' with a link in the text", () => {
     expect(readShared({ text: "Check out this job at Acme Pay: Senior Product Manager\nhttps://www.example.com/jobs/view/123?ref=share" })).toEqual({
-      title: "Senior Product Manager", company: "Acme Pay", source_url: "https://www.example.com/jobs/view/123?ref=share",
+      title: "Senior Product Manager", company: "Acme Pay", source_url: "https://www.example.com/jobs/view/123?ref=share", description: "",
     });
   });
 
@@ -17,13 +17,23 @@ describe("Share to Job Hunter: reading what was shared", () => {
 
   it("prefers the url field, and drops a trailing source name", () => {
     expect(readShared({ title: "Product Manager at Acme Pay on LinkedIn", text: "see https://example.com/other", url: "https://example.com/right" }))
-      .toEqual({ title: "Product Manager", company: "Acme Pay", source_url: "https://example.com/right" });
+      .toEqual({ title: "Product Manager", company: "Acme Pay", source_url: "https://example.com/right", description: "" });
   });
 
   it("leaves the company blank when it cannot be told, and ignores unsafe links", () => {
-    expect(readShared({ text: "Great role for you https://user:pw@example.com/x" })).toEqual({ title: "Great role for you", company: "", source_url: "" });
+    expect(readShared({ text: "Great role for you https://user:pw@example.com/x" })).toEqual({ title: "Great role for you", company: "", source_url: "", description: "" });
     expect(readShared({ text: "javascript:alert(1)" }).source_url).toBe("");
-    expect(readShared({})).toEqual({ title: "", company: "", source_url: "" });
+    expect(readShared({})).toEqual({ title: "", company: "", source_url: "", description: "" });
+  });
+
+  it("keeps a long selection as the description and names the job from the page title", () => {
+    const text = "Responsibilities - own the roadmap\n" + "Work with design at Example Corp and engineering. ".repeat(8);
+    expect(readShared({ title: "(3) Product Manager | Acme Pay | LinkedIn", text, url: "https://example.com/j/4" }))
+      .toEqual({ title: "Product Manager", company: "Acme Pay", source_url: "https://example.com/j/4", description: text.trim() });
+    // A short selection still helps name the job, and with no title a long text is all there is to go on.
+    expect(readShared({ title: "Careers", text: "Data Analyst at Acme Pay" })).toMatchObject({ title: "Data Analyst", company: "Acme Pay", description: "" });
+    expect(readShared({ text: "Data Analyst at Acme Pay\n" + "x ".repeat(200) })).toMatchObject({ title: "Data Analyst", description: "" });
+    expect(readShared({ title: "Job Application for Data Analyst at Acme Pay" })).toMatchObject({ title: "Data Analyst", company: "Acme Pay" });
   });
 
   it("returns to the share page only, after signing in", () => {

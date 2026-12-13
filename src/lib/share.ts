@@ -3,7 +3,10 @@
  * other app, or a browser): usually a line of text and a link. We use only what the candidate
  * shared, never the page behind the link. Returns best guesses for the candidate to check.
  */
-export type Shared = { title: string; company: string; source_url: string };
+export type Shared = { title: string; company: string; source_url: string; description: string };
+
+/** Text longer than this, shared with a title, is the posting itself (selected on the page), not a line naming the job. */
+const DESCRIPTION_FROM = 300;
 
 const URL_RE = /https?:\/\/[^\s<>"']+/i;
 const clean = (s: string) => s.replace(/\s+/g, " ").replace(/^[\s"'“”‘’:|–—-]+|[\s"'“”‘’:|–—-]+$/g, "").trim();
@@ -23,7 +26,8 @@ function safeUrl(raw: string): string {
 
 /** Title and company from the usual share wordings; blank when they cannot be told apart. */
 function titleAndCompany(line: string): { title: string; company: string } {
-  const t = clean(line.replace(/\s*(?:on|via)\s+(?:LinkedIn|Naukri(?:\.com)?|Indeed|Instahyre|Foundit|Glassdoor)\b.*$/i, ""));
+  // Browser tab titles may start with an unread count, or (Greenhouse) with "Job Application for".
+  const t = clean(line.replace(/^\(\d+\+?\)\s*/, "").replace(/^Job application for\s+/i, "").replace(/\s*(?:on|via)\s+(?:LinkedIn|Naukri(?:\.com)?|Indeed|Instahyre|Foundit|Glassdoor)\b.*$/i, ""));
   if (!t) return { title: "", company: "" };
   // "Check out this job at Acme Pay: Product Manager"
   let m = t.match(/\bjob (?:at|with) (.+?)\s*:\s*(.+)$/i);
@@ -45,7 +49,8 @@ export function readShared(p: { title?: string; text?: string; url?: string }): 
   const text = (p.text ?? "").slice(0, 4000);
   const source_url = safeUrl(p.url ?? "") || safeUrl(text) || safeUrl(title);
   // The wording without the link; prefer the text, which apps fill more fully than the title.
-  const words = [text, title].map((s) => s.replace(new RegExp(URL_RE, "gi"), " ")).map((s) => s.split(/\n+/).map(clean).filter(Boolean));
+  const description = title.trim() && text.length > DESCRIPTION_FROM ? text.trim() : "";
+  const words = [description ? "" : text, title].map((s) => s.replace(new RegExp(URL_RE, "gi"), " ")).map((s) => s.split(/\n+/).map(clean).filter(Boolean));
   const lines = [...words[0], ...words[1]];
   let best = { title: "", company: "" };
   for (const line of lines) {
@@ -53,7 +58,7 @@ export function readShared(p: { title?: string; text?: string; url?: string }): 
     if (g.title && g.company) { best = g; break; }
     if (!best.title && g.title) best = g;
   }
-  return { title: best.title.slice(0, 300), company: best.company.slice(0, 300), source_url };
+  return { title: best.title.slice(0, 300), company: best.company.slice(0, 300), source_url, description };
 }
 
 /**
