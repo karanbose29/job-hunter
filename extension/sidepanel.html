@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Job Hunter</title>
+  <link rel="stylesheet" href="sidepanel.css">
+  <script type="module" src="sidepanel.js"></script>
+</head>
+<body>
+  <main>
+    <section aria-labelledby="clip-h">
+      <h1 id="clip-h">Save this job</h1>
+      <button id="clip" class="primary wide">Send Current Page to Hunt</button>
+      <p class="hint">Sends the page's link and title, and any text you select, for you to check and save.</p>
+      <p id="clip-note" class="note" role="status" hidden></p>
+    </section>
+
+    <section aria-labelledby="ready-h">
+      <div class="row">
+        <h1 id="ready-h">Ready to apply</h1>
+        <button id="refresh" class="plain">Refresh</button>
+      </div>
+      <p id="status" role="status">Loading…</p>
+      <div id="signed-out" hidden><a id="sign-in" class="button primary wide" target="_blank">Sign in to Job Hunter</a></div>
+      <div id="empty" hidden><a id="open-hunt" class="button wide" target="_blank">Open Hunt</a></div>
+      <div id="ready" hidden>
+        <label for="pick">Application</label>
+        <select id="pick"></select>
+        <p id="match" class="hint" hidden></p>
+        <div id="package"></div>
+        <div class="apply">
+          <button id="applied" class="wide">Mark as Applied</button>
+          <p class="hint">Once you have submitted the form yourself.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="answers" aria-labelledby="answers-h" hidden>
+      <h1 id="answers-h">Verified answers</h1>
+      <ul id="answer-list"></ul>
+      <p id="answers-note" class="hint" hidden></p>
+    </section>
+  </main>
+  <footer>
+    <label for="site">Connected to</label>
+    <select id="site">
+      <option value="production">Production (job-hunter.tech)</option>
+      <option value="local">Local Dev (localhost:3000)</option>
+    </select>
+  </footer>
+</body>
+</html>

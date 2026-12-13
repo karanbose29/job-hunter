@@ -1,0 +1,34 @@
+# Job Hunter for Chrome
+
+A side panel that saves the job you are viewing to Job Hunter, and lets you copy your approved cover note, CV highlights and answers into any application form. You fill in and submit the form yourself.
+
+## Load it
+
+1. Open `chrome://extensions` and turn on **Developer mode** (top right).
+2. Click **Load unpacked**.
+3. Select this `extension/` folder, then pin Job Hunter from the puzzle-piece menu.
+
+It needs Chrome 116 or later. After changing a file here, press the reload arrow on its card in `chrome://extensions`.
+
+## Use it
+
+- **Save a job:** on the job's page, click the Job Hunter icon, then **Send Current Page to Hunt**. Or right-click the page and choose **Send job to Job Hunter**. Select the description first to send it too (up to about 4,000 characters; fewer in Hindi and other non-Latin scripts). You check the details in Job Hunter before saving.
+- **Apply:** click the icon on the application page. If it is a Ready job's page, that application is chosen; otherwise choose it from the list. Copy what you need, submit the form, then press **Mark as Applied**.
+
+Click the icon once on each new page you want to save or have recognised: Chrome shows the extension nothing about a page until you do.
+
+Only approved wording and verified answers appear. Drafts and unchecked answers link to Job Hunter for review.
+
+## Local development
+
+Choose **Local Dev** at the bottom of the panel. Sign in at `http://localhost:3000`, not `http://127.0.0.1:3000`: Chrome keeps a separate sign-in for each address.
+
+## Limits kept on purpose
+
+- No content scripts, no access to all sites, nothing read in the background. The page's address, title and selected text are read only when you click.
+- ChatGPT, Claude and Gemini pages are never read.
+- It never fills in or submits a form.
+
+There is no build step. `lib.js` holds the shared helpers, `background.js` the toolbar icon and right-click item, and `sidepanel.*` the panel. `manifest.json` has a public `key` that keeps the extension's id the same on every computer; the server accepts only that id. Tests: `tests/unit/extension.test.ts`, `tests/integration/extension.test.ts`, `e2e/extension.spec.ts`.
+
+`background.js` opens the panel from the icon's click event instead of `openPanelOnActionClick: true`. With that setting Chrome opens the panel but does not let it see the page, so **Send Current Page to Hunt** could not work.
