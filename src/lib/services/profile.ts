@@ -175,6 +175,35 @@ export async function approveDraft(ctx: Ctx) {
   if (res.error) throw new Error("approve profile: " + res.error.message);
 }
 
+/**
+ * Change what the candidate is looking for on their approved profile. Approved versions never
+ * change, so this approves a new version with the same CV details. Refused while a draft is open:
+ * the change belongs in the draft, which must not be lost or approved by accident.
+ */
+export async function updatePreferences(ctx: Ctx, change: Partial<Preferences>): Promise<{ changed: boolean; rolesChanged: boolean }> {
+  const { draft, approved } = await getProfileState(ctx);
+  const inDraft = "You have a draft profile open. Reload this page and make the change in the draft.";
+  if (draft) throw new UserError(inDraft);
+  if (!approved) throw new UserError("Approve your profile first.");
+  const parsed = preferencesSchema.safeParse({ ...approved.preferences, ...change });
+  if (!parsed.success) throw new UserError("That is too long or not one of the choices.");
+  const next = parsed.data;
+  const keys = Object.keys(next) as (keyof Preferences)[];
+  if (keys.every((k) => next[k] === approved.preferences[k])) return { changed: false, rolesChanged: false };
+  // The database allows one draft and one row per version, so a draft started meanwhile is refused here.
+  const made = await ctx.supabase.from("profile_versions").insert({
+    user_id: ctx.userId, version: approved.version + 1, status: "draft", data: approved.data, preferences: next, warnings: [], source_cv_id: approved.source_cv_id,
+  }).select("id").single();
+  if (made.error?.code === "23505") throw new UserError("Your profile was just changed somewhere else. Reload this page and try again.");
+  if (made.error) throw new Error("save preferences: " + made.error.message);
+  const res = await ctx.supabase.rpc("approve_profile_draft", { p_id: made.data.id });
+  if (res.error) {
+    await ctx.supabase.from("profile_versions").delete().eq("id", made.data.id).eq("status", "draft");
+    throw new Error("approve preferences: " + res.error.message);
+  }
+  return { changed: true, rolesChanged: next.desired_roles !== approved.preferences.desired_roles };
+}
+
 export async function getAccount(ctx: Ctx) {
   const data = maybe(await ctx.supabase.from("accounts").select("trial_started_at, created_at").eq("user_id", ctx.userId).maybeSingle(), "load account");
   return data as { trial_started_at: string | null; created_at: string } | null;

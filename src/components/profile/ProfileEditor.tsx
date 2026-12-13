@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { Fact, Preferences, ProfileData } from "@/lib/profile";
 import { describeRole, groupExperience, sectionOf } from "@/lib/profile-display";
-import { EducationView, PrefsView, RolesView, SectionHead, SkillsView, WORK_LABEL } from "./ProfileView";
+import { PREF_FIELDS, PrefInput } from "./LookingFor";
+import { EducationView, RolesView, SectionHead, SkillsView } from "./ProfileView";
 
 /**
  * The draft profile, read like a CV with each section edited in place. Everything lives in one
@@ -98,7 +99,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
   if (kept.length > 0 && skills.length === 0 && !warnings.some((w) => /skill/i.test(w))) {
     checks.push({ level: "warn", text: "No skills yet. Add your key skills.", sec: "skills", field: "skills" });
   }
-  if (!prefs.desired_roles.trim()) checks.push({ level: "info", text: "Roles you want is empty. It helps the fit check.", sec: "prefs", field: "desired_roles" });
+  if (!prefs.desired_roles.trim()) checks.push({ level: "info", text: "No roles chosen yet. They decide which jobs you see.", sec: "prefs", field: "desired_roles" });
   const toCheck = checks.filter((c) => c.level !== "info").length;
 
   // Warn before leaving with unsaved edits; a save or approval clears the flag first.
@@ -226,7 +227,9 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
     <div className="grid gap-8 min-[960px]:grid-cols-[minmax(0,1fr)_280px] min-[960px]:gap-10 pb-24 min-[960px]:pb-0">
       <div className="min-w-0 grid gap-4 content-start">
         {blocked && checks.some((c) => c.level === "block") && <p id="profile-blocked" tabIndex={-1} role="alert" className="notice notice-err m-0">{blocked}</p>}
-        <form id={FORM_ID} action={action} onSubmit={onSubmit} className="profile-sheet">
+        <form id={FORM_ID} action={action} onSubmit={onSubmit} className="grid gap-4"
+          // Enter in a one-line field would press the first button, which approves the profile.
+          onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault(); }}>
           {/* What is sent: the same fields the server action has always read. */}
           <input type="hidden" name="full_name" value={about.full_name} />
           <input type="hidden" name="headline" value={about.headline} />
@@ -250,6 +253,20 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
           <input type="hidden" name="salary_preference" value={prefs.salary_preference} />
           <input type="hidden" name="notice_period" value={prefs.notice_period} />
 
+          <section id="looking-for" className="profile-sheet pref-sheet scroll-mt-4" aria-labelledby="h-prefs">
+            <SectionHead id="h-prefs" title="What you are looking for" />
+            <p className="hint m-0 mb-3">{PREF_FIELDS[0].hint}</p>
+            <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(220px,1fr))]">
+              {PREF_FIELDS.map((f) => (
+                <div key={f.key}>
+                  <label htmlFor={`pf-${f.key}`} className="label">{f.label}</label>
+                  <PrefInput field={f} id={`pf-${f.key}`} value={prefs[f.key]} onChange={(v) => { setPrefs({ ...prefs, [f.key]: v } as Preferences); touch(); }} />
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <div className="profile-sheet">
           <div className="py-5 flex justify-between items-start gap-4" data-sec="about">
             {editing === "about" ? (
               <div className="fade-in w-full">
@@ -353,28 +370,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
             ) : <SkillsView skills={skills} lines={shown("skills")} />}
           </section>
 
-          <section className="profile-sec" aria-labelledby="h-prefs" data-sec="prefs">
-            <SectionHead id="h-prefs" title="What you are looking for" action={editButton("prefs", "Edit what you are looking for")} />
-            {editing === "prefs" ? (
-              <div className="fade-in">
-                <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(220px,1fr))]">
-                  {([["desired_roles", "Roles you want", ""], ["locations", "Preferred locations", "Bengaluru, Remote (India)"], ["salary_preference", "Expected salary (optional)", "e.g. ₹30–35 LPA"], ["notice_period", "Notice period (optional)", "e.g. 60 days"]] as const).map(([k, label, ph]) => (
-                    <div key={k}>
-                      <label htmlFor={`pf-${k}`} className="label">{label}</label>
-                      <input id={`pf-${k}`} className="input" placeholder={ph} value={prefs[k]} onChange={(e) => { setPrefs({ ...prefs, [k]: e.target.value }); touch(); }} />
-                    </div>
-                  ))}
-                  <div>
-                    <label htmlFor="pf-work" className="label">Work arrangement</label>
-                    <select id="pf-work" className="select" value={prefs.work_arrangement} onChange={(e) => { setPrefs({ ...prefs, work_arrangement: e.target.value as Preferences["work_arrangement"] }); touch(); }}>
-                      {(Object.keys(WORK_LABEL) as Preferences["work_arrangement"][]).map((v) => <option key={v} value={v}>{WORK_LABEL[v] || "Not specified"}</option>)}
-                    </select>
-                  </div>
-                </div>
-                {doneBar("prefs")}
-              </div>
-            ) : <PrefsView prefs={prefs} />}
-          </section>
+          </div>
         </form>
         <div id="replace-cv">{replaceCv}</div>
       </div>

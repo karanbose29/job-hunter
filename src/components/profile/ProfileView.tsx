@@ -90,17 +90,3 @@ export function SkillsView({ skills, lines }: { skills: string[]; lines: F[] }) 
     </>
   );
 }
-
-export function PrefsView({ prefs }: { prefs: Preferences }) {
-  const rows: [string, string][] = [
-    ["Roles", prefs.desired_roles], ["Locations", prefs.locations], ["Work arrangement", WORK_LABEL[prefs.work_arrangement]],
-    ["Expected salary", prefs.salary_preference], ["Notice period", prefs.notice_period],
-  ];
-  return (
-    <dl className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3 mt-1.5">
-      {rows.map(([k, v]) => (
-        <div key={k}><dt className="text-[13px] text-muted">{k}</dt><dd className="m-0 break-words">{v || <span className="text-muted">Not set</span>}</dd></div>
-      ))}
-    </dl>
-  );
-}

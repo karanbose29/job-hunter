@@ -1,10 +1,12 @@
 import { CvUpload } from "@/components/CvUpload";
 import { Flash } from "@/components/Flash";
 import { ProfileEditor } from "@/components/profile/ProfileEditor";
-import { EducationView, ExperienceView, PrefsView, SectionHead, SkillsView } from "@/components/profile/ProfileView";
+import { LookingFor } from "@/components/profile/LookingFor";
+import { EducationView, ExperienceView, SectionHead, SkillsView } from "@/components/profile/ProfileView";
 import { requireUser } from "@/lib/auth";
 import { sectionOf } from "@/lib/profile-display";
 import { getProfileState } from "@/lib/services/profile";
+import { sourcesEnabled } from "@/lib/services/sources";
 import { manualDraftAction, saveDraftAction, uploadCvAction } from "./actions";
 
 function ReplaceCv({ on, hasApproved }: { on: "draft" | "approved"; hasApproved: boolean }) {
@@ -51,6 +53,8 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
       <section className="profile-page" aria-label="Your profile">
         <Flash ok={sp.ok} err={sp.err} />
         <div className="grid gap-8 min-[960px]:grid-cols-[minmax(0,1fr)_280px] min-[960px]:gap-10">
+          <div className="min-w-0 grid gap-4 content-start">
+          <LookingFor prefs={approved.preferences} findJobs={sourcesEnabled()} />
           <div className="profile-sheet min-w-0">
             <div className="py-5">
               <p className="hint m-0">
@@ -83,14 +87,11 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
               <SectionHead id="h-skills" title="Skills" />
               <SkillsView skills={d.skills} lines={of("skills")} />
             </section>
-            <section className="profile-sec" aria-labelledby="h-prefs">
-              <SectionHead id="h-prefs" title="What you are looking for" />
-              <PrefsView prefs={approved.preferences} />
-            </section>
+          </div>
           </div>
           <aside aria-label="About this version" className="grid gap-3 self-start order-first min-[960px]:order-none min-[960px]:sticky min-[960px]:top-4">
             <h2 className="text-[15px] font-semibold">Approved</h2>
-            <p className="hint m-0">This is what Job Hunter and your AI app may use. Editing creates a new version; this one stays as it is until you approve the new one.</p>
+            <p className="hint m-0">This is what Job Hunter and your AI app may use. Change what you are looking for directly. Editing anything else creates a new version; this one stays as it is until you approve the new one.</p>
             <form action={manualDraftAction}><button className="btn">Edit (creates a new version)</button></form>
             <ReplaceCv on="approved" hasApproved />
           </aside>

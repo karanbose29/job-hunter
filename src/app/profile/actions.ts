@@ -1,9 +1,11 @@
 "use server";
+import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
 import { FACT_KINDS, preferencesSchema, profileDataSchema, renumberFacts, type Fact } from "@/lib/profile";
-import { approveDraft, saveDraft, startManualDraft, uploadCv } from "@/lib/services/profile";
-import { sourcesEnabled } from "@/lib/services/sources";
+import { approveDraft, saveDraft, startManualDraft, updatePreferences, uploadCv } from "@/lib/services/profile";
+import { recheckChannels, sourcesEnabled } from "@/lib/services/sources";
 import { UserError } from "@/lib/services/types";
 
 async function ctx() {
@@ -56,6 +58,23 @@ function readForm(formData: FormData) {
   });
   if (!prefs.success) throw new UserError("Check your preferences: " + prefs.error.issues[0].message);
   return { data: data.data, prefs: prefs.data };
+}
+
+/** Save one line of "What you are looking for" on an approved profile. */
+export async function updatePreferenceAction(field: string, value: string): Promise<{ error?: string }> {
+  const c = await ctx();
+  if (!(field in preferencesSchema.shape) || typeof value !== "string") return { error: "That field cannot be changed here." };
+  try {
+    const { rolesChanged } = await updatePreferences(c, { [field]: value });
+    if (rolesChanged && sourcesEnabled()) after(() => recheckChannels(c));
+    revalidatePath("/profile");
+    return {};
+  } catch (e) {
+    if (e instanceof UserError) return { error: e.message };
+    if (e instanceof Error && /account is being deleted/.test(e.message)) return { error: "Your account is being deleted, so changes are no longer saved." };
+    console.error("[save preference failed]", e instanceof Error ? e.message.replace(/[0-9a-f-]{36}/gi, "<id>") : "unknown");
+    return { error: "Something went wrong. Please try again." };
+  }
 }
 
 export async function saveDraftAction(formData: FormData) {

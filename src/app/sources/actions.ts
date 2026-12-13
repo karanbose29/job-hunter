@@ -32,8 +32,8 @@ export async function followChannelAction(fd: FormData) {
   const c = await ctx();
   let msg = "";
   await runAction("/sources", () => msg, async () => {
-    const { source, result } = await followChannel(c, id(fd, "channel"));
-    msg = `Following ${source.company}. ${result.listed ? `${jobs(result.listed)} for your roles added below.` : "Nothing for your roles today."} It is read again every morning.`;
+    const { source, roles, result } = await followChannel(c, id(fd, "channel"));
+    msg = `Following ${source.company}. ${result.listed ? `${jobs(result.listed)} for your roles added below.` : roles ? `It has no jobs for “${roles}” today. Other job titles may find more: change your roles in your profile.` : "It has no jobs today."} It is read again every morning.`;
   });
 }
 

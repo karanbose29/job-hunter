@@ -168,3 +168,14 @@ dialog.sheet-dialog::backdrop { background: rgb(0 0 0 / 0.35); }
   .track-table td[data-l]::before { content: attr(data-l) ": "; color: var(--muted); font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { .board { scroll-behavior: auto; } }
+
+/* Profile: what you are looking for, one tappable line per field */
+.pref-sheet { padding-block: 1.25rem; }
+.pref-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 2px 20px; align-items: center; width: 100%; min-height: 48px; padding: 8px 0; text-align: left; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.pref-list > * + * { border-top: 1px solid var(--line); }
+.pref-edit { color: var(--accent); font-size: 14px; font-weight: 500; }
+.pref-row:hover .pref-edit { text-decoration: underline; }
+@media (max-width: 599px) {
+  .pref-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .pref-row > :first-child { grid-column: 1 / -1; }
+}
