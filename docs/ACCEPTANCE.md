@@ -1,14 +1,14 @@
 # Acceptance
 
-Last run: 11 Dec 2026, locally (Mac, local Supabase in Docker), on the A6 branch, which contains every closure fix (R1 to R6, PRs #14 to #19, not yet merged). GitHub Actions runs the same tests on every pull request (`.github/workflows/ci.yml`); each closure PR passed CI on its own head.
+Last full run: 13 Dec 2026, locally; results and known gaps are in AUDIT_STATUS.md, "Pre-launch status". GitHub Actions runs the same tests on every pull request (`.github/workflows/ci.yml`). The tables below describe the checks as of 11 Dec; later features are listed by row in AUDIT_STATUS.md.
 
 | Where | What has been checked |
 |---|---|
 | Local | Everything below, automated and by hand |
 | CI (GitHub Actions) | Lint, types, unit, database and browser tests, build, on throwaway local Supabase |
-| Production (job-hunter.tech) | Sign-up, email confirmation and sign-in (10 Dec 2026); signed-in profile page (11 Dec). Production runs `main` at `0b909d6`, **without** the closure fixes. The full journey (REVIEWER_JOURNEY.md) has **not** been run there. |
+| Production (job-hunter.tech) | Sign-up, email confirmation and sign-in (10 Dec 2026); signed-in profile page (11 Dec). Production runs `main` at `61243dd` (13 Dec). The full journey (REVIEWER_JOURNEY.md) has **not** been run there. |
 
-## Automated (`npm test`): 111 passing (56 unit, 55 database)
+## Automated (`npm test`): 421 tests (277 unit, 144 database)
 
 | Check | Test |
 |---|---|
@@ -24,7 +24,7 @@ Last run: 11 Dec 2026, locally (Mac, local Supabase in Docker), on the A6 branch
 | Log redaction removes row contents, emails, ids, tokens, keys and query strings | `tests/unit/redact.test.ts` |
 | Audit fixes: a reply for an older profile or an edited job is rejected; an edited cover letter is re-checked before approval; "Submitted" labels no documents and marking one labels only that one; editing location clears the fit check and exports keep the original job; export returns 1,100 rows and working CV links; the database refuses account deletion while files remain; 30-file and 10-per-hour upload limits; a retried add-job adds one job; concurrent employer-site opens log once; one draft under concurrent saves; moving an applied card back clears the evidence and a later confirmation counts; approved documents frozen except their use label; history cannot be edited or deleted; approved profiles cannot be deleted (account deletion still removes everything); a profile cannot point at another user's CV | `tests/integration/rls.test.ts` |
 
-## Browser (`npm run test:e2e`): 13 passing
+## Browser (`npm run test:e2e`): 31 tests
 
 Playwright drives Chromium against the local app and local Supabase, with fresh synthetic users each run. The employer site is stubbed, and emails are read from the local mail catcher, so nothing leaves the machine.
 
