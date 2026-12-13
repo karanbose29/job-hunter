@@ -7,7 +7,7 @@ import type { Ctx } from "./types";
 
 /** What the Hunt page shows: jobs still to prepare, packages to review, and counts of what is under way. */
 
-/** Matches shown at once, best first; the rest stay on Find jobs. */
+/** Matches shown at once, best first; the rest stay on Jobs. */
 export const QUEUE_SHOWN = 20;
 const READY_SHOWN = 50;
 

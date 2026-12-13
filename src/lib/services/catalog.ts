@@ -159,7 +159,7 @@ export const DETAILS_MAX = 6000;
 export const detailRows = (postings: Posting[]) =>
   postings.map((p) => ({ external_id: p.external_id, details: p.description.replace(/\s+/g, " ").trim().slice(0, DETAILS_MAX) }));
 
-/** A company not read for this long (the daily run failed, or never ran), or never read, is read when a candidate opens Find jobs. */
+/** A company not read for this long (the daily run failed, or never ran), or never read, is read when a candidate opens Jobs. */
 const STALE_MS = 26 * 60 * 60 * 1000;
 
 /**
