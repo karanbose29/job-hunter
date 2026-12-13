@@ -150,7 +150,7 @@ function Rows({ rows, now }: { rows: BoardCard[]; now: Date }) {
           return (
             <tr key={c.id}>
               <td><Link href={`/jobs/${c.job.id}`} className="font-semibold hover:underline">{c.job.title}</Link><br /><span className="hint">{c.job.company}{c.job.location ? ` · ${c.job.location}` : ""}</span></td>
-              <td data-l="Stage" data-col={col}><span className="tone-dot mr-1.5" aria-hidden="true" />{COLUMN_LABEL[col]}{c.stage === "interviewing" && c.interview_round ? ` · ${c.interview_round}` : ""}</td>
+              <td data-l="Stage" data-col={col}>{COLUMN_LABEL[col]}{c.stage === "interviewing" && c.interview_round ? ` · ${c.interview_round}` : ""}</td>
               <td data-l="Next" className={overdue ? "text-bad" : ""}>{c.next_action ? `${c.next_action}${c.next_action_due ? `, ${overdue ? "overdue since" : "by"} ${fmt(c.next_action_due)}` : ""}` : <span className="hint">None</span>}</td>
               <td data-l="Last change">{fmt(c.updated_at)}</td>
             </tr>

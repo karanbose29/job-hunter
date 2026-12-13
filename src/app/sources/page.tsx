@@ -17,7 +17,7 @@ import { anonClient } from "@/lib/supabase/anon";
 import { getApprovedProfile } from "@/lib/services/profile";
 import { addSourceAction, checkSourceAction, dismissAction, followChannelAction, removeSourceAction, saveFoundAction } from "./actions";
 
-export const metadata = { title: "Find jobs · Job Hunter" };
+export const metadata = { title: "Jobs · Job Hunter" };
 // Reading companies not read for a day (up to 20 s) runs after the page is sent, within this limit.
 export const maxDuration = 60;
 
@@ -87,7 +87,7 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
   return (
     <section className="space-y-6">
       <div>
-        <h1>Find jobs</h1>
+        <h1>Jobs</h1>
         <p className="hint">Open roles from {companyCount} hiring companies, matched to the roles and skills in your profile. New ones arrive every morning. Save the ones you want; you apply on the company&apos;s own site.</p>
         <p className="text-sm mt-1"><a href="#channels" className="link">More places to find jobs</a></p>
       </div>

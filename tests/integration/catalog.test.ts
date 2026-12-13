@@ -197,7 +197,7 @@ describe("Jobs for you", () => {
     expect(viaCron.map((r) => r.external_id).sort()).toEqual(["pm-us", "po-1"]);
   });
 
-  it("reads the list when a candidate opens Find jobs after a missed daily run", async () => {
+  it("reads the list when a candidate opens Jobs after a missed daily run", async () => {
     const u = await makeUser();
     // Every company read recently: nothing to do.
     await admin.from("catalog_companies").update({ last_checked_at: new Date().toISOString(), check_open: false }).neq("id", randomUUID());

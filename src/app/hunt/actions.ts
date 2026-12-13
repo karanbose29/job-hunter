@@ -93,7 +93,7 @@ export async function startHandoffAction(fd: FormData) {
 export async function skipMatchAction(fd: FormData) {
   const c = await ctx();
   const jobId = id(fd, "job_id");
-  await runAction(MATCHES, jobId ? "Archived. You can reopen it from Archive on Track." : "Skipped. You can show it again from Hidden on Find jobs.", async () => {
+  await runAction(MATCHES, jobId ? "Archived. You can reopen it from Archive on Track." : "Skipped. You can show it again from Hidden on Jobs.", async () => {
     if (!jobId) return dismissFound(c, id(fd, "found_id"), true);
     await moveStage(c, await cardIn(c, jobId, "saved"), "closed", "withdrawn", "Skipped on the Hunt page");
   });
