@@ -4,13 +4,14 @@ import { after } from "next/server";
 import { CompanyRadar, GoogleAlertBuilder } from "@/components/AlertChannels";
 import { Flash } from "@/components/Flash";
 import { InstallApp } from "@/components/InstallApp";
+import { MatchLine } from "@/components/MatchLine";
 import { Pager } from "@/components/Pager";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireUser } from "@/lib/auth";
 import { sourceLabel } from "@/lib/sources/boards";
 import { CHANNELS, channelByUrl } from "@/lib/sources/channels";
 import { listFound, listSources, refreshMatches, sourcesEnabled, type FeedFilter, type FoundJob, type JobSource } from "@/lib/services/sources";
-import { MATCH_LABEL, hasRoles, rolePhrases, rolesFor, type Criterion } from "@/lib/fit/match";
+import { hasRoles, rolePhrases, rolesFor } from "@/lib/fit/match";
 import { deliverForMe, deliveryDue, fillCatalogIfStale, lastDelivery } from "@/lib/services/catalog";
 import { anonClient } from "@/lib/supabase/anon";
 import { getApprovedProfile } from "@/lib/services/profile";
@@ -29,7 +30,6 @@ const MATCHES: { key: NonNullable<FeedFilter["match"]> | ""; label: string }[] =
   { key: "", label: "All" }, { key: "fits", label: "Matches or partly" }, { key: "meets", label: "Matches your preferences" },
   { key: "partly", label: "Partly matches" }, { key: "misses", label: "Outside your preferences" },
 ];
-const RESULT: Record<Criterion["result"], string> = { meets: "Yes", partly: "Partly", misses: "No", unknown: "Check" };
 
 export default async function SourcesPage({ searchParams }: PageProps<"/sources">) {
   if (!sourcesEnabled()) notFound();
@@ -276,27 +276,5 @@ function FoundRow({ f, source, back }: { f: FoundJob; source?: JobSource; back: 
         {source && <span className="hint text-xs">via {credit ? <a className="link" href={credit.siteUrl} target="_blank" rel="noopener noreferrer">{credit.site}</a> : sourceLabel(source)}</span>}
       </div>
     </li>
-  );
-}
-
-function MatchLine({ m }: { m: NonNullable<FoundJob["match"]> }) {
-  return (
-    <details className="text-sm">
-      <summary className="cursor-pointer">
-        <span className="pill">{MATCH_LABEL[m.level]}</span>
-        {m.to_check > 0 && <span className="hint"> · {m.to_check} to check</span>}
-        <span className="hint"> · why</span>
-      </summary>
-      <dl className="mt-2 grid grid-cols-[auto_auto_1fr] gap-x-3 gap-y-1">
-        {m.criteria.map((c) => (
-          <div key={c.topic} className="contents">
-            <dt className="font-medium">{c.topic}</dt>
-            <dd className={c.result === "misses" ? "text-bad" : c.result === "meets" ? "text-ok" : "hint"}>{RESULT[c.result]}</dd>
-            <dd className="hint">{c.note}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="hint text-xs mt-1">Based only on what the posting and your approved preferences state. It does not predict interviews or offers.</p>
-    </details>
   );
 }

@@ -7,8 +7,10 @@ import { createRequestAction, importAction } from "@/app/jobs/[id]/actions";
  * Route A: the candidate copies a request into their own AI app and pastes the answer back.
  * Each request is saved first, with exactly the facts chosen here; the reply must name it.
  */
-export function HandoffPanel({ jobId, company, facts, hasName }: {
+export function HandoffPanel({ jobId, company, facts, hasName, back, next }: {
   jobId: string; company: string; facts: Pick<Fact, "id" | "text">[]; hasName: boolean;
+  /** Where to go if the reply cannot be imported, and once it is. The job's page when not given. */
+  back?: string; next?: string;
 }) {
   const [selected, setSelected] = useState<string[]>(facts.map((f) => f.id));
   const [includeContact, setIncludeContact] = useState(false);
@@ -93,6 +95,8 @@ export function HandoffPanel({ jobId, company, facts, hasName }: {
 
       <form action={importAction} className="card space-y-3">
         <input type="hidden" name="job_id" value={jobId} />
+        {back && <input type="hidden" name="back" value={back} />}
+        {next && <input type="hidden" name="next" value={next} />}
         <div>
           <label htmlFor="provider" className="label">Which app did you use? (optional)</label>
           <select id="provider" name="provider" className="select" defaultValue="">

@@ -1,7 +1,7 @@
 "use server";
 import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
-import { deleteJob, updateJob } from "@/lib/services/applications";
+import { deleteJob, getJobWithApplication, moveStage, updateJob } from "@/lib/services/applications";
 import { approveDocument, createHandoffRequest, importExternalResult, runAssessment, setDocumentUsed } from "@/lib/services/documents";
 import { resetDraftMessage, saveDraftMessage } from "@/lib/services/prep";
 import { UserError } from "@/lib/services/types";
@@ -10,6 +10,12 @@ async function ctx() {
   const { supabase, user } = await requireUser();
   return { supabase, userId: user.id };
 }
+
+/** Back to the Hunt page when the form came from there, otherwise to the job. */
+const backTo = (fd: FormData, jobId: string, field = "back") => {
+  const b = String(fd.get(field) ?? "");
+  return b.startsWith("/hunt?") ? b : `/jobs/${jobId}`;
+};
 
 export async function assessAction(formData: FormData) {
   const c = await ctx();
@@ -33,10 +39,13 @@ export async function importAction(formData: FormData) {
   const c = await ctx();
   const jobId = String(formData.get("job_id"));
   let message = "Imported as a draft. Review each change below before approving.";
-  await runAction(`/jobs/${jobId}`, () => message, async () => {
+  await runAction(backTo(formData, jobId), () => message, async () => {
     const outcome = await importExternalResult(c, jobId, String(formData.get("result") ?? ""), String(formData.get("provider") ?? ""));
     if (outcome === "already_imported") message = "This reply was already imported. Its drafts are below.";
-  });
+    // As after a Hunt Agent run: a Saved job with drafts to review is Ready. Cards further along stay where they are.
+    const app = (await getJobWithApplication(c, jobId))?.application;
+    if (app?.stage === "saved") await moveStage(c, app.id, "preparing");
+  }, backTo(formData, jobId, "next"));
 }
 
 export async function approveDocAction(formData: FormData) {
@@ -45,7 +54,7 @@ export async function approveDocAction(formData: FormData) {
   const accepted = formData.getAll("accept").map((v) => Number(v)).filter((n) => Number.isInteger(n));
   const edited = formData.get("text");
   let message = "Approved. You can download it below.";
-  await runAction(`/jobs/${jobId}`, () => message, async () => {
+  await runAction(backTo(formData, jobId), () => message, async () => {
     const outcome = await approveDocument(c, String(formData.get("doc_id")), accepted, typeof edited === "string" ? edited : undefined);
     if (outcome === "needs_review") message = "Your edit was saved but raised new checks. Review them below, then approve again.";
   });
@@ -55,7 +64,7 @@ export async function documentUseAction(formData: FormData) {
   const c = await ctx();
   const jobId = String(formData.get("job_id"));
   const used = formData.get("used") === "yes";
-  await runAction(`/jobs/${jobId}`, used ? "Marked as used in your application." : "No longer marked as used.", () =>
+  await runAction(backTo(formData, jobId), used ? "Marked as used in your application." : "No longer marked as used.", () =>
     setDocumentUsed(c, String(formData.get("doc_id")), used));
 }
 

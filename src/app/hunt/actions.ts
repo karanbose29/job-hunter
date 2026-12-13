@@ -1,13 +1,17 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
+import { runAction } from "@/lib/action";
 import { isProvider } from "@/lib/ai/providers";
-import { huntFailure, prepareApplicationPackage, runBatchHunt, type BatchSummary, type PackageResult } from "@/lib/services/hunt";
-import { confirmInferredAnswer as confirmAnswer } from "@/lib/services/prep";
+import { getJobWithApplication, moveStage } from "@/lib/services/applications";
+import { huntFailure, prepareApplicationPackage, resolveQuestions, runBatchHunt, type BatchSummary, type PackageResult } from "@/lib/services/hunt";
+import { confirmInferredAnswer as confirmAnswer, listAnswers } from "@/lib/services/prep";
+import { dismissFound, saveFound } from "@/lib/services/sources";
+import { UserError, type Ctx, type Stage } from "@/lib/services/types";
 
 /**
- * Server actions for the Hunt page (not built yet). They return results instead of redirecting,
- * so the page can show progress and what was prepared.
+ * Server actions for the Hunt page. Those its buttons call return results instead of redirecting,
+ * so the page can show progress; those its forms post to go back to the page with a message.
  */
 export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: string; status: number };
 
@@ -43,13 +47,69 @@ export async function runBatchAction(limit?: number): Promise<ActionResult<Batch
   return r;
 }
 
-/** The candidate checked an agent's draft answer (and maybe edited it): it becomes their own. */
+/** The candidate checked an answer (and maybe edited it): an agent's draft becomes their own. */
 export async function confirmInferredAnswer(answerId: string, editedText: string): Promise<ActionResult<null>> {
   const c = await ctx();
   const r = await attempt(async () => {
     await confirmAnswer(c, String(answerId), String(editedText ?? ""));
     return null;
   });
-  if (r.ok) revalidatePath("/answers");
+  if (r.ok) {
+    revalidatePath("/answers");
+    revalidatePath("/hunt");
+  }
   return r;
+}
+
+/** Put a matched posting on the tracker, so it can be prepared. Saving it twice returns the same job. */
+export async function trackFoundAction(foundId: string): Promise<ActionResult<{ jobId: string }>> {
+  const c = await ctx();
+  return attempt(async () => ({ jobId: (await saveFound(c, String(foundId))).job.id }));
+}
+
+/** Which of the form's questions the candidate already has answers to, so a run is used only for new ones. */
+export async function checkQuestionsAction(questions: string[]): Promise<ActionResult<{ known: number; pending: number; fresh: string[] }>> {
+  const c = await ctx();
+  return attempt(async () => {
+    const list = Array.isArray(questions) ? questions.filter((q): q is string => typeof q === "string").slice(0, 20) : [];
+    const r = resolveQuestions(list, await listAnswers(c));
+    return { known: r.known.length, pending: r.pending.length, fresh: r.fresh };
+  });
+}
+
+const id = (fd: FormData, k: string) => String(fd.get(k) ?? "");
+const MATCHES = "/hunt?view=matches";
+
+/** The job's card, if it is still in the stage the page showed; another tab may have moved it on. */
+async function cardIn(c: Ctx, jobId: string, stage: Stage): Promise<string> {
+  const app = (await getJobWithApplication(c, jobId))?.application;
+  if (app?.stage !== stage) throw new UserError("That job has moved on. Find it on Track.");
+  return app.id;
+}
+
+/** Prepare by hand: put the job on the tracker if needed, then open the copy-and-paste panel for it. */
+export async function startHandoffAction(fd: FormData) {
+  const c = await ctx();
+  let jobId = id(fd, "job_id");
+  await runAction(MATCHES, "Copy the request below into your AI app, then paste its reply.", async () => {
+    if (!jobId) jobId = (await saveFound(c, id(fd, "found_id"))).job.id;
+  }, undefined, () => `${MATCHES}&job=${encodeURIComponent(jobId)}`);
+}
+
+/** Take a job out of the queue: an unsaved match is hidden, a saved job is archived. Both can be undone where the message says. */
+export async function skipMatchAction(fd: FormData) {
+  const c = await ctx();
+  const jobId = id(fd, "job_id");
+  await runAction(MATCHES, jobId ? "Archived. You can reopen it from Archive on Track." : "Skipped. You can show it again from Hidden on Find jobs.", async () => {
+    if (!jobId) return dismissFound(c, id(fd, "found_id"), true);
+    await moveStage(c, await cardIn(c, jobId, "saved"), "closed", "withdrawn", "Skipped on the Hunt page");
+  });
+}
+
+/** The candidate says they applied. The card moves to Applied on Track, dated now. */
+export async function markAppliedAction(fd: FormData) {
+  const c = await ctx();
+  await runAction("/hunt?view=ready", "Marked as applied. Find it in Applied on Track.", async () => {
+    await moveStage(c, await cardIn(c, id(fd, "job_id"), "preparing"), "applied");
+  });
 }

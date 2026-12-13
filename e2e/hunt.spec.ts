@@ -1,0 +1,140 @@
+import { readFileSync } from "node:fs";
+import { createClient } from "@supabase/supabase-js";
+import { expect, test } from "@playwright/test";
+import { env, newUser, signIn } from "./helpers";
+
+const opts = { auth: { persistSession: false } };
+const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_TEST_SECRET_KEY, opts);
+const FACT = "Owned the merchant onboarding roadmap and cut onboarding time from 9 days to 4 days";
+
+/** A candidate with an approved profile, one strong match from a feed and one answer the agent drafted. */
+async function candidate(titles: string[]) {
+  const u = await newUser();
+  const client = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, opts);
+  const { data } = await client.auth.signInWithPassword(u);
+  const user_id = data.user!.id;
+  const ok = <T,>(r: { data: T; error: unknown }) => { expect(r.error).toBeNull(); return r.data; };
+  const pv = ok(await admin.from("profile_versions").insert({
+    user_id, version: 1, status: "approved", approved_at: new Date().toISOString(), preferences: {},
+    data: { full_name: "Asha Example", headline: "Zeppelin Pilot", location: "Pune", skills: ["SQL"], facts: [{ id: "F3", kind: "achievement", text: FACT }] },
+  }).select("id").single())!;
+  // Delivered just now, so opening the page adds nothing from a local company list.
+  ok(await admin.from("catalog_deliveries").upsert({ user_id, profile_version: pv.id, delivered_at: new Date().toISOString() }));
+  const src = ok(await admin.from("job_sources").insert({ user_id, provider: "rss", board: "e2e-feed", company: "E2E feed", feed_url: "https://feeds.example.com/e2e" }).select("id").single())!;
+  ok(await admin.from("found_jobs").insert(titles.map((title, i) => ({
+    user_id, source_id: src.id, external_id: `e-${i}`, title, company: "Acme Pay", location: "Pune", url: "https://jobs.example.com/1", summary: "Own merchant onboarding.",
+    match_level: "meets", match_profile_version: pv.id,
+    match: { method: "preferences_v1", level: "meets", criteria: [{ topic: "Role", result: "meets", note: "The title matches." }], to_check: 0, skills: ["SQL"] },
+  }))));
+  ok(await admin.from("saved_answers").insert({ user_id, question: "Have you built onboarding flows?", answer: "Yes, for merchants.", fact_ids: ["F3"], confidence: "inferred" }));
+  return { u, client };
+}
+
+test("a match is prepared by hand, reviewed, confirmed and marked as applied", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const { u, client } = await candidate(["Head of Onboarding", "Product Lead"]);
+  await signIn(page, u);
+  await expect(page).toHaveURL(/\/hunt$/); // Hunt is where signed-in candidates start
+  const views = page.getByRole("navigation", { name: "Hunt views" });
+  await expect(views.getByRole("link", { name: "Today's Matches 2" })).toHaveAttribute("aria-current", "page");
+  const card = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Head of Onboarding" }) });
+  await expect(card).toContainText("RSS alert");
+  await expect(card).toContainText("Matches your preferences");
+  await expect(card).toContainText(/Why it matches:\s*SQL/);
+
+  await page.getByRole("button", { name: "Skip Product Lead" }).click();
+  await expect(page.getByText("Skipped.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Product Lead" })).toHaveCount(0);
+
+  await test.step("prepare with the candidate's own AI app", async () => {
+    await card.getByRole("button", { name: "Prepare Package for Head of Onboarding" }).click();
+    await expect(page.getByRole("heading", { name: "Prepare Head of Onboarding at Acme Pay" })).toBeVisible();
+    await page.getByRole("button", { name: "Create request" }).click();
+    const request = await page.getByLabel("Request for your AI app").inputValue();
+    const request_id = request.match(/[0-9a-f]{8}-[0-9a-f-]{27}/)![0];
+    const reply = { ...JSON.parse(readFileSync("fixtures/sample-ai-reply.json", "utf8")), request_id };
+    await page.getByLabel("Paste the reply").fill(JSON.stringify(reply));
+    await page.getByRole("button", { name: "Check and import" }).click();
+    await expect(page).toHaveURL(/\/hunt\?view=ready&job=/);
+  });
+
+  const review = page.getByRole("article", { name: "Head of Onboarding" });
+  await test.step("approve the cover note, then download and copy it", async () => {
+    await expect(review).toContainText("Before you apply: approve 2 drafts and check 1 drafted answer.");
+    await expect(review.getByRole("checkbox", { checked: true })).toHaveCount(0); // nothing is ticked for them
+    await review.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page).toHaveURL(/\/hunt\?view=ready&job=/);
+    await expect(review.getByRole("link", { name: "Download Word (.docx)" })).toHaveAttribute("href", /\/jobs\/.+\/documents\/.+format=docx/);
+    await review.getByRole("button", { name: "Copy text" }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("excited to apply");
+  });
+
+  await test.step("confirming an edited drafted answer makes it verified", async () => {
+    const answer = review.getByRole("listitem").filter({ hasText: "Have you built onboarding flows?" });
+    await expect(answer).toContainText("AI Inferred: Review");
+    await expect(answer.getByRole("button", { name: "Copy answer" })).toHaveCount(0);
+    await answer.getByRole("textbox").fill("Yes: merchant onboarding, from 9 days to 4.");
+    await answer.getByRole("button", { name: "Confirm & Save to Memory" }).click();
+    await expect(answer).toContainText("Verified");
+    await expect(answer.getByRole("button", { name: "Copy answer" })).toBeVisible();
+    await expect(review).toContainText("Before you apply: approve 1 draft.");
+    const row = await client.from("saved_answers").select("answer, confidence").single();
+    expect(row.data).toEqual({ answer: "Yes: merchant onboarding, from 9 days to 4.", confidence: "verified" });
+  });
+
+  await test.step("mark as applied moves the card on Track", async () => {
+    await expect(review.getByRole("button", { name: "Open Employer Application" })).toBeVisible();
+    await review.getByRole("button", { name: "Mark as Applied" }).click();
+    await expect(page.getByText("Marked as applied.", { exact: false })).toBeVisible();
+    await expect(page.getByText("Nothing to review yet.")).toBeVisible();
+    await views.getByRole("link", { name: "Pipeline" }).click();
+    await expect(page.getByRole("link", { name: "Applied 1" })).toBeVisible();
+    await page.getByRole("link", { name: "Open Track" }).click();
+    await expect(page.getByRole("region", { name: /^Applied/ })).toContainText("Head of Onboarding");
+    const row = await client.from("applications").select("stage, applied_at").single();
+    expect(row.data).toMatchObject({ stage: "applied", applied_at: expect.any(String) });
+  });
+});
+
+test("with a connected key: runs left, batch results and clear failures", async ({ page }) => {
+  test.skip(env.BYOK_ENABLED !== "1", "Needs candidates' own keys turned on (BYOK_ENABLED=1 in .env.local).");
+  const { u, client } = await candidate(["Head of Onboarding", "Product Lead"]);
+  const key = await client.rpc("upsert_user_ai_connection", { p_provider: "gemini", p_api_key: "synthetic-e2e-key-not-real", p_key_hint: "...real", p_default_model: "gemini-3.5-flash-lite" });
+  expect(key.error).toBeNull();
+  await admin.from("user_ai_connections").update({ is_valid: true, verified_at: new Date().toISOString() }).eq("key_hint", "...real");
+  // The provider is never called: the app's own endpoint is stood in for.
+  let reply: { status: number; json: object } = { status: 200, json: {} };
+  const sent: object[] = [];
+  await page.route("**/api/hunt/prepare", async (route) => { sent.push(route.request().postDataJSON()); await route.fulfill(reply); });
+
+  await signIn(page, u);
+  const agent = page.getByRole("region", { name: "Hunt Agent" });
+  await expect(agent).toContainText("Gemini 3.5 Flash-Lite");
+  await expect(agent).toContainText("25 of 25 runs left this month");
+  const run = agent.getByRole("button", { name: "Run Hunt on Top 2 Matches" });
+
+  reply = { status: 429, json: { error: "You have used all 25 agent runs for this month." } };
+  await run.click();
+  await expect(agent.getByRole("alert")).toContainText("all 25 agent runs");
+  expect(sent.at(-1)).toEqual({ batchLimit: 5 });
+
+  const id = "11111111-1111-4111-8111-111111111111";
+  const item = (title: string) => ({ foundJobId: title, title, company: "Acme Pay" });
+  reply = { status: 200, json: { processed: 2, succeeded: 1, skippedQuota: 0, fallbackHandoff: 0, errors: [], items: [
+    { ...item("Head of Onboarding"), outcome: "prepared", jobId: id }, { ...item("Product Lead"), outcome: "error", message: "Your AI provider is busy." },
+  ] } };
+  await run.click();
+  await expect(agent).toContainText("1 of 2 prepared. Nothing has been sent");
+  await expect(agent.getByRole("link", { name: "Review Head of Onboarding" })).toHaveAttribute("href", `/hunt?view=ready&job=${id}`);
+  await expect(agent).toContainText("Your AI provider is busy.");
+  await expect(agent.getByRole("alert")).toHaveCount(0);
+
+  // One job whose provider call fails: it is saved, stays in the queue and can be prepared by hand.
+  reply = { status: 422, json: { error: "Your AI provider rejected the key.", kind: "auth" } };
+  await page.getByRole("button", { name: "Prepare Package for Product Lead" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "rejected the key" })).toContainText("Check your AI key");
+  const saved = await client.from("jobs").select("id").eq("title", "Product Lead").single();
+  expect(sent.at(-1)).toEqual({ jobId: saved.data!.id });
+  await page.getByRole("link", { name: "Prepare it with your own AI app instead" }).click();
+  await expect(page.getByRole("heading", { name: "Prepare Product Lead at Acme Pay" })).toBeVisible();
+});

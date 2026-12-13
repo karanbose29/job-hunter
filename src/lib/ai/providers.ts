@@ -69,5 +69,13 @@ export function modelAllowed(provider: Provider, model: string): boolean {
   return info.anyModel ? true : info.models.some((m) => m.id === model);
 }
 
+/** "Gemini 3.5 Flash-Lite", "OpenAI GPT-6 Luna": the connected provider and model as the candidate sees them. */
+export function engineName(provider: Provider, model: string): string {
+  const plain = (s: string) => s.replace(/ \(.*\)$/, "");
+  const maker = plain(PROVIDER_INFO[provider].label);
+  const name = plain(PROVIDER_INFO[provider].models.find((m) => m.id === model)?.label ?? model);
+  return name.startsWith(maker) ? name : `${maker} ${name}`;
+}
+
 /** What the page shows instead of the key: the last four characters. */
 export const keyHint = (apiKey: string) => "..." + apiKey.trim().slice(-4);
