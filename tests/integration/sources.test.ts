@@ -105,6 +105,9 @@ describe("B2 sources", () => {
     await checkSource(A, s.id, serve(leverPostings(120, "pg")));
     const seen = new Set<string>();
     let page = await listFound(A, { source: s.id });
+    expect(page.rows).toHaveLength(50);
+    // Only a short summary is kept per posting, so a page of the list never carries full descriptions.
+    expect(page.rows.every((r) => r.summary.length <= 600 && !("description" in r) && !("details" in r))).toBe(true);
     for (;;) {
       page.rows.forEach((r) => seen.add(r.id));
       if (!page.older) break;

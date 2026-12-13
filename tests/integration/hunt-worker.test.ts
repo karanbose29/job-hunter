@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { parseImportedResult } from "@/lib/ai/handoff";
 import { addJob } from "@/lib/services/applications";
 import { listDocuments } from "@/lib/services/documents";
-import { getAgentQuota, prepareApplicationPackage, type HuntDeps } from "@/lib/services/hunt";
+import { getAgentQuota, prepareApplicationPackage, runBatchHunt, type HuntDeps } from "@/lib/services/hunt";
 import { addInferredAnswer, confirmInferredAnswer, listAnswers, saveAnswer } from "@/lib/services/prep";
 import type { Ctx } from "@/lib/services/types";
 
@@ -188,5 +188,39 @@ describe("one job end to end", () => {
       expect(req.data?.job_id).toBe(job.id);
     }
     expect((await getAgentQuota(A)).runs).toBe(3);
+  });
+});
+
+describe("batch", () => {
+  it("retries a job whose provider call failed, and leaves out prepared and handed-off ones", async () => {
+    await setRuns(A.userId, 0, thisMonth());
+    const pv = await admin.from("profile_versions").select("id").eq("user_id", A.userId).single();
+    const src = await admin.from("job_sources").insert({ user_id: A.userId, provider: "lever", board: "batch-test", company: "Batch Co" }).select("id").single();
+    if (src.error) throw src.error;
+    const found = await admin.from("found_jobs").insert({
+      user_id: A.userId, source_id: src.data.id, external_id: "b-1", title: "Product Manager", company: "Batch Co", url: "https://jobs.lever.co/batch-test/b-1",
+      summary: "Own onboarding.", match_level: "meets", match_profile_version: pv.data!.id, match: { level: "meets", criteria: [], to_check: 0 },
+    });
+    if (found.error) throw found.error;
+    const { ByokProviderError } = await import("@/lib/ai/byok-router");
+    const { saveFound } = await import("@/lib/services/sources");
+    const key = { provider: "gemini" as const, key_hint: "...abcd", default_model: "m", is_valid: true, verified_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+    const offline = async () => { throw new Error("no board in tests"); };
+    const base: HuntDeps = { enabled: () => true, anon, cronSecret: CRON, saveFound: (c, id) => saveFound(c, id, offline as never) };
+
+    const failed = await runBatchHunt(A, {}, { ...base, listAiConnections: async () => [key], complete: vi.fn(async () => { throw new ByokProviderError("upstream", 503, "HTTP 503"); }) });
+    expect(failed).toMatchObject({ processed: 1, succeeded: 0 });
+    expect(failed.errors).toHaveLength(1);
+
+    // It already has a handoff request (made for the failed call), so without a key there is nothing new to make.
+    expect((await runBatchHunt(A, {}, { ...base, listAiConnections: async () => [] })).processed).toBe(0);
+
+    const raw = readFileSync("fixtures/sample-ai-reply.json", "utf8");
+    const working: HuntDeps = { ...base, listAiConnections: async () => [key], complete: vi.fn(async () => ({ provider: "gemini" as const, model: "m", raw, parsed: parseImportedResult(raw) })) };
+    expect(await runBatchHunt(A, {}, working)).toMatchObject({ processed: 1, succeeded: 1 });
+    expect((await runBatchHunt(A, {}, working)).processed).toBe(0);
+    expect((await getAgentQuota(A)).runs).toBe(1);
+    const cards = await A.supabase.from("jobs").select("id").eq("company", "Batch Co");
+    expect(cards.data).toHaveLength(1);
   });
 });
