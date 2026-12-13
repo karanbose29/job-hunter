@@ -1,11 +1,11 @@
 # Handoff
 
-State as of 11 December 2026. The live site is https://job-hunter.tech, deployed from `main`.
+Newest state: AUDIT_STATUS.md, "Pre-launch status (13 Dec 2026)". The sections below record 11 and 12 December. The live site is https://job-hunter.tech, deployed from `main`.
 Three kinds of fact are kept apart here and in AUDIT_STATUS.md: **merged** (in `main`), **live**
 (deployed, with its migration applied to the live database) and **verified live** (someone used
 it on job-hunter.tech).
 
-## Live today (`main` at `0b909d6`, 6 of 10 migrations applied)
+## Live on 11 December 2026 (`main` at `0b909d6`)
 
 - The four submission features: CV upload (PDF, Word .docx/.doc, OpenDocument, RTF, text) and
   approved profile; tracking board; fit check and truthful preparation with the candidate's own

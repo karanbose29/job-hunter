@@ -33,7 +33,7 @@ Do not send Job Hunter mail through the Google account: it belongs to a differen
 
 `JOB_SOURCES_ENABLED=1` turns on job discovery (`/sources`) and the daily board re-check. **Set in Production since 12 Dec 2026** (a non-secret Config variable; not set for Preview). Without it `/sources` returns 404.
 
-`BYOK_ENABLED=1` shows "AI engine: bring your own key" on Settings, where a candidate connects their own Gemini, OpenAI, Anthropic or OpenRouter key. **Not set anywhere yet.** It needs migrations `20261214100000_hunt_agent_byok.sql`, `20261215100000_ai_connection_checks.sql` and (for Hunt Agent runs) `20261217100000_hunt_agent_runs.sql` and the same `CRON_SECRET` and database hash as alert emails. Without the flag the card is hidden, saving is refused, and the Hunt page prepares jobs only through the candidate's own AI app. Candidates' use is billed to them by their provider; Job Hunter holds no model key.
+`BYOK_ENABLED=1` shows "AI engine: bring your own key" on Settings, where a candidate connects their own Gemini, OpenAI, Anthropic or OpenRouter key. **Not set anywhere yet** (checked 13 Dec 2026; its migrations are live). Steps to turn it on: "Turning on own AI keys" below. It needs migrations `20261214100000_hunt_agent_byok.sql`, `20261215100000_ai_connection_checks.sql` and (for Hunt Agent runs) `20261217100000_hunt_agent_runs.sql` and the same `CRON_SECRET` and database hash as alert emails. Without the flag the card is hidden, saving is refused, and the Hunt page prepares jobs only through the candidate's own AI app. Candidates' use is billed to them by their provider; Job Hunter holds no model key.
 
 Email forwarding was removed on 13 Dec 2026, so `INBOUND_EMAIL_ENABLED` and `INBOUND_EMAIL_SECRET` are no longer read and can be deleted in Vercel, along with the webhook and the `inbound` domain in Resend and the `inbound.job-hunter.tech` records at GoDaddy. Alert channels need no new variables: they are part of `JOB_SOURCES_ENABLED=1`, and need migration `20261218100000_alert_channels.sql` before the code that uses it.
 
@@ -44,6 +44,20 @@ The landing page's match preview needs no new variables either: it is on with `J
 ### Chrome extension
 
 The extension in `extension/` is not deployed by Vercel; each person loads it into Chrome ([steps](../extension/README.md)). It needs no environment variable and no migration. Its side panel calls `GET /api/extension/ready-packages` and `POST /api/extension/mark-applied` with the candidate's normal session cookie, so row-level security applies as on the site. Those endpoints accept our own pages and the extension ids in `EXTENSION_ORIGINS` (`src/lib/same-origin.ts`). The id is fixed by the public `key` in the manifest; if a Chrome Web Store copy gets a different id, add it there and deploy first.
+
+### Turning on own AI keys
+
+Founder steps, for Step 10. No migration is needed.
+
+1. Vercel → project `job-hunter` → Settings → Environment Variables: add `BYOK_ENABLED` = `1`, **Production** only. `CRON_SECRET` must already be there; keys cannot be read without it.
+2. Redeploy production: a new variable does not reach a deployment that already exists. The landing page then says "Your AI key is stored encrypted" instead of "No AI key or card needed".
+3. Sign in to job-hunter.tech with a **synthetic** account that has an approved profile, and open Settings → "AI engine". The founder pastes their own key (a free Gemini key is enough: https://aistudio.google.com/apikey). It should show as connected with only its last four characters. Never paste a key into chat, a document or a screenshot.
+4. On Hunt, press "Prepare Package" on one match. Drafts should appear under Ready with nothing ticked, and the runs left should go from 25 to 24.
+5. Approve one line and the cover note. Check that the Chrome extension, set to Production, shows only those.
+6. Settings → Download export: it must not contain the key.
+7. Remove the key on Settings. "Prepare Package" should open the copy-and-paste panel again. Then delete the key at the provider too.
+
+If anything fails: remove `BYOK_ENABLED` and redeploy. The card disappears, and stored keys stay encrypted until their owner's account is deleted or the feature is turned on again and they are removed.
 
 ### DNS records at GoDaddy
 
@@ -61,17 +75,6 @@ The extension in `extension/` is not deployed by Vercel; each person loads it in
 1. Open a pull request into `main`. GitHub Actions runs lint, types, unit tests and the build, then the database and browser tests against a throwaway local Supabase (`.github/workflows/ci.yml`). Vercel builds a preview and adds its own check.
 2. If the change includes a migration, dry-run it, get the founder's go-ahead, apply it (below), then merge. A pull request that says the migration is not backward-compatible must be merged within minutes of applying it.
 3. Merge when all checks pass. Vercel deploys `main` to job-hunter.tech within about a minute. Check `https://job-hunter.tech/health` shows the new `version`.
-
-### Releasing the closure stack (#14 to #19)
-
-Four migrations wait: `20261211140000` (R1), `20261211150000` (R2), `20261211160000` (R4), `20261211170000` (R5). Two of them (R2, R4) make the code that is live today stop working for uploads and deletion, so do it in one sitting:
-
-1. `npx supabase db push --remote --dry-run`: lists exactly those four.
-2. With the founder's go-ahead: `npx supabase db push --remote --yes`, then `npx supabase migration list --remote` shows all ten applied.
-3. Merge #14, #15, #16, #17, #18 and #19 in that order (each is based on the one before; after a merge, GitHub retargets the next one to `main`). CI runs again on each.
-4. After the last deploy: `/health` is ok with the new version; upload a synthetic CV; then the hosted reviewer journey (REVIEWER_JOURNEY.md).
-
-**Rolling back code:** Vercel → Deployments → promote the previous production deployment. Do this only together with the database: the new migrations are not reversible by a script, and the old code does not work with R2 and R4 applied. If something is wrong after step 2, fix forward.
 
 ### Changing the database
 
@@ -174,7 +177,7 @@ CV text is extracted in a worker thread (`src/lib/cv/parse-worker.mjs`, which lo
 
 ## Alert emails (B4)
 
-Built and off. The in-app Alerts page works without any of this. Steps 1, 3 (`CRON_SECRET` only) and 4 were done on 12 Dec 2026 for the board re-check. To send alert emails, what remains is step 2 and the rest of step 3 (`RESEND_API_KEY`, `APP_URL`, `ALERTS_EMAIL_ENABLED=1`), with the founder's approval, then a redeploy:
+Built and off. The in-app Notify me page (`/alerts`) works without any of this. Steps 1, 3 (`CRON_SECRET` only) and 4 were done on 12 Dec 2026 for the board re-check. To send alert emails, what remains is step 2 and the rest of step 3 (`RESEND_API_KEY`, `APP_URL`, `ALERTS_EMAIL_ENABLED=1`), with the founder's approval, then a redeploy:
 
 1. **Database secret.** Generate a secret of at least 32 characters (for example `openssl rand -hex 32`). In the Supabase SQL editor run `insert into public.alert_cron_keys (key_hash) values (extensions.digest('<secret>', 'sha256'));`. The app holds no all-access database key; this secret unlocks only `claim_alert_digests` and `record_alert_delivery`.
 2. **Resend key.** Create a separate **sending-only** Resend API key for alerts (not the Supabase SMTP key).
@@ -191,7 +194,7 @@ Each run sends at most 50 emails, inside Resend's free daily limit. Rotate the s
 
 ## Jobs for you (company list)
 
-Migration `20261213100000_job_catalog.sql` adds `catalog_companies` (52 companies checked on 12 Dec 2026 to have open roles in India on Greenhouse, Lever, Ashby or SmartRecruiters), `catalog_jobs` (their open postings, public job-ad data) and `catalog_deliveries` (per candidate, when jobs were last delivered). The same daily run reads companies not read for 20 hours, 12 at a time for up to 25 seconds, with each posting's text (migration `20261213120000_catalog_details.sql`, up to 6,000 characters, for the skills check; all 52 took about 15 seconds in a local run), then delivers to candidates due for up to 8 seconds. A candidate also gets a delivery when they open Find jobs (approving a profile leads there), at most hourly unless their profile changes. Only the first delivery for a newly approved profile makes the page wait; the hourly top-up runs after the page is sent (Next.js `after`), and shows on the next visit. If no company has been read for 26 hours (the daily run failed or has not run yet), opening Find jobs reads the list after the page is sent, up to 20 seconds, using `CRON_SECRET` on the server.
+Migration `20261213100000_job_catalog.sql` adds `catalog_companies` (52 companies checked on 12 Dec 2026 to have open roles in India on Greenhouse, Lever, Ashby or SmartRecruiters), `catalog_jobs` (their open postings, public job-ad data) and `catalog_deliveries` (per candidate, when jobs were last delivered). The same daily run reads companies not read for 20 hours, 12 at a time for up to 25 seconds, with each posting's text (migration `20261213120000_catalog_details.sql`, up to 6,000 characters, for the skills check; all 52 took about 15 seconds in a local run), then delivers to candidates due for up to 8 seconds. One candidate's failure does not stop the others: the run's answer counts `candidates_skipped` (account or profile gone meanwhile) and `candidates_failed` (logged as `[catalog delivery failed]` with the step and error code only, and tried again the next day). A candidate also gets a delivery when they open Find jobs (approving a profile leads there), at most hourly unless their profile changes. Only the first delivery for a newly approved profile makes the page wait; the hourly top-up runs after the page is sent (Next.js `after`), and shows on the next visit. If no company has been read for 26 hours (the daily run failed or has not run yet), opening Find jobs reads the list after the page is sent, up to 20 seconds, using `CRON_SECRET` on the server.
 
 A posting is delivered when its title contains a wanted role as a phrase (from the approved preferences, or the profile headline when none are chosen), or has every word of the role and mentions at least three of the candidate's skills (shown as related); its place must be theirs or remote anywhere (eligibility shown as one to check), and nothing may rule it out. Their own place comes first, then the most skills. At most 200 a delivery and 500 open unsaved ones. Delivered postings land in the candidate's `found_jobs` (`from_catalog = true`), where saving, hiding, matching and alerts already work.
 

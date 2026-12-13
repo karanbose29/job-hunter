@@ -1,6 +1,6 @@
 # Job Hunter
 
-A private workspace that helps job candidates prepare truthful applications, with their own AI app, and keep track of them. It does not search job boards or apply for you (yet: see the roadmap).
+A private workspace that helps job candidates prepare truthful applications, with their own AI app or AI key, and keep track of them. It finds jobs on public job boards and feeds; it never scrapes LinkedIn or Naukri and never applies for you.
 
 Live at **https://job-hunter.tech**.
 
@@ -12,7 +12,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the vision, target users and phased s
 
 ## What works today
 
-Sign up (with password reset), upload a CV and approve your profile, track applications on a board, edit or delete jobs, check fit against a pasted job description, prepare truthful CV wording with your own AI app (with claim checks), download approved documents as Word files, confirm applications made on employer sites, and export or delete all your data. See [docs/PRODUCT_SCOPE.md](docs/PRODUCT_SCOPE.md) for status and [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) for what is tested.
+Sign up (with password reset), upload a CV and approve your profile, track applications on a board, edit or delete jobs, check fit against a pasted job description, find jobs matched to your profile, prepare truthful CV wording with your own AI app (with claim checks), copy approved wording into employer forms with a Chrome extension, download approved documents as Word files, confirm applications made on employer sites, and export or delete all your data. See [docs/PRODUCT_SCOPE.md](docs/PRODUCT_SCOPE.md) for status and [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) for what is tested.
 
 ## Run it locally
 
