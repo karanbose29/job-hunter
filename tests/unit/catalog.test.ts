@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { boardUrl, fetchBoard, fetchDescription, parseSmartRecruiters, type Fetcher } from "@/lib/sources/boards";
-import { deliveryDue, detailRows, pickForCandidate, shortlist, titleHasRole, type CatalogInputs } from "@/lib/services/catalog";
+import { deliveryDue, detailRows, pickForCandidate, runCatalog, shortlist, titleHasRole, type CatalogInputs } from "@/lib/services/catalog";
 import { hasRoles, rolesFor } from "@/lib/fit/match";
 
 const respond = (body: unknown, url: string, status = 200) =>
@@ -146,5 +146,35 @@ describe("deliveryDue", () => {
   it("is fresh within the hour and stale after it (the top-up runs after the page is sent)", () => {
     expect(deliveryDue({ profile_version: "pv-2", delivered_at: "2026-12-13T09:30:00Z" }, "pv-2", now)).toBe("fresh");
     expect(deliveryDue({ profile_version: "pv-2", delivered_at: "2026-12-13T08:59:00Z" }, "pv-2", now)).toBe("stale");
+  });
+});
+
+describe("Scheduled delivery", () => {
+  it("reaches the candidates behind a full page of failing ones, trying each failing one once", async () => {
+    const failing = Array.from({ length: 25 }, (_, i) => `bad-${i}`);
+    const delivered: string[] = [];
+    const tried: string[] = [];
+    // Like the database: only a recorded delivery takes a candidate off the due list.
+    const rpc = async (fn: string, args: { p_user: string; p_limit: number }) => {
+      if (fn === "cron_catalog_due") {
+        return { data: [...failing, "good-1", "good-2"].filter((u) => !delivered.includes(u)).slice(0, args.p_limit).map((user_id) => ({ user_id })), error: null };
+      }
+      if (fn === "cron_catalog_inputs") {
+        tried.push(args.p_user);
+        if (args.p_user.startsWith("bad")) return { data: null, error: { code: "57014", message: "canceling statement" } };
+        return { data: { profile_version: "v", data: { full_name: "Synthetic Candidate" }, preferences: {}, postings: [] }, error: null };
+      }
+      delivered.push(args.p_user);
+      return { data: 3, error: null };
+    };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const r = await runCatalog({ anon: { rpc } as never, secret: "s", readBudgetMs: 0, deliverBudgetMs: 5_000 });
+      expect(r).toMatchObject({ candidates: 27, candidates_failed: 25, candidates_skipped: 0, delivered: 6 });
+      expect(tried).toEqual([...failing, "good-1", "good-2"]);
+      expect(log).toHaveBeenCalledTimes(25);
+    } finally {
+      log.mockRestore();
+    }
   });
 });

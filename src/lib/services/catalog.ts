@@ -180,19 +180,29 @@ export async function fillCatalogIfStale(ctx: Ctx, anon: SupabaseClient, secret:
   return true;
 }
 
-export type CatalogRunResult = { companies: number; companies_failed: number; jobs_added: number; candidates: number; delivered: number };
+export type CatalogRunResult = {
+  companies: number; companies_failed: number; jobs_added: number;
+  /** Candidates tried. Skipped: their account or approved profile went away meanwhile. Failed: logged, tried again the next day. */
+  candidates: number; candidates_skipped: number; candidates_failed: number;
+  delivered: number;
+};
 
 type Claimed = { company_id: string; provider: FeedProvider; board: string; company: string };
 type Run = { anon: SupabaseClient; secret: string; fetcher?: Fetcher; now?: () => number };
 
+/** Candidates asked for at a time, and the most cron_catalog_due gives in one call. */
+const DUE_BATCH = 10;
+const DUE_MAX = 200;
+
 /**
  * The scheduled part: read the companies due (not read for 20 hours), a few at a time, until
  * `readBudgetMs` has passed; then deliver to candidates due until `deliverBudgetMs` more has
- * passed. What is left over is first in line the next day. Public key and cron secret only.
+ * passed. What is left over is first in line the next day. One candidate's failure does not stop the
+ * others, and each is tried at most once a run. Public key and cron secret only.
  */
 export async function runCatalog(o: Run & { readBudgetMs?: number; deliverBudgetMs?: number; batch?: number }): Promise<CatalogRunResult> {
   const now = o.now ?? Date.now;
-  const out: CatalogRunResult = { companies: 0, companies_failed: 0, jobs_added: 0, candidates: 0, delivered: 0 };
+  const out: CatalogRunResult = { companies: 0, companies_failed: 0, jobs_added: 0, candidates: 0, candidates_skipped: 0, candidates_failed: 0, delivered: 0 };
   const readUntil = now() + (o.readBudgetMs ?? 20_000);
   while (now() < readUntil) {
     const claim = await o.anon.rpc("cron_claim_catalog", { p_secret: o.secret, p_limit: o.batch ?? 12 });
@@ -202,15 +212,26 @@ export async function runCatalog(o: Run & { readBudgetMs?: number; deliverBudget
     await Promise.all(companies.map((c) => readOne(o, c, out)));
   }
   const deliverUntil = now() + (o.deliverBudgetMs ?? 10_000);
+  // Tried in this run without a delivery being recorded: they stay due, at the front of the list,
+  // so ask for that many more and pass over them.
+  const undelivered = new Set<string>();
   while (now() < deliverUntil) {
-    const due = await o.anon.rpc("cron_catalog_due", { p_secret: o.secret, p_limit: 10 });
+    const due = await o.anon.rpc("cron_catalog_due", { p_secret: o.secret, p_limit: Math.min(DUE_BATCH + undelivered.size, DUE_MAX) });
     if (due.error) throw new Error("catalog due: " + due.error.message);
-    const users = ((due.data ?? []) as { user_id: string }[]).map((u) => u.user_id);
+    const users = ((due.data ?? []) as { user_id: string }[]).map((u) => u.user_id).filter((u) => !undelivered.has(u));
     if (users.length === 0) break;
     for (const user of users) {
       if (now() >= deliverUntil) break;
       out.candidates++;
-      out.delivered += await deliverOne(o, user);
+      try {
+        const added = await deliverOne(o, user);
+        if (added === null) { out.candidates_skipped++; undelivered.add(user); }
+        else out.delivered += added;
+      } catch (e) {
+        out.candidates_failed++;
+        undelivered.add(user);
+        console.error("[catalog delivery failed]", failureLabel(e));
+      }
     }
   }
   return out;
@@ -238,17 +259,33 @@ async function readOne(o: Run, c: Claimed, out: CatalogRunResult) {
   }
 }
 
-async function deliverOne(o: Run, user: string): Promise<number> {
+/** A database call that failed while delivering to one candidate. */
+class DeliveryError extends Error {
+  constructor(step: string, error: { code?: string; message: string }) {
+    // P0001 is our own "raise exception", always fixed text. Other messages can quote a row's values.
+    super(`${step}: ${error.code === "P0001" ? error.message : error.code || "no code"}`);
+  }
+}
+
+/** What went wrong, without personal data: other errors (a profile that does not parse) can quote it, so only their name is given. */
+const failureLabel = (e: unknown) => (e instanceof DeliveryError ? e.message : e instanceof Error ? e.name : "unknown");
+
+/**
+ * Deliver to one candidate. Returns how many jobs were added, or null when there is no longer
+ * anyone to deliver to: the account was deleted (or is being deleted), or the profile is gone.
+ */
+async function deliverOne(o: Run, user: string): Promise<number | null> {
   const inputs = await o.anon.rpc("cron_catalog_inputs", { p_secret: o.secret, p_user: user });
-  if (inputs.error) throw new Error("catalog inputs: " + inputs.error.message);
-  if (!inputs.data) return 0;
+  if (inputs.error) throw new DeliveryError("catalog inputs", inputs.error);
+  if (!inputs.data) return null;
   const d = inputs.data as CatalogInputs;
   const texts = await textsFor(shortlist(d), async (ids) => {
     const res = await o.anon.rpc("cron_catalog_details", { p_secret: o.secret, p_ids: ids });
-    if (res.error) throw new Error("load job text: " + res.error.message);
+    if (res.error) throw new DeliveryError("load job text", res.error);
     return (res.data ?? []) as { id: string; details: string }[];
   });
   const rec = await o.anon.rpc("cron_deliver_catalog_jobs", { p_secret: o.secret, p_user: user, p_profile_version: d.profile_version, p_items: pickForCandidate(d, texts) });
-  if (rec.error) throw new Error("deliver: " + rec.error.message);
+  if (rec.error && /profile not found|account is being deleted/.test(rec.error.message)) return null;
+  if (rec.error) throw new DeliveryError("deliver", rec.error);
   return rec.data as number;
 }

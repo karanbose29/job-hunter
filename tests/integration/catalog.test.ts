@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Fetcher } from "@/lib/sources/boards";
 import { deliverForMe, fillCatalogIfStale, runCatalog } from "@/lib/services/catalog";
 import { approveDraft, saveDraft, startManualDraft } from "@/lib/services/profile";
@@ -19,11 +19,14 @@ const anon = createClient(E.NEXT_PUBLIC_SUPABASE_URL, E.NEXT_PUBLIC_SUPABASE_ANO
 const SECRET = randomBytes(32).toString("hex");
 
 type U = { supabase: SupabaseClient; userId: string };
-async function makeUser(): Promise<U> {
+const made: string[] = [];
+/** With `id`, the candidate gets that user id. */
+async function makeUser(id?: string): Promise<U> {
   const email = `test-${randomUUID()}@example.test`;
   const password = randomUUID();
-  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+  const { data, error } = await admin.auth.admin.createUser({ id, email, password, email_confirm: true });
   if (error) throw error;
+  made.push(data.user.id);
   const supabase = createClient(E.NEXT_PUBLIC_SUPABASE_URL, E.NEXT_PUBLIC_SUPABASE_ANON_KEY, { auth: { persistSession: false } });
   const s = await supabase.auth.signInWithPassword({ email, password });
   if (s.error) throw s.error;
@@ -53,6 +56,30 @@ async function onlyOursDue() {
 }
 /** The candidate's delivered jobs from the synthetic company (the local list may hold many real ones too). */
 const ours = async (u: U) => ((await u.supabase.from("found_jobs").select("*").eq("user_id", u.userId).eq("company", NAME).order("external_id")).data ?? []) as FoundJob[];
+/** An id that sorts first, so the candidate leads the due list (never delivered first, then by id) however many others are due. */
+const firstId = () => `00000000-${randomUUID().slice(9)}`;
+type Rpc = { data: unknown; error: { code?: string; message: string } | null };
+/**
+ * The scheduled delivery, to the given candidates only. The local database is shared with test
+ * files running at the same time, and a delivery to one of their candidates changes what that
+ * file sees. The due list is the real one, with everyone else left out. `before` runs ahead of
+ * each call about a candidate and may answer it instead.
+ */
+async function deliverTo(users: U[], before?: (fn: string, user: string) => Promise<Rpc | void>) {
+  const mine = new Set(users.map((u) => u.userId));
+  const tried: string[] = [];
+  const rpc = async (fn: string, args: Record<string, unknown>): Promise<Rpc> => {
+    if (fn === "cron_catalog_due") {
+      const res = await anon.rpc(fn, { ...args, p_limit: 200 });
+      return { data: ((res.data ?? []) as { user_id: string }[]).filter((d) => mine.has(d.user_id)).slice(0, args.p_limit as number), error: res.error };
+    }
+    if (fn === "cron_catalog_inputs") tried.push(args.p_user as string);
+    const answer = args.p_user ? await before?.(fn, args.p_user as string) : undefined;
+    return answer ?? (await anon.rpc(fn, args));
+  };
+  const result = await runCatalog({ anon: { rpc } as unknown as SupabaseClient, secret: SECRET, readBudgetMs: 0, deliverBudgetMs: 10_000 });
+  return { result, tried };
+}
 const read = (fetcher: Fetcher, secret = SECRET) => runCatalog({ anon, secret, fetcher, readBudgetMs: 10_000, deliverBudgetMs: 0 });
 
 beforeAll(async () => {
@@ -64,6 +91,9 @@ beforeAll(async () => {
   const c = await admin.from("catalog_companies").insert({ provider: "lever", board, company: NAME }).select("id").single();
   if (c.error) throw c.error;
   companyId = c.data.id;
+});
+afterAll(async () => {
+  for (const id of made) await admin.auth.admin.deleteUser(id);
 });
 
 describe("Jobs for you", () => {
@@ -184,17 +214,39 @@ describe("Jobs for you", () => {
       .order("first_seen_at", { ascending: false }).order("id", { ascending: false })).data ?? []).map((r) => r.external_id);
     expect(shown).toEqual(["pm-us", "po-1"]);
     // The scheduled run picks the same way, reading the text with the secret.
-    const v = await makeUser();
+    const v = await makeUser(firstId());
     await approved(v, "Product Manager", ["SQL", "A/B testing", "Stakeholder management"]);
-    // Only v is due: every other approved candidate in the local database counts as just delivered.
-    const others = [...new Set(((await admin.from("profile_versions").select("user_id").eq("status", "approved").neq("user_id", v.userId)).data ?? []).map((r) => r.user_id))];
-    const now = new Date().toISOString();
-    for (let i = 0; i < others.length; i += 500) {
-      await admin.from("catalog_deliveries").upsert(others.slice(i, i + 500).map((user_id) => ({ user_id, profile_version: null, delivered_at: now })), { onConflict: "user_id" });
-    }
-    await runCatalog({ anon, secret: SECRET, readBudgetMs: 0, deliverBudgetMs: 10_000 });
+    expect((await deliverTo([v])).result).toMatchObject({ candidates: 1, candidates_skipped: 0, candidates_failed: 0 });
     const viaCron = (await ours(v)).filter((r) => ["po-1", "po-2", "pm-us"].includes(r.external_id));
     expect(viaCron.map((r) => r.external_id).sort()).toEqual(["pm-us", "po-1"]);
+  });
+
+  it("goes on to the next candidate when one fails or is gone, and tries each once a run", async () => {
+    await onlyOursDue();
+    await read(serve(board, [posting("pm-next", "Product Manager")]));
+    const users = await Promise.all([1, 2, 3, 4].map(() => makeUser(firstId())));
+    const [gone, unreadable, refused, next] = users.sort((a, b) => a.userId.localeCompare(b.userId));
+    for (const u of [gone, refused, next]) await approved(u, "Product Manager");
+    // A stored profile the app cannot read.
+    const bad = await admin.from("profile_versions").insert({ user_id: unreadable.userId, version: 1, status: "approved", approved_at: new Date().toISOString(), data: { full_name: "Synthetic Private Name", skills: "not a list" }, preferences: {} });
+    expect(bad.error).toBeNull();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { result, tried } = await deliverTo(users, async (fn, user) => {
+        if (fn !== "cron_deliver_catalog_jobs") return;
+        // Deleted after their profile was read: the database answers "profile not found".
+        if (user === gone.userId) expect((await admin.auth.admin.deleteUser(user)).error).toBeNull();
+        if (user === refused.userId) return { data: null, error: { code: "23514", message: "row contains Synthetic Private Name" } };
+      });
+      expect(result).toMatchObject({ candidates: 4, candidates_skipped: 1, candidates_failed: 2 });
+      expect(result.delivered).toBeGreaterThanOrEqual(1);
+      // The failing ones stay due, but are not tried again until the next run.
+      expect(tried).toEqual([gone, unreadable, refused, next].map((u) => u.userId));
+      expect((await ours(next)).map((r) => r.external_id)).toEqual(["pm-next"]);
+      expect(log.mock.calls).toEqual([["[catalog delivery failed]", "ZodError"], ["[catalog delivery failed]", "deliver: 23514"]]);
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("reads the list when a candidate opens Find jobs after a missed daily run", async () => {
