@@ -27,6 +27,8 @@ export async function proxy(request: NextRequest) {
     // The install manifest and its icons: phones fetch them without a session.
     path === "/manifest.webmanifest" || path.startsWith("/app-icon/");
   if (!data.user && !isPublic) {
+    // API calls from the app's own pages get a status, not a sign-in page.
+    if (path.startsWith("/api/hunt/")) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
     // A job shared to Job Hunter while signed out comes back to the share page after signing in.
     if (path === "/share") return NextResponse.redirect(new URL(`/login?next=${encodeURIComponent(`/share${request.nextUrl.search}`)}`, request.url));
     return NextResponse.redirect(new URL("/login", request.url));

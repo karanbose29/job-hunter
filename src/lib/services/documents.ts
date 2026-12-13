@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { assessFit, type Assessment } from "@/lib/fit/assess";
 import { buildHandoffPackage, checkClaims, checkOriginal, PACKAGE_VERSION, parseImportedResult, type ClaimCheck, type HandoffRequest } from "@/lib/ai/handoff";
 import { profileDataSchema } from "@/lib/profile";
+import { aiSource, OWN_KEY_SUFFIX } from "@/lib/ai/provenance";
 import { getApprovedProfile } from "./profile";
 import { getJobWithApplication } from "./applications";
 import { keysetPage, type Page } from "./paging";
@@ -84,7 +85,7 @@ export type ImportOutcome = "imported" | "already_imported";
  * it was made from must still be current, and claims are checked only against the facts it shared.
  * Importing the same reply again creates nothing new.
  */
-export async function importExternalResult(ctx: Ctx, jobId: string, raw: string, provider: string): Promise<ImportOutcome> {
+export async function importExternalResult(ctx: Ctx, jobId: string, raw: string, provider: string, opts: { ownKey?: boolean } = {}): Promise<ImportOutcome> {
   const parsed = parseImportedResult(raw);
   if (!parsed.ok) throw new UserError(parsed.error);
   const requestId = parsed.value.request_id;
@@ -112,7 +113,8 @@ export async function importExternalResult(ctx: Ctx, jobId: string, raw: string,
   const shared = req.facts;
   const skills = req.profile_header.skills ?? [];
   const sourcesFor = (ids: string[]) => shared.filter((f) => ids.includes(f.id)).map((f) => ({ id: f.id, text: f.text }));
-  const reportedProvider = ["chatgpt", "claude", "gemini", "other"].includes(provider) ? provider : null;
+  // A reply from the candidate's own key names the provider Job Hunter called; a pasted one, what the candidate said.
+  const reportedProvider = opts.ownKey ? `${provider}${OWN_KEY_SUFFIX}` : ["chatgpt", "claude", "gemini", "other"].includes(provider) ? provider : null;
   const common: Common = {
     binding: {
       profile_version_id: req.profile_version_id, job_fingerprint: jobFingerprint(snap), shared_fact_ids: shared.map((f) => f.id),
@@ -237,7 +239,7 @@ export function renderDocumentText(doc: DocumentVersion, currentTitle: string, c
   const unrecorded = doc.content.job ? "" : " (the job as it is listed now; its details when this was prepared were not recorded)";
   const head = `${doc.kind === "cover_letter" ? "Cover letter" : "CV wording changes"} for ${jobTitle} at ${company}${unrecorded}\n` +
     `Status: ${doc.usage_label === "submitted" ? "You marked this as used in your application" : "Prepared (you have not marked it as used)"}\n` +
-    `Generated with: ${doc.origin === "external_ai" ? `the candidate's own AI app${doc.reported_provider ? ` (${doc.reported_provider}, reported by the candidate)` : ""}` : "manual"}\n\n`;
+    `Generated with: ${doc.origin === "external_ai" ? aiSource(doc.reported_provider, "the candidate's") : "manual"}\n\n`;
   const c = doc.content;
   if ("text" in c) return head + c.text + "\n";
   const accepted = c.accepted ?? [];

@@ -1,6 +1,7 @@
 import "server-only";
 import { BorderStyle, Document, Packer, Paragraph, TabStopType, TextRun } from "docx";
 import type { CvDocument } from "@/lib/cv/assemble";
+import { aiSource } from "@/lib/ai/provenance";
 import type { DocumentVersion } from "@/lib/services/documents";
 
 export type Sender = { full_name: string; email: string; phone: string; location: string };
@@ -9,7 +10,7 @@ const FONT = "Calibri";
 
 function provenance(doc: DocumentVersion) {
   const source = doc.origin === "external_ai"
-    ? `the candidate's own AI app${doc.reported_provider ? ` (${doc.reported_provider}, as reported by the candidate)` : ""}`
+    ? aiSource(doc.reported_provider, "the candidate's")
     : "written by hand";
   return `Prepared in Job Hunter with ${source}; approved by the candidate.`;
 }
