@@ -21,7 +21,7 @@ real CV. Delete the account at the end (step 14); that also checks deletion.
 | 8 | Run the fit check | Strengths cite profile lines; "5+ years" shown as unknown; gaps listed; the injected line in the job text is ignored |
 | 9 | Choose facts, "Create request", copy it into your own AI app, paste the reply back | Reply must contain the request id; invented numbers, "Led" and fake certifications are flagged or blocked |
 | 10 | Approve a faithful suggestion; download Word and text | The .docx opens; the letter is signed from the profile |
-| 11 | "Continue on employer site" | New tab opens; card stays Preparing; "Did you submit?" asks; "Still working" hides it and the card shows "Confirm I submitted" |
+| 11 | "Continue on employer site" | New tab opens; card stays in Ready; "Did you submit?" asks; "Still working" hides it and the card shows "Confirm I submitted" |
 | 12 | Confirm | Card in Applied, "Submission confirmed by you"; no document is marked used until you mark one |
 | 13 | Second synthetic account: open the first account's job URL | 404 |
 | 14 | Account → Download export, then Delete (type DELETE) | JSON with every table and working CV links; after deletion, signing in fails and the home page says the data was deleted |

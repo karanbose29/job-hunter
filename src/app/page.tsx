@@ -10,7 +10,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const sp = await searchParams;
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
-  if (data.user) redirect("/track");
+  if (data.user) redirect("/hunt");
   // Until candidates can connect a key in this deployment, the page describes what works today:
   // copying prepared requests into the AI app they already use.
   const agentReady = byokEnabled();

@@ -27,8 +27,8 @@ test("a visitor drops a CV and sees matched roles without an account", async ({ 
   await expect(page.getByRole("button", { name: "Choose your CV" })).toBeVisible();
 });
 
-test("signed-in candidates go straight to Track", async ({ page }) => {
+test("signed-in candidates go straight to Hunt", async ({ page }) => {
   await signIn(page, await newUser());
   await page.goto("/");
-  await expect(page).toHaveURL(/\/(track|profile)/); // Track sends a new candidate on to their profile
+  await expect(page).toHaveURL(/\/(hunt|profile)/); // Hunt sends a new candidate on to their profile
 });

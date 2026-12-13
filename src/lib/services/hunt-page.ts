@@ -1,0 +1,103 @@
+import "server-only";
+import { safeEmployerUrl } from "@/lib/url";
+import type { Application, Job } from "./applications";
+import { CANDIDATE_COLUMNS, listFitting, listUnpreparedJobs, rankCandidates, type Candidate } from "./hunt";
+import type { SavedAnswer } from "./prep";
+import type { Ctx } from "./types";
+
+/** What the Hunt page shows: jobs still to prepare, packages to review, and counts of what is under way. */
+
+/** Matches shown at once, best first; the rest stay on Find jobs. */
+export const QUEUE_SHOWN = 20;
+const READY_SHOWN = 50;
+
+type FoundRow = Candidate & {
+  location: string | null; url: string; saved_job_id: string | null; from_catalog: boolean;
+  source_type: string; job_sources: { provider: string } | null;
+};
+export type QueueItem = {
+  /** Set for a posting Job Hunter found; a job the candidate added themselves has only `jobId`. */
+  foundId: string | null;
+  /** Set once the job is on the tracker. */
+  jobId: string | null;
+  title: string; company: string; location: string | null; url: string | null;
+  source: string;
+  match: Candidate["match"];
+};
+
+/** Where a posting came from, in the candidate's words. */
+export function sourceBadge(r: Pick<FoundRow, "from_catalog" | "source_type" | "job_sources">): string {
+  if (r.from_catalog) return "Catalog";
+  if (r.source_type === "extension_clip") return "Shared";
+  if (r.source_type === "inbound_email" || r.job_sources?.provider === "rss") return "RSS alert";
+  return r.job_sources ? "Company board" : "Shared";
+}
+
+/**
+ * Jobs not prepared yet, best first: postings that fit the approved profile (the same list a batch
+ * picks from), then jobs the candidate saved themselves that have no drafts.
+ */
+export async function listQueue(ctx: Ctx, profileVersionId: string | null): Promise<{ items: QueueItem[]; matches: number }> {
+  const { found: rows, unprepared } = profileVersionId
+    ? await listFitting<FoundRow>(ctx, profileVersionId, { withKey: true, columns: `${CANDIDATE_COLUMNS}, location, url, saved_job_id, from_catalog, source_type, job_sources(provider)` })
+    : { found: [], unprepared: await listUnpreparedJobs(ctx, true) };
+  const found = rankCandidates(rows);
+  const listed = new Set(found.map((f) => f.saved_job_id));
+  const own = unprepared.filter((id) => !listed.has(id)).slice(0, QUEUE_SHOWN);
+  const jobs = own.length
+    ? await ctx.supabase.from("jobs").select("id, title, company, location, source_url").eq("user_id", ctx.userId).in("id", own).order("created_at", { ascending: false })
+    : { data: [], error: null };
+  if (jobs.error) throw new Error("load saved jobs: " + jobs.error.message);
+  return {
+    matches: found.length,
+    items: [
+      ...found.slice(0, QUEUE_SHOWN).map((f): QueueItem => ({
+        foundId: f.id, jobId: f.saved_job_id, title: f.title, company: f.company, location: f.location, url: f.url, source: sourceBadge(f), match: f.match,
+      })),
+      ...(jobs.data ?? []).map((j): QueueItem => ({
+        foundId: null, jobId: j.id, title: j.title, company: j.company, location: j.location, url: j.source_url, source: "Shared", match: null,
+      })),
+    ],
+  };
+}
+
+export type ReadyItem = { application: Application; job: Pick<Job, "id" | "title" | "company" | "location" | "source_url">; drafts: number; approved: number };
+
+/** Applications in Ready, most recently changed first. */
+export async function listReady(ctx: Ctx): Promise<{ items: ReadyItem[]; total: number }> {
+  const res = await ctx.supabase.from("applications")
+    .select("*, job:jobs!inner(id, title, company, location, source_url, document_versions(status))", { count: "exact" })
+    .eq("user_id", ctx.userId).eq("stage", "preparing")
+    .order("updated_at", { ascending: false }).order("id").limit(READY_SHOWN);
+  if (res.error) throw new Error("load ready: " + res.error.message);
+  const items = ((res.data ?? []) as unknown as (Application & { job: ReadyItem["job"] & { document_versions: { status: string }[] } })[]).map(({ job, ...application }) => ({
+    application, job,
+    drafts: job.document_versions.filter((d) => d.status === "draft").length,
+    approved: job.document_versions.filter((d) => d.status === "approved").length,
+  }));
+  return { items, total: res.count ?? items.length };
+}
+
+export type Pipeline = { applied: number; interviewing: number; total: number };
+
+/** How many applications are out, and how many cards there are in all. */
+export async function pipelineCounts(ctx: Ctx): Promise<Pipeline> {
+  const count = async (stage?: "applied" | "interviewing") => {
+    const q = ctx.supabase.from("applications").select("id", { count: "exact", head: true }).eq("user_id", ctx.userId);
+    const res = await (stage ? q.eq("stage", stage) : q);
+    if (res.error) throw new Error("count applications: " + res.error.message);
+    return res.count ?? 0;
+  };
+  const [applied, interviewing, total] = await Promise.all([count("applied"), count("interviewing"), count()]);
+  return { applied, interviewing, total };
+}
+
+/** Answers to check first, then the rest, each by question. */
+export const reviewOrder = (answers: SavedAnswer[]) =>
+  [...answers].sort((a, b) => (a.confidence === b.confidence ? a.question.localeCompare(b.question) : a.confidence === "inferred" ? -1 : 1));
+
+/** A link safe to show, or null. */
+export const safeLink = (url: string | null) => {
+  const check = url ? safeEmployerUrl(url) : null;
+  return check?.ok ? check.url : null;
+};

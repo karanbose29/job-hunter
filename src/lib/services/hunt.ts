@@ -297,7 +297,7 @@ export async function prepareApplicationPackage(ctx: Ctx, input: PackageInput, d
 export type Candidate = { id: string; title: string; company: string; match_level: "meets" | "partly"; match: Match | null; first_seen_at: string };
 
 /** Best first: meets before partly, then fewer points to check, then more criteria met, then newest. */
-export function rankCandidates(rows: Candidate[]): Candidate[] {
+export function rankCandidates<T extends Candidate>(rows: T[]): T[] {
   const met = (c: Candidate) => c.match?.criteria.filter((x) => x.result === "meets").length ?? 0;
   return [...rows].sort((a, b) =>
     (a.match_level === b.match_level ? 0 : a.match_level === "meets" ? -1 : 1) ||
@@ -311,7 +311,7 @@ export function rankCandidates(rows: Candidate[]): Candidate[] {
  * call leaves a job like this, so the next batch tries it again. Without a key, jobs that already
  * have a handoff request are left out, since another would be the same.
  */
-async function listUnpreparedJobs(ctx: Ctx, withKey: boolean): Promise<string[]> {
+export async function listUnpreparedJobs(ctx: Ctx, withKey: boolean): Promise<string[]> {
   const res = await ctx.supabase.from("applications").select("job_id, job:jobs!inner(document_versions(id), handoff_requests(id))")
     .eq("user_id", ctx.userId).eq("stage", "saved")
     .order("created_at", { ascending: false }).order("id")
@@ -324,17 +324,28 @@ async function listUnpreparedJobs(ctx: Ctx, withKey: boolean): Promise<string[]>
 
 /** Open postings matched against the current profile that fit and are not prepared yet, on the tracker or not. */
 async function listCandidatesDb(ctx: Ctx, profileVersionId: string, opts: { withKey: boolean }): Promise<Candidate[]> {
-  const fitting = () => ctx.supabase.from("found_jobs").select("id, title, company, match_level, match, first_seen_at")
+  return (await listFitting<Candidate>(ctx, profileVersionId, opts)).found;
+}
+
+export const CANDIDATE_COLUMNS = "id, title, company, match_level, match, first_seen_at";
+
+/**
+ * The same, with any extra columns the caller shows, and the ids of all saved jobs still to prepare.
+ * The reads run in this order on purpose: a posting being saved meanwhile is then found unsaved,
+ * saved or both (kept once), and never missed.
+ */
+export async function listFitting<T extends Candidate>(ctx: Ctx, profileVersionId: string, opts: { withKey: boolean; columns?: string }): Promise<{ found: T[]; unprepared: string[] }> {
+  const fitting = () => ctx.supabase.from("found_jobs").select(opts.columns ?? CANDIDATE_COLUMNS)
     .eq("user_id", ctx.userId).is("dismissed_at", null).is("gone_at", null)
     .eq("match_profile_version", profileVersionId).in("match_level", ["meets", "partly"])
     .order("first_seen_at", { ascending: false }).limit(100);
-  const [fresh, saved] = await Promise.all([
-    fitting().is("saved_job_id", null),
-    listUnpreparedJobs(ctx, opts.withKey).then((ids) => fitting().in("saved_job_id", ids)),
-  ]);
+  const fresh = await fitting().is("saved_job_id", null);
+  const unprepared = await listUnpreparedJobs(ctx, opts.withKey);
+  const saved = await fitting().in("saved_job_id", unprepared);
   const error = fresh.error ?? saved.error;
   if (error) throw new Error("load matches: " + error.message);
-  return [...(fresh.data ?? []), ...(saved.data ?? [])] as Candidate[];
+  const rows = [...(fresh.data ?? []), ...(saved.data ?? [])] as unknown as T[];
+  return { found: [...new Map(rows.map((r) => [r.id, r])).values()], unprepared };
 }
 
 export type BatchItem = { foundJobId: string; title: string; company: string } & (

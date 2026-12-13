@@ -201,3 +201,12 @@ dialog.sheet-dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .skill-add:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .skill-add:disabled { opacity: 0.5; cursor: default; }
 @media (pointer: coarse) { .skill-add { min-height: 40px; } .skill-tag button { width: 40px; height: 40px; } }
+
+/* Hunt page */
+.hunt-progress { height: 4px; border-radius: 999px; background: var(--soft); overflow: hidden; }
+.hunt-progress::after { content: ""; display: block; height: 100%; width: 35%; border-radius: inherit; background: var(--accent); animation: hunt-slide 1.6s ease-in-out infinite; }
+@keyframes hunt-slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@media (prefers-reduced-motion: reduce) { .hunt-progress::after { animation: none; width: 100%; opacity: 0.4; } }
+.hunt-pick { display: block; padding: 10px 12px; border-left: 3px solid transparent; }
+.hunt-pick:hover { background: var(--soft); }
+.hunt-pick[aria-current="true"] { border-left-color: var(--accent); background: var(--soft); }

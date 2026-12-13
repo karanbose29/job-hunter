@@ -8,7 +8,7 @@ import { recordExternalOpenAction } from "@/app/track/actions";
  * page in a new tab. When they come back to this tab we refresh, so the
  * "Did you submit?" question appears. Opening a page is never counted as applying.
  */
-export function OpenEmployerSite({ applicationId, defaultUrl }: { applicationId: string; defaultUrl: string }) {
+export function OpenEmployerSite({ applicationId, defaultUrl, label = "Continue on employer site" }: { applicationId: string; defaultUrl: string; label?: string }) {
   const router = useRouter();
   const [url, setUrl] = useState(defaultUrl);
   const [error, setError] = useState("");
@@ -44,14 +44,14 @@ export function OpenEmployerSite({ applicationId, defaultUrl }: { applicationId:
   return (
     <div className="space-y-2">
       <label htmlFor={`emp-${applicationId}`} className="label">Employer application link</label>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap sm:flex-nowrap gap-2">
         <input id={`emp-${applicationId}`} className="input" type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://careers.example.com/jobs/123" />
         <button type="button" onClick={go} disabled={busy} className="btn btn-primary whitespace-nowrap">
-          {busy ? "Saving…" : "Continue on employer site"}
+          {busy ? "Saving…" : label}
         </button>
       </div>
       {error && <p role="alert" className="notice notice-err">{error}</p>}
-      <p className="hint">We save this application as Preparing first. When you come back, tell us if you submitted it.</p>
+      <p className="hint">We record that you opened it; opening it never counts as applying. When you come back, tell us if you submitted it.</p>
     </div>
   );
 }

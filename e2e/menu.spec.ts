@@ -5,7 +5,7 @@ import { newUser, signIn } from "./helpers";
 test("the account menu opens profile and settings, and signs out", async ({ page }) => {
   const user = await newUser();
   await signIn(page, user);
-  // A new user lands on /track and is sent on to /profile; start from a settled page.
+  // A new user lands on /hunt and is sent on to /profile; start from a settled page.
   await page.goto("/account");
   await page.waitForLoadState("networkidle");
   const nav = page.getByRole("navigation", { name: "Main" });
@@ -78,7 +78,14 @@ test("the menus link every page, on wide screens and on a phone", async ({ page 
     ["Tasks", /\/tasks$/, "Tasks"],
     ["Contacts", /\/contacts$/, "Contacts"],
     ["Alerts", /\/alerts$/, "Alerts"],
+    ["Add job", /\/jobs\/new$/, "Add a job"],
   ];
+
+  await test.step("Hunt comes first, then Track", async () => {
+    await expect(nav.getByRole("link").nth(1)).toHaveText("Hunt");
+    await expect(nav.getByRole("link").nth(1)).toHaveAttribute("href", "/hunt");
+    await expect(nav.getByRole("link").nth(2)).toHaveText("Track");
+  });
 
   await test.step("wide: search pages in the top bar", async () => {
     for (const [label, url, heading] of pages) {
@@ -108,6 +115,7 @@ test("the menus link every page, on wide screens and on a phone", async ({ page 
   await test.step("phone: search pages move into the account menu", async () => {
     await page.setViewportSize({ width: 375, height: 812 });
     await expect(nav.getByRole("link", { name: "Tasks", exact: true })).toBeHidden();
+    await expect(nav.getByRole("link", { name: "Hunt", exact: true })).toBeVisible();
     expect((await nav.boundingBox())!.height).toBeLessThan(70);
     await button.click();
     await page.getByRole("menuitem", { name: "Contacts" }).click();

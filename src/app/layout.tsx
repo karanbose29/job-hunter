@@ -32,21 +32,22 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     { href: "/tasks", label: "Tasks" },
     { href: "/contacts", label: "Contacts" },
     { href: "/alerts", label: "Alerts" },
+    { href: "/jobs/new", label: "Add job" },
   ];
   return (
     <html lang="en" className={`${geistSans.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
         <header className="border-b border-border bg-surface">
           <nav aria-label="Main" className="mx-auto max-w-6xl flex items-center gap-4 sm:gap-5 px-4 py-2.5">
-            <Link href={signedIn ? "/track" : "/"} className="font-bold text-lg whitespace-nowrap">Job Hunter</Link>
+            <Link href={signedIn ? "/hunt" : "/"} className="font-bold text-lg whitespace-nowrap">Job Hunter</Link>
             {signedIn && (
               <>
+                <Link href="/hunt" className="hover:underline whitespace-nowrap">Hunt</Link>
                 <Link href="/track" className="hover:underline whitespace-nowrap">Track</Link>
-                {/* On narrow screens these four move into the account menu, so the bar stays on one line. */}
+                {/* On narrow screens these move into the account menu, so the bar stays on one line. */}
                 {searchLinks.map((l) => (
                   <Link key={l.href} href={l.href} className="hidden md:inline hover:underline whitespace-nowrap">{l.label}</Link>
                 ))}
-                <Link href="/jobs/new" className="hover:underline whitespace-nowrap">Add job</Link>
                 <AccountMenu initials={initials} name={name} email={email} signOut={signOutAction} searchLinks={searchLinks} />
               </>
             )}
