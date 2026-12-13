@@ -200,6 +200,13 @@ export async function openTasks(ctx: Ctx, scope: { applicationId?: string } = {}
   return (res.data ?? []).map(toTask);
 }
 
+/** How many tasks are open, for the Tasks tab. */
+export async function countOpenTasks(ctx: Ctx): Promise<number> {
+  const res = await ctx.supabase.from("tasks").select("id", { count: "exact", head: true }).eq("user_id", ctx.userId).is("done_at", null);
+  if (res.error) throw new Error("count tasks: " + res.error.message);
+  return res.count ?? 0;
+}
+
 /** Finished tasks, most recently finished first, 50 a page. */
 export async function doneTasks(ctx: Ctx, cursor?: string, dir?: string) {
   const page = await keysetPage<TaskRow & { done_at: string }>("done_at", DONE_PAGE, cursor, dir, ({ or, ascending, limit }) => {

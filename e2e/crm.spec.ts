@@ -33,13 +33,22 @@ test("a candidate adds a referrer and a task to a job, then finishes the task", 
   await tasks.getByRole("button", { name: "Add task" }).click();
   await expect(tasks).toContainText("Send Priya my CV");
 
-  await page.goto("/tasks");
+  // Tasks and Contacts are tabs of Track.
+  await page.goto("/track");
+  const tabs = page.getByRole("navigation", { name: "Track views" });
+  await tabs.getByRole("link", { name: "Tasks 1 open" }).click();
+  await expect(page).toHaveURL(/\/tasks$/);
+  await expect(tabs.getByRole("link", { name: "Tasks 1 open" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Track", exact: true })).toHaveAttribute("aria-current", "true");
   await expect(page.getByText("Product Manager, Kite Labs")).toBeVisible();
   await page.getByRole("button", { name: /^Done\b.*Send Priya my CV/ }).click();
   await expect(page.getByText("Task done.")).toBeVisible();
   await expect(page.getByText("No open tasks.")).toBeVisible();
 
-  await page.goto("/contacts");
+  await tabs.getByRole("link", { name: "Contacts" }).click();
+  await page.getByRole("link", { name: "Add a contact" }).click();
+  await page.getByRole("button", { name: "Add contact" }).waitFor();
+  await page.getByRole("link", { name: "Cancel" }).click();
   await page.getByRole("link", { name: "Priya Nair" }).click();
   await expect(page.getByRole("heading", { name: "Priya Nair" })).toBeVisible();
   await expect(page.getByText("Referrer: Agreed to refer")).toBeVisible();

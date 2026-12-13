@@ -19,10 +19,10 @@ export default async function AlertsPage({ searchParams }: PageProps<"/alerts">)
   const [d, settings, deliveries] = await Promise.all([myDigest(ctx), getAlertSettings(ctx), recentDeliveries(ctx)]);
   const jobsOn = sourcesEnabled();
   return (
-    <section className="space-y-6">
+    <section className="mx-auto max-w-[720px] space-y-6">
       <div>
         <h1>Notify me</h1>
-        <p className="hint">What needs you in your search, in one place. The same list can come to you by email.</p>
+        <p className="text-secondary">What needs you in your search, in one place. The same list can come to you by email.</p>
       </div>
       <Flash ok={sp.ok} err={sp.err} />
 
@@ -71,8 +71,8 @@ export default async function AlertsPage({ searchParams }: PageProps<"/alerts">)
       </section>
 
       <section aria-labelledby="email-h" className="card space-y-4">
-        <h2 id="email-h">Email alerts</h2>
-        {!alertEmailEnabled() && <p className="notice notice-warn text-sm">Alert emails aren&apos;t being sent yet. You can choose your settings now; they start once sending is switched on.</p>}
+        <h2 id="email-h">Email</h2>
+        {!alertEmailEnabled() && <p className="notice notice-warn text-sm">These emails aren&apos;t being sent yet. You can choose your settings now; they start once sending is switched on.</p>}
         <form action={saveAlertsAction} className="space-y-4">
           <label className="flex items-start gap-2">
             <input type="checkbox" name="email_enabled" defaultChecked={settings.email_enabled} className="mt-1" />

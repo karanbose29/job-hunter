@@ -61,4 +61,4 @@ Checked signed in, read-only, on 12 Dec: `/alerts`, `/tasks`, `/contacts`, `/ans
 5. Set up Google and LinkedIn sign-in in those providers' consoles (DEPLOYMENT.md), if wanted.
 
 Next: run the hosted reviewer journey (REVIEWER_JOURNEY.md) with a synthetic account, now
-including Jobs, contacts, tasks and alerts.
+including Jobs, contacts, tasks and Notify me.

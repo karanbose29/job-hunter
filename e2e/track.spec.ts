@@ -40,7 +40,7 @@ test("the Track board moves, undoes, closes, follows up and reopens cards", asyn
   await expect(page.getByRole("button", { name: "Move Head of Strategy, Kite Labs" })).toBeFocused();
 
   // Follow up: the card returns to Applied.
-  await col("Follow up").getByRole("button", { name: "Mark followed up" }).click();
+  await col("Follow up").getByRole("button", { name: "Followed up with Kite Labs, Chief of Staff" }).click();
   await expect(col("Applied")).toContainText("Chief of Staff");
   await expect(page.getByRole("status").filter({ hasText: "follow-up recorded" })).toBeVisible();
   await page.reload();
@@ -75,7 +75,7 @@ test("the Track board moves, undoes, closes, follows up and reopens cards", asyn
   await expect(page.getByRole("table")).toContainText("Chief of Staff");
 });
 
-test("on a phone the board shows one stage at a time, picked from the stage strip", async ({ page }) => {
+test("on a phone the board shows one stage at a time, picked from the stage list", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   const u = await newUser();
   const client = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, { auth: { persistSession: false } });
@@ -85,7 +85,7 @@ test("on a phone the board shows one stage at a time, picked from the stage stri
   await page.goto("/track");
   await expect(page.getByRole("region", { name: /^Saved/ })).toBeVisible();
   await expect(page.getByRole("region", { name: /^Offer/ })).toBeHidden();
-  await page.getByRole("group", { name: "Stages" }).getByRole("button", { name: /^Offer/ }).click();
+  await page.getByLabel("Stage", { exact: true }).selectOption("offer");
   await expect(page.getByRole("region", { name: /^Offer/ })).toBeVisible();
   await expect(page.getByRole("region", { name: /^Saved/ })).toBeHidden();
   // No sideways scrolling on the page.
@@ -128,4 +128,49 @@ test("the Undo message stays open while pointed at or focused, then closes 7 sec
   await expect(toast).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("region", { name: /^Ready/ })).toContainText("Timing Role");
+});
+
+test("the whole board fits the screen: no page scrolling, a long column scrolls inside itself", async ({ page }) => {
+  const u = await newUser();
+  const client = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+  expect((await client.auth.signInWithPassword(u)).error).toBeNull();
+  for (let i = 1; i <= 12; i++) {
+    expect((await client.rpc("add_job", { p_title: `Senior Programme Manager ${i}`, p_company: "Kite Labs", p_location: "Bengaluru", p_source_url: null, p_compensation: null, p_description: "", p_request_id: crypto.randomUUID() })).error).toBeNull();
+  }
+  await signIn(page, u);
+  await page.goto("/track");
+  const stages = ["Saved", "Ready", "Applied", "Follow up", "Interviewing", "Offer", "Ghosted"];
+  const col = (name: string) => page.getByRole("region", { name: new RegExp(`^${name}`) });
+
+  for (const [width, height, rows] of [[1920, 1080, 1], [1440, 900, 1], [1280, 720, 1], [1100, 700, 1], [1024, 768, 2], [768, 1024, 2]] as const) {
+    await test.step(`${width} by ${height}`, async () => {
+      await page.setViewportSize({ width, height });
+      expect(await page.evaluate(() => {
+        const d = document.documentElement;
+        return { down: d.scrollHeight - window.innerHeight, across: d.scrollWidth - window.innerWidth };
+      })).toEqual({ down: 0, across: 0 });
+      const tops = new Set<number>();
+      for (const name of stages) {
+        await expect(col(name)).toBeInViewport({ ratio: 0.999 });
+        tops.add(Math.round((await col(name).boundingBox())!.y));
+      }
+      expect(tops.size).toBe(rows);
+      // Nothing inside a card is cut off sideways.
+      expect(await page.evaluate(() => [...document.querySelectorAll(".board-cards, .board-card")].filter((e) => e.scrollWidth > e.clientWidth).length)).toBe(0);
+    });
+  }
+
+  await test.step("the last card and its menu can be reached", async () => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const cards = col("Saved").getByRole("article");
+    await expect(cards).toHaveCount(12);
+    await cards.last().scrollIntoViewIfNeeded();
+    await cards.last().getByRole("button", { name: /^Move / }).click();
+    for (const name of ["Ready", "Close…"]) await expect(page.getByRole("menuitem", { name })).toBeInViewport({ ratio: 1 });
+    await page.getByRole("menuitem", { name: "Ready" }).click();
+    await expect(col("Ready").getByRole("article")).toHaveCount(1);
+  });
+
+  // One main action on the screen.
+  await expect(page.locator(".btn-primary:visible")).toHaveText(["Add a job"]);
 });

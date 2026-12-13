@@ -36,18 +36,20 @@ test("a match is prepared by hand, reviewed, confirmed and marked as applied", a
   await signIn(page, u);
   await expect(page).toHaveURL(/\/hunt$/); // Hunt is where signed-in candidates start
   const views = page.getByRole("navigation", { name: "Hunt views" });
-  await expect(views.getByRole("link", { name: "Today's Matches 2" })).toHaveAttribute("aria-current", "page");
+  await expect(views.getByRole("link", { name: "Today's matches 2" })).toHaveAttribute("aria-current", "page");
   const card = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Head of Onboarding" }) });
   await expect(card).toContainText("RSS alert");
   await expect(card).toContainText("Matches your preferences");
   await expect(card).toContainText(/Why it matches:\s*SQL/);
 
+  // Only the best match has the orange button.
+  await expect(page.locator(".btn-primary:visible")).toHaveText([/^Prepare /]);
   await page.getByRole("button", { name: "Skip Product Lead" }).click();
   await expect(page.getByText("Skipped.", { exact: false })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Product Lead" })).toHaveCount(0);
 
   await test.step("prepare with the candidate's own AI app", async () => {
-    await card.getByRole("button", { name: "Prepare Package for Head of Onboarding" }).click();
+    await card.getByRole("button", { name: "Prepare Head of Onboarding" }).click();
     await expect(page.getByRole("heading", { name: "Prepare Head of Onboarding at Acme Pay" })).toBeVisible();
     await page.getByRole("button", { name: "Create request" }).click();
     const request = await page.getByLabel("Request for your AI app").inputValue();
@@ -74,7 +76,7 @@ test("a match is prepared by hand, reviewed, confirmed and marked as applied", a
     await expect(answer).toContainText("AI Inferred: Review");
     await expect(answer.getByRole("button", { name: "Copy answer" })).toHaveCount(0);
     await answer.getByRole("textbox").fill("Yes: merchant onboarding, from 9 days to 4.");
-    await answer.getByRole("button", { name: "Confirm & Save to Memory" }).click();
+    await answer.getByRole("button", { name: "Confirm and save to memory" }).click();
     await expect(answer).toContainText("Verified");
     await expect(answer.getByRole("button", { name: "Copy answer" })).toBeVisible();
     await expect(review).toContainText("Before you apply: approve 1 draft.");
@@ -83,13 +85,11 @@ test("a match is prepared by hand, reviewed, confirmed and marked as applied", a
   });
 
   await test.step("mark as applied moves the card on Track", async () => {
-    await expect(review.getByRole("button", { name: "Open Employer Application" })).toBeVisible();
-    await review.getByRole("button", { name: "Mark as Applied" }).click();
+    await expect(review.getByRole("button", { name: "Open employer application" })).toBeVisible();
+    await review.getByRole("button", { name: "Mark as applied" }).click();
     await expect(page.getByText("Marked as applied.", { exact: false })).toBeVisible();
     await expect(page.getByText("Nothing to review yet.")).toBeVisible();
-    await views.getByRole("link", { name: "Pipeline" }).click();
-    await expect(page.getByRole("link", { name: "Applied 1" })).toBeVisible();
-    await page.getByRole("link", { name: "Open Track" }).click();
+    await page.goto("/track");
     await expect(page.getByRole("region", { name: /^Applied/ })).toContainText("Head of Onboarding");
     const row = await client.from("applications").select("stage, applied_at").single();
     expect(row.data).toMatchObject({ stage: "applied", applied_at: expect.any(String) });
@@ -111,7 +111,7 @@ test("with a connected key: runs left, batch results and clear failures", async 
   const agent = page.getByRole("region", { name: "Hunt Agent" });
   await expect(agent).toContainText("Gemini 3.5 Flash-Lite");
   await expect(agent).toContainText("25 of 25 runs left this month");
-  const run = agent.getByRole("button", { name: "Run Hunt on Top 2 Matches" });
+  const run = agent.getByRole("button", { name: "Run Hunt on top 2 matches" });
 
   reply = { status: 429, json: { error: "You have used all 25 agent runs for this month." } };
   await run.click();
@@ -131,7 +131,7 @@ test("with a connected key: runs left, batch results and clear failures", async 
 
   // One job whose provider call fails: it is saved, stays in the queue and can be prepared by hand.
   reply = { status: 422, json: { error: "Your AI provider rejected the key.", kind: "auth" } };
-  await page.getByRole("button", { name: "Prepare Package for Product Lead" }).click();
+  await page.getByRole("button", { name: "Prepare Product Lead" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "rejected the key" })).toContainText("Check your AI key");
   const saved = await client.from("jobs").select("id").eq("title", "Product Lead").single();
   expect(sent.at(-1)).toEqual({ jobId: saved.data!.id });

@@ -137,8 +137,6 @@ test("the menus link every page, on wide screens and on a phone", async ({ page 
     const pages: [string, RegExp, string][] = [
       ["Notify me", /\/alerts$/, "Notify me"],
       ["Saved answers", /\/answers$/, "Saved answers"],
-      ["Tasks", /\/tasks$/, "Tasks"],
-      ["Contacts", /\/contacts$/, "Contacts"],
     ];
     for (const [label, url, heading] of pages) {
       await button.click();

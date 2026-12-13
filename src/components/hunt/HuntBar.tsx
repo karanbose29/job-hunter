@@ -14,6 +14,8 @@ export type HuntBarProps = {
   quota: { cap: number; remaining: number; resets: string };
   /** Matches waiting to be prepared. */
   matches: number;
+  /** Whether running it is the screen's main action. */
+  main?: boolean;
 };
 
 const OUTCOME: Record<BatchItem["outcome"], { label: string; tag: string }> = {
@@ -25,7 +27,7 @@ const OUTCOME: Record<BatchItem["outcome"], { label: string; tag: string }> = {
 const BATCH = 5;
 
 /** The candidate's AI connection, the runs left this month, and the button that prepares their best matches. */
-export function HuntBar({ engine, keyRejected, quota, matches }: HuntBarProps) {
+export function HuntBar({ engine, keyRejected, quota, matches, main = true }: HuntBarProps) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<BatchSummary | null>(null);
@@ -65,8 +67,8 @@ export function HuntBar({ engine, keyRejected, quota, matches }: HuntBarProps) {
             <strong>{quota.remaining} of {quota.cap}</strong> runs left this month{quota.remaining === 0 ? `; they reset on ${quota.resets}` : ". Each job uses one, billed by your AI provider, not by Job Hunter"}.
           </p>
         </div>
-        <button type="button" onClick={run} disabled={busy || count === 0} className="btn btn-primary">
-          {busy ? "Preparing…" : count > 1 ? `Run Hunt on Top ${count} Matches` : count === 1 ? "Run Hunt on Top Match" : "Run Hunt"}
+        <button type="button" onClick={run} disabled={busy || count === 0} className={main ? "btn btn-primary" : "btn"}>
+          {busy ? "Preparing…" : count > 1 ? `Run Hunt on top ${count} matches` : count === 1 ? "Run Hunt on top match" : "Run Hunt"}
         </button>
       </div>
       <div aria-live="polite">

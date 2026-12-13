@@ -1,6 +1,7 @@
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { AddTaskForm, GroupedTasks, TaskItem } from "@/components/Tasks";
+import { TrackHeader } from "@/components/track/TrackHeader";
 import { requireUser } from "@/lib/auth";
 import { doneTasks, openTasks } from "@/lib/services/crm";
 
@@ -14,13 +15,12 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
   const [open, done] = await Promise.all([openTasks(ctx), showDone ? doneTasks(ctx, sp.done as string | undefined, sp.done_dir as string | undefined) : null]);
   const back = showDone ? "/tasks?show=done" : "/tasks";
   return (
-    <section className="space-y-6">
-      <div>
-        <h1>Tasks</h1>
+    <section className="track-page">
+      <TrackHeader tab="tasks" tasks={open.length} />
+      <div className="max-w-4xl space-y-6">
         <p className="hint">Follow-ups and reminders for your search. They show here and on each job or contact they belong to. Job Hunter doesn&apos;t send reminders yet.</p>
-      </div>
       <Flash ok={sp.ok} err={sp.err} />
-      <div className="card"><AddTaskForm back={back} /></div>
+      <div className="card"><AddTaskForm back={back} main /></div>
       {open.length === 0 ? <p className="hint">No open tasks.</p> : <GroupedTasks tasks={open} back={back} />}
       <section aria-labelledby="done-h" className="space-y-2">
         <h2 id="done-h">Finished</h2>
@@ -35,6 +35,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
           </>
         )}
       </section>
+      </div>
     </section>
   );
 }

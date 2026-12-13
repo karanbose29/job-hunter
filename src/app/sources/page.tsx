@@ -85,10 +85,10 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
   })();
 
   return (
-    <section className="space-y-6">
+    <section className="mx-auto max-w-[960px] space-y-6">
       <div>
         <h1>Jobs</h1>
-        <p className="hint">Open roles from {companyCount} hiring companies, matched to the roles and skills in your profile. New ones arrive every morning. Save the ones you want; you apply on the company&apos;s own site.</p>
+        <p className="text-secondary">Open roles from {companyCount} hiring companies, matched to the roles and skills in your profile. New ones arrive every morning. Save the ones you want; you apply on the company&apos;s own site.</p>
         <p className="text-sm mt-1"><a href="#channels" className="link">More places to find jobs</a></p>
       </div>
       <Flash ok={sp.ok} err={sp.err} />
@@ -102,36 +102,42 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
 
       <section aria-labelledby="found" className="space-y-3">
         <h2 id="found" className="sr-only">Jobs for you</h2>
-        <details open={filtered} className="text-sm">
-          <summary className="cursor-pointer">Search and filter</summary>
-          <form method="get" action="/sources" className="mt-2 flex flex-wrap gap-2 items-end">
-          <label className="block">
-            <span className="label">Search</span>
-            <input name="q" defaultValue={filter.q} maxLength={80} placeholder="Title, company or location" className="input" />
-          </label>
-          <label className="block">
-            <span className="label">From</span>
-            <select name="source" defaultValue={filter.source ?? ""} className="input">
-              <option value="">All</option>
-              <option value="catalog">Job Hunter&apos;s company list</option>
-              {sources.map((s) => <option key={s.id} value={s.id}>{s.company}</option>)}
-            </select>
-          </label>
-          <label className="block">
-            <span className="label">Show</span>
-            <select name="show" defaultValue={show} className="input">
-              {SHOW.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-            </select>
-          </label>
-          <label className="block">
-            <span className="label">Match</span>
-            <select name="match" defaultValue={match ?? ""} className="input">
-              {MATCHES.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
-            </select>
-          </label>
-          <button className="btn">Apply</button>
-          </form>
-        </details>
+        <form method="get" action="/sources" className="space-y-2">
+          <div className="flex gap-2">
+            <label className="flex-1 sm:max-w-sm">
+              <span className="sr-only">Search jobs</span>
+              <input name="q" type="search" defaultValue={filter.q} maxLength={80} placeholder="Title, company or location" className="input" />
+            </label>
+            <button className="btn">Search</button>
+          </div>
+          <details open={Boolean(filter.source || match || show !== "open")} className="text-sm">
+            <summary className="cursor-pointer w-fit">Filters</summary>
+            <div className="mt-2 flex flex-wrap gap-2 items-end">
+              <label className="block">
+                <span className="label">From</span>
+                <select name="source" defaultValue={filter.source ?? ""} className="input">
+                  <option value="">All</option>
+                  <option value="catalog">Job Hunter&apos;s company list</option>
+                  {sources.map((s) => <option key={s.id} value={s.id}>{s.company}</option>)}
+                </select>
+              </label>
+              <label className="block">
+                <span className="label">Show</span>
+                <select name="show" defaultValue={show} className="input">
+                  {SHOW.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+                </select>
+              </label>
+              <label className="block">
+                <span className="label">Match</span>
+                <select name="match" defaultValue={match ?? ""} className="input">
+                  {MATCHES.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+                </select>
+              </label>
+              <button className="btn">Apply filters</button>
+            </div>
+          </details>
+          {filtered && <p className="text-sm"><Link href="/sources" className="link">Clear search and filters</Link></p>}
+        </form>
         {matching.stale > 0 && <p className="hint text-sm">{matching.stale} jobs are still being matched. Reload to see them.</p>}
         {feed.rows.length === 0 ? (
           filtered ? <p className="card hint">No jobs match this search or filter.</p>
@@ -165,16 +171,16 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
                 <p className="text-sm hint mt-auto">From <a className="link" href={ch.siteUrl} target="_blank" rel="noopener noreferrer">{ch.site}</a></p>
                 <form action={followed ? removeSourceAction : followChannelAction}>
                   {followed ? <input type="hidden" name="source_id" value={followed.id} /> : <input type="hidden" name="channel" value={ch.id} />}
-                  <SubmitButton className={followed ? "btn" : "btn btn-primary"}>{followed ? "Stop following" : "Follow"}<span className="sr-only"> {ch.name}</span></SubmitButton>
+                  <SubmitButton className="btn">{followed ? "Stop following" : "Follow"}<span className="sr-only"> {ch.name}</span></SubmitButton>
                 </form>
               </li>
             );
           })}
         </ul>
-        <details className="card space-y-4">
+        <details className="card [&[open]>summary]:mb-4">
           <summary className="cursor-pointer font-medium">Companies you want to work for</summary>
           <CompanyRadar roles={searched} />
-          <details className="text-sm">
+          <details className="text-sm mt-4">
             <summary className="cursor-pointer hint">Have the company&apos;s job board link?</summary>
             <form action={addSourceAction} className="mt-2 grid gap-3 md:grid-cols-[2fr_1fr_auto] md:items-end">
               <label className="block">
@@ -190,7 +196,7 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
             <p className="hint mt-2">Works with boards hosted on Greenhouse, Lever and Ashby.</p>
           </details>
         </details>
-        <details className="card space-y-4">
+        <details className="card [&[open]>summary]:mb-4">
           <summary className="cursor-pointer font-medium">Job alert from Google <span className="hint text-sm font-normal">(needs a Google account)</span></summary>
           <GoogleAlertBuilder roles={rolePhrases(searched).slice(0, 5)} cities={cities} />
         </details>
@@ -242,7 +248,7 @@ function FoundRow({ f, source, back }: { f: FoundJob; source?: JobSource; back: 
   return (
     <li className="card space-y-2">
       <div className="flex flex-wrap items-baseline gap-x-3">
-        <h3 className="mr-auto">{f.title}</h3>
+        <h3 className="mr-auto text-[17px] font-semibold">{f.title}</h3>
         <span className="hint text-sm">Found {date(f.first_seen_at)}{f.published_at ? ` · posted ${date(f.published_at)}` : ""}</span>
       </div>
       <p className="text-sm">{f.company}{facts.length ? ` · ${facts.join(" · ")}` : ""}</p>
@@ -259,7 +265,7 @@ function FoundRow({ f, source, back }: { f: FoundJob; source?: JobSource; back: 
           <form action={saveFoundAction}>
             <input type="hidden" name="found_id" value={f.id} />
             <input type="hidden" name="back" value={back} />
-            <SubmitButton className="btn btn-primary">Save to board</SubmitButton>
+            <SubmitButton>Save<span className="sr-only"> {f.title}</span></SubmitButton>
           </form>
         )}
         {!f.saved_job_id && (
@@ -267,7 +273,7 @@ function FoundRow({ f, source, back }: { f: FoundJob; source?: JobSource; back: 
             <input type="hidden" name="found_id" value={f.id} />
             <input type="hidden" name="back" value={back} />
             {f.dismissed_at && <input type="hidden" name="undo" value="1" />}
-            <SubmitButton>{f.dismissed_at ? "Show again" : "Hide"}</SubmitButton>
+            <SubmitButton>{f.dismissed_at ? "Show again" : "Hide"}<span className="sr-only"> {f.title}</span></SubmitButton>
           </form>
         )}
         <a href={f.url} target="_blank" rel="noopener noreferrer" className="link text-sm">
