@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Fact, Preferences, ProfileData } from "@/lib/profile";
+import { addSkills, cvTextOf } from "@/lib/skills";
 import { describeRole, groupExperience, sectionOf } from "@/lib/profile-display";
 import { PREF_FIELDS, PrefInput } from "./LookingFor";
+import { SkillPicker } from "./Skills";
 import { EducationView, RolesView, SectionHead, SkillsView } from "./ProfileView";
 
 /**
@@ -36,10 +38,6 @@ function editGroups(ls: Line[]) {
 }
 let nextKey = 0;
 
-function parseSkills(text: string) {
-  return [...new Set(text.split(/[\n,]/).map((s) => s.trim()).filter(Boolean))];
-}
-
 function Icon({ level }: { level: Check["level"] }) {
   const color = level === "block" ? "var(--bad)" : level === "warn" ? "var(--warn-ink)" : "var(--muted)";
   return (
@@ -64,7 +62,8 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
     full_name: data.full_name, headline: data.headline, location: data.location, email: data.email, phone: data.phone,
     years: data.years_experience === null ? "" : String(data.years_experience),
   });
-  const [skillsText, setSkillsText] = useState(data.skills.join(", "));
+  const [chosen, setChosen] = useState(data.skills);
+  const [typedSkill, setTypedSkill] = useState("");
   const [lines, setLines] = useState<Line[]>(() => {
     // Mark the lines that make up each role heading; while editing, they stay headings even if their text changes.
     const heads = new Set(groupExperience(data.facts).flatMap((g) => g.head));
@@ -82,7 +81,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
   const [sending, setSending] = useState<"save" | "approve" | null>(null);
   const sendingRef = useRef(false);
 
-  const skills = parseSkills(skillsText);
+  const skills = addSkills(chosen, typedSkill); // one typed but not added yet still counts
   const kept = lines.filter((l) => !removed.has(l.key) && l.text.trim());
   const yearsFlag = warnings.some((w) => /years/i.test(w));
 
@@ -128,11 +127,13 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
   const open = (sec: Sec, field?: string) => {
     setEditing(sec);
     setDrawer(false);
-    setFocusTarget(field ? `#pf-${field}` : `[data-sec="${sec}"] input, [data-sec="${sec}"] textarea, [data-sec="${sec}"] select`);
+    setFocusTarget(field ? `#pf-${field}` : `[data-sec="${sec}"] input:not([type=hidden]), [data-sec="${sec}"] textarea, [data-sec="${sec}"] select`);
   };
   const done = (sec: Sec) => {
     setLines((ls) => ls.filter((l) => !removed.has(l.key) && l.text.trim()));
     setRemoved(new Set());
+    setChosen(skills);
+    setTypedSkill("");
     setEditing(null);
     setFocusTarget(`#edit-${sec}`);
   };
@@ -362,8 +363,8 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
             <SectionHead id="h-skills" title="Skills" action={editButton("skills", "Edit skills")} />
             {editing === "skills" ? (
               <div className="fade-in">
-                <label htmlFor="pf-skills" className="label">Skills, separated by commas or one per line</label>
-                <textarea id="pf-skills" className="textarea ta-grow" value={skillsText} onChange={(e) => { setSkillsText(e.target.value); touch(); }} />
+                <SkillPicker id="pf-skills" skills={chosen} typed={typedSkill} cvText={cvTextOf({ headline: about.headline, facts: kept })} work={`${prefs.desired_roles} ${about.headline}`}
+                  onChange={(s) => { setChosen(s); touch(); }} onTyped={(t) => { setTypedSkill(t); touch(); }} />
                 {linesOf("skills").length > 0 && <div className="grid gap-2 mt-3">{linesOf("skills").map((l) => lineRow(l, "Skill statement"))}</div>}
                 {doneBar("skills")}
               </div>

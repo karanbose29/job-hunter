@@ -1,3 +1,4 @@
+import { addSkills, MAX_SKILL_LENGTH, MAX_SKILLS } from "@/lib/skills";
 import { CV_FORMATS, CV_FORMATS_LABEL, draftProfileFromText, extractCvText, inspectCv, MAX_CV_BYTES, sniffCvType } from "@/lib/cv/parse";
 import { emptyProfile, preferencesSchema, profileDataSchema, type Preferences, type ProfileData } from "@/lib/profile";
 import { listCvFiles } from "./account";
@@ -176,32 +177,55 @@ export async function approveDraft(ctx: Ctx) {
 }
 
 /**
- * Change what the candidate is looking for on their approved profile. Approved versions never
- * change, so this approves a new version with the same CV details. Refused while a draft is open:
- * the change belongs in the draft, which must not be lost or approved by accident.
+ * Change part of an approved profile in one step. Approved versions never change, so this approves
+ * a new version with the change and everything else the same. Refused while a draft is open: the
+ * change belongs in the draft, which must not be lost or approved by accident.
  */
-export async function updatePreferences(ctx: Ctx, change: Partial<Preferences>): Promise<{ changed: boolean; rolesChanged: boolean }> {
+async function approveChange(ctx: Ctx, change: (approved: ProfileVersion) => Partial<Pick<ProfileVersion, "data" | "preferences">> | null): Promise<boolean> {
   const { draft, approved } = await getProfileState(ctx);
-  const inDraft = "You have a draft profile open. Reload this page and make the change in the draft.";
-  if (draft) throw new UserError(inDraft);
+  if (draft) throw new UserError("You have a draft profile open. Reload this page and make the change in the draft.");
   if (!approved) throw new UserError("Approve your profile first.");
-  const parsed = preferencesSchema.safeParse({ ...approved.preferences, ...change });
-  if (!parsed.success) throw new UserError("That is too long or not one of the choices.");
-  const next = parsed.data;
-  const keys = Object.keys(next) as (keyof Preferences)[];
-  if (keys.every((k) => next[k] === approved.preferences[k])) return { changed: false, rolesChanged: false };
+  const next = change(approved);
+  if (!next) return false;
   // The database allows one draft and one row per version, so a draft started meanwhile is refused here.
   const made = await ctx.supabase.from("profile_versions").insert({
-    user_id: ctx.userId, version: approved.version + 1, status: "draft", data: approved.data, preferences: next, warnings: [], source_cv_id: approved.source_cv_id,
+    user_id: ctx.userId, version: approved.version + 1, status: "draft", data: approved.data, preferences: approved.preferences, ...next, warnings: [], source_cv_id: approved.source_cv_id,
   }).select("id").single();
   if (made.error?.code === "23505") throw new UserError("Your profile was just changed somewhere else. Reload this page and try again.");
-  if (made.error) throw new Error("save preferences: " + made.error.message);
+  if (made.error) throw new Error("save profile change: " + made.error.message);
   const res = await ctx.supabase.rpc("approve_profile_draft", { p_id: made.data.id });
   if (res.error) {
     await ctx.supabase.from("profile_versions").delete().eq("id", made.data.id).eq("status", "draft");
-    throw new Error("approve preferences: " + res.error.message);
+    throw new Error("approve profile change: " + res.error.message);
   }
-  return { changed: true, rolesChanged: next.desired_roles !== approved.preferences.desired_roles };
+  return true;
+}
+
+/** Change what the candidate is looking for on their approved profile. */
+export async function updatePreferences(ctx: Ctx, change: Partial<Preferences>): Promise<{ changed: boolean; rolesChanged: boolean }> {
+  let rolesChanged = false;
+  const changed = await approveChange(ctx, (approved) => {
+    const parsed = preferencesSchema.safeParse({ ...approved.preferences, ...change });
+    if (!parsed.success) throw new UserError("That is too long or not one of the choices.");
+    const next = parsed.data;
+    if ((Object.keys(next) as (keyof Preferences)[]).every((k) => next[k] === approved.preferences[k])) return null;
+    rolesChanged = next.desired_roles !== approved.preferences.desired_roles;
+    return { preferences: next };
+  });
+  return { changed, rolesChanged };
+}
+
+/** Replace the skills on the candidate's approved profile. The rest of their CV details stay the same. */
+export async function updateSkills(ctx: Ctx, skills: string[]): Promise<{ changed: boolean }> {
+  const changed = await approveChange(ctx, (approved) => {
+    const next = addSkills([], skills.join("\n"));
+    if (next.length > MAX_SKILLS) throw new UserError(`Keep to ${MAX_SKILLS} skills.`);
+    if (next.some((s) => s.length > MAX_SKILL_LENGTH)) throw new UserError(`Keep each skill under ${MAX_SKILL_LENGTH} characters.`);
+    if (next.length === 0 && approved.data.facts.length === 0) throw new UserError("Keep at least one skill, as your profile has no experience lines.");
+    if (next.join("\n") === approved.data.skills.join("\n")) return null;
+    return { data: { ...approved.data, skills: next } };
+  });
+  return { changed };
 }
 
 export async function getAccount(ctx: Ctx) {

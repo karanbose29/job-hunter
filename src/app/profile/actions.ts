@@ -4,7 +4,8 @@ import { after } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
 import { FACT_KINDS, preferencesSchema, profileDataSchema, renumberFacts, type Fact } from "@/lib/profile";
-import { approveDraft, saveDraft, startManualDraft, updatePreferences, uploadCv } from "@/lib/services/profile";
+import { splitSkills } from "@/lib/skills";
+import { approveDraft, saveDraft, startManualDraft, updatePreferences, updateSkills, uploadCv } from "@/lib/services/profile";
 import { recheckChannels, sourcesEnabled } from "@/lib/services/sources";
 import { UserError } from "@/lib/services/types";
 
@@ -48,7 +49,7 @@ function readForm(formData: FormData) {
     full_name: get("full_name"), email: get("email"), phone: get("phone"), headline: get("headline"),
     location: get("location"),
     years_experience: years === "" ? null : Number(years),
-    skills: [...new Set(get("skills").split(/[\n,]/).map((s) => s.trim()).filter(Boolean))],
+    skills: splitSkills(get("skills")),
     facts: renumberFacts(facts),
   });
   if (!data.success) throw new UserError("Check your profile: " + data.error.issues[0].path.join(".") + " " + data.error.issues[0].message);
@@ -60,21 +61,35 @@ function readForm(formData: FormData) {
   return { data: data.data, prefs: prefs.data };
 }
 
-/** Save one line of "What you are looking for" on an approved profile. */
-export async function updatePreferenceAction(field: string, value: string): Promise<{ error?: string }> {
-  const c = await ctx();
-  if (!(field in preferencesSchema.shape) || typeof value !== "string") return { error: "That field cannot be changed here." };
+/** Run a change made in place on the approved profile; what went wrong is shown beside the field. */
+async function changeInPlace(fn: () => Promise<unknown>): Promise<{ error?: string }> {
   try {
-    const { rolesChanged } = await updatePreferences(c, { [field]: value });
-    if (rolesChanged && sourcesEnabled()) after(() => recheckChannels(c));
+    await fn();
     revalidatePath("/profile");
     return {};
   } catch (e) {
     if (e instanceof UserError) return { error: e.message };
     if (e instanceof Error && /account is being deleted/.test(e.message)) return { error: "Your account is being deleted, so changes are no longer saved." };
-    console.error("[save preference failed]", e instanceof Error ? e.message.replace(/[0-9a-f-]{36}/gi, "<id>") : "unknown");
+    console.error("[profile change failed]", e instanceof Error ? e.message.replace(/[0-9a-f-]{36}/gi, "<id>") : "unknown");
     return { error: "Something went wrong. Please try again." };
   }
+}
+
+/** Save one line of "What you are looking for" on an approved profile. */
+export async function updatePreferenceAction(field: string, value: string): Promise<{ error?: string }> {
+  const c = await ctx();
+  if (!(field in preferencesSchema.shape) || typeof value !== "string") return { error: "That field cannot be changed here." };
+  return changeInPlace(async () => {
+    const { rolesChanged } = await updatePreferences(c, { [field]: value });
+    if (rolesChanged && sourcesEnabled()) after(() => recheckChannels(c));
+  });
+}
+
+/** Save the skills on an approved profile. */
+export async function updateSkillsAction(skills: string[]): Promise<{ error?: string }> {
+  const c = await ctx();
+  if (!Array.isArray(skills) || !skills.every((s) => typeof s === "string")) return { error: "Those skills could not be read." };
+  return changeInPlace(() => updateSkills(c, skills));
 }
 
 export async function saveDraftAction(formData: FormData) {

@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { Fetcher } from "@/lib/sources/boards";
 import { exportAll } from "@/lib/services/account";
 import { runBoardChecks } from "@/lib/services/board-checks";
-import { approveDraft, getProfileState, saveDraft, startManualDraft, updatePreferences } from "@/lib/services/profile";
+import { approveDraft, getProfileState, saveDraft, startManualDraft, updatePreferences, updateSkills } from "@/lib/services/profile";
 import { boardNames, checkSource, followChannel, followFeed, listFound, listSources, recheckChannels, saveFound, watchCompanies } from "@/lib/services/sources";
 import { preferencesSchema, profileDataSchema } from "@/lib/profile";
 
@@ -148,6 +148,19 @@ describe("Alert channels", () => {
     const open = await startManualDraft(u);
     await expect(updatePreferences(u, { locations: "Delhi" })).rejects.toThrow(/draft profile open/);
     expect((await getProfileState(u)).draft?.id).toBe(open.id);
+  });
+
+  it("keep the rest of the approved profile when its skills change", async () => {
+    const u = await withProfile();
+    const before = (await getProfileState(u)).approved!;
+    expect(await updateSkills(u, ["sql", "Budgeting", "SQL", "Contract farming"])).toEqual({ changed: true });
+    const after = (await getProfileState(u)).approved!;
+    expect(after).toMatchObject({ version: before.version + 1, preferences: before.preferences, data: { ...before.data, skills: ["SQL", "Budgeting", "Contract farming"] } });
+    expect(await updateSkills(u, after.data.skills)).toEqual({ changed: false });
+    await expect(updateSkills(u, ["x".repeat(81)])).rejects.toThrow(/80 characters/);
+    await expect(updateSkills(u, Array.from({ length: 101 }, (_, i) => `Skill ${i}`))).rejects.toThrow(/100 skills/);
+    await startManualDraft(u);
+    await expect(updateSkills(u, ["Sales"])).rejects.toThrow(/draft profile open/);
   });
 
   it("find a company's board from its name alone", async () => {

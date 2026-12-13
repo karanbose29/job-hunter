@@ -1,8 +1,11 @@
 import { CvUpload } from "@/components/CvUpload";
 import { Flash } from "@/components/Flash";
 import { ProfileEditor } from "@/components/profile/ProfileEditor";
+import { SkillsSection } from "@/components/profile/Skills";
+import { cvTextOf } from "@/lib/skills";
+import { rolesFor } from "@/lib/fit/match";
 import { LookingFor } from "@/components/profile/LookingFor";
-import { EducationView, ExperienceView, SectionHead, SkillsView } from "@/components/profile/ProfileView";
+import { EducationView, ExperienceView, SectionHead } from "@/components/profile/ProfileView";
 import { requireUser } from "@/lib/auth";
 import { sectionOf } from "@/lib/profile-display";
 import { getProfileState } from "@/lib/services/profile";
@@ -83,15 +86,12 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
               <SectionHead id="h-education" title="Education and certifications" />
               <EducationView facts={of("education")} />
             </section>
-            <section className="profile-sec" aria-labelledby="h-skills">
-              <SectionHead id="h-skills" title="Skills" />
-              <SkillsView skills={d.skills} lines={of("skills")} />
-            </section>
+            <SkillsSection skills={d.skills} lines={of("skills")} cvText={cvTextOf(d)} work={`${rolesFor(approved.preferences, d)} ${d.headline}`} />
           </div>
           </div>
           <aside aria-label="About this version" className="grid gap-3 self-start order-first min-[960px]:order-none min-[960px]:sticky min-[960px]:top-4">
             <h2 className="text-[15px] font-semibold">Approved</h2>
-            <p className="hint m-0">This is what Job Hunter and your AI app may use. Change what you are looking for directly. Editing anything else creates a new version; this one stays as it is until you approve the new one.</p>
+            <p className="hint m-0">This is what Job Hunter and your AI app may use. Change what you are looking for and your skills directly. Editing anything else creates a new version; this one stays as it is until you approve the new one.</p>
             <form action={manualDraftAction}><button className="btn">Edit (creates a new version)</button></form>
             <ReplaceCv on="approved" hasApproved />
           </aside>
