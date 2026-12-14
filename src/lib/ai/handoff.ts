@@ -156,6 +156,12 @@ export function normText(s: string) {
   return s.toLowerCase().replace(/[^a-z0-9%₹$]+/g, " ").trim();
 }
 
+/** Whether two lines say the same thing apart from case, spacing and punctuation. Works in any script. */
+export function sameWording(a: string, b: string): boolean {
+  const words = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}%₹$+#]+/gu, " ").trim();
+  return words(a) !== "" && words(a) === words(b);
+}
+
 /**
  * The AI app says which line of the candidate's it is rewording. Check that the line
  * really is (part of) one of the facts it cites, so the "replaces" text can be trusted.
@@ -176,6 +182,12 @@ export function checkClaims(
   skills: string[] = [],
   /** The target job's company and title: naming them is expected, not a claim about you. */
   allowedNames: string[] = [],
+  /**
+   * For text about the candidate as a whole (a cover letter): their approved headline and total
+   * years, which no fact id names. Not for CV lines, where "Founder" in a headline says nothing
+   * about the job a line describes.
+   */
+  about: { headline?: string | null; years?: number | null } = {},
 ): ClaimCheck[] {
   const checks: ClaimCheck[] = [];
   const byId = new Map(facts.map((f) => [f.id, f]));
@@ -188,13 +200,19 @@ export function checkClaims(
   const support = factIds.map((id) => byId.get(id)?.text ?? "").join(" \n ") + " \n " + skills.join(", ");
   const supportLower = support.toLowerCase();
   const supportNorm = norm(support);
+  const headline = (about.headline ?? "").toLowerCase();
+  const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Whole words only: "Product Manager" does not support "manage".
+  const inHeadline = (w: string) => new RegExp(`(?<![\\p{L}\\p{N}])${esc(w.toLowerCase())}(?![\\p{L}\\p{N}])`, "u").test(headline);
+  // Only as a length of experience: 17 years does not support "17 people".
+  const counted = about.years ? text.replace(new RegExp(`(?<![\\d.,])${esc(String(about.years))}\\s*[+-]?\\s*(?:years?|yrs?)\\b`, "gi"), " ") : text;
 
-  const newNumbers = [...new Set((text.match(NUMBER) ?? []).map((n) => n.trim()).filter((n) => /\d/.test(n)))]
+  const newNumbers = [...new Set((counted.match(NUMBER) ?? []).map((n) => n.trim()).filter((n) => /\d/.test(n)))]
     .filter((n) => !supportNorm.includes(norm(n).replace(/\+$/, "")));
   if (newNumbers.length) checks.push({ severity: "warn", message: `Numbers not in the cited facts: ${newNumbers.join(", ")}. Possible invented metric or date.` });
 
   const inflation = [...new Set((text.match(INFLATION) ?? []).map((w) => w.toLowerCase()))]
-    .filter((w) => !new RegExp(`\\b${w.replace(/[&]/g, "\\&")}`, "i").test(supportLower));
+    .filter((w) => !new RegExp(`\\b${w.replace(/[&]/g, "\\&")}`, "i").test(supportLower) && !inHeadline(w));
   if (inflation.length) checks.push({ severity: "warn", message: `Responsibility words not in the cited facts: ${inflation.join(", ")}. Check it does not overstate your role.` });
 
   const outcomes = [...new Set((text.match(OUTCOME) ?? []).map((w) => w.toLowerCase()))]
@@ -206,7 +224,7 @@ export function checkClaims(
   }
 
   const creds = [...new Set((text.match(CREDENTIAL) ?? []).map((w) => w.toLowerCase()))]
-    .filter((w) => !new RegExp(`\\b${w.replace(/\./g, "\\.")}`, "i").test(supportLower));
+    .filter((w) => !new RegExp(`\\b${w.replace(/\./g, "\\.")}`, "i").test(supportLower) && !inHeadline(w));
   if (creds.length) checks.push({ severity: "warn", message: `Qualifications not in the cited facts: ${creds.join(", ")}.` });
 
   // Capitalised names (employers, tools) that the cited facts never mention.
@@ -214,7 +232,7 @@ export function checkClaims(
   const names = [...new Set(
     (text.match(/(?<![.!?]\s|^)\b[A-Z][a-zA-Z0-9&.+#-]{2,}(?:\s+[A-Z][a-zA-Z0-9&.+#-]{2,})*/g) ?? [])
       .map((n) => n.replace(/[.,;:]+$/, ""))
-      .filter((n) => !supportLower.includes(n.toLowerCase()) && !allowed.includes(n.toLowerCase())),
+      .filter((n) => !supportLower.includes(n.toLowerCase()) && !inHeadline(n) && !allowed.includes(n.toLowerCase())),
   )];
   if (names.length) checks.push({ severity: "warn", message: `Names not in the cited facts: ${names.slice(0, 8).join(", ")}. Make sure these are true for you.` });
   return checks;

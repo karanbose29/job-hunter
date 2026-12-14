@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { assessFit, type Assessment } from "@/lib/fit/assess";
-import { buildHandoffPackage, checkClaims, checkOriginal, normText, PACKAGE_VERSION, parseImportedResult, type ClaimCheck, type HandoffRequest } from "@/lib/ai/handoff";
+import { buildHandoffPackage, checkClaims, checkOriginal, normText, PACKAGE_VERSION, parseImportedResult, sameWording, type ClaimCheck, type HandoffRequest } from "@/lib/ai/handoff";
 import { profileDataSchema } from "@/lib/profile";
 import { aiSource, OWN_KEY_SUFFIX } from "@/lib/ai/provenance";
 import { getApprovedProfile } from "./profile";
@@ -142,8 +142,11 @@ export async function importExternalResult(ctx: Ctx, jobId: string, raw: string,
     reported_provider: reportedProvider, handoff_request_id: req.id,
   };
   const rows = [];
-  if (parsed.value.suggestions.length) {
-    const items: DocItem[] = parsed.value.suggestions.map((s) => ({
+  // A line that reads the same as the candidate's own is not a suggestion, so it is left out.
+  const changed = parsed.value.suggestions.filter((s) => ![s.original, ...shared.filter((f) => s.fact_ids.includes(f.id)).map((f) => f.text)].some((t) => sameWording(t, s.proposed)));
+  if (!changed.length && !parsed.value.cover_letter) throw new UserError("This reply leaves your wording as it is, so there is nothing to review. Ask your AI app to reword the lines for this job.");
+  if (changed.length) {
+    const items: DocItem[] = changed.map((s) => ({
       ...s,
       sources: sourcesFor(s.fact_ids),
       checks: [...checkClaims(s.proposed, s.fact_ids, shared, skills, jobNames), ...checkOriginal(s.original, s.fact_ids, shared), ...earlierCompanyCheck(s.proposed, opts.adaptedFrom, snap.company, shared)],
@@ -152,7 +155,7 @@ export async function importExternalResult(ctx: Ctx, jobId: string, raw: string,
   }
   const cl = parsed.value.cover_letter;
   if (cl) {
-    const checks = [...checkClaims(cl.text, cl.fact_ids, shared, skills, jobNames), ...earlierCompanyCheck(cl.text, opts.adaptedFrom, snap.company, shared)];
+    const checks = [...checkClaims(cl.text, cl.fact_ids, shared, skills, jobNames, { headline: req.profile_header.headline, years: req.profile_header.years_experience }), ...earlierCompanyCheck(cl.text, opts.adaptedFrom, snap.company, shared)];
     rows.push({ ...base, kind: "cover_letter", content: { ...common, text: cl.text, fact_ids: cl.fact_ids, checks, sources: sourcesFor(cl.fact_ids) }, claim_checks: checks });
   }
   // One insert for all drafts: either all are saved or none. A replay hits the one-per-request rule.
@@ -182,7 +185,7 @@ async function recheckLetter(ctx: Ctx, doc: DocumentVersion, text: string, factI
   const sharedIds = doc.content.binding?.shared_fact_ids;
   const shared = sharedIds ? profile.facts.filter((f) => sharedIds.includes(f.id)) : profile.facts;
   const job = doc.content.job;
-  return [...checkClaims(text, factIds, shared, profile.skills, job ? [job.company, job.title] : []), ...earlierCompanyCheck(text, doc.content.adapted_from, job?.company ?? "", shared)];
+  return [...checkClaims(text, factIds, shared, profile.skills, job ? [job.company, job.title] : [], { headline: profile.headline, years: profile.years_experience }), ...earlierCompanyCheck(text, doc.content.adapted_from, job?.company ?? "", shared)];
 }
 
 export type ApproveOutcome = "approved" | "needs_review";

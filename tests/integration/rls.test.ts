@@ -507,6 +507,21 @@ describe("R1: saved handoff requests", () => {
     expect(fromB.binding.shared_fact_ids).toEqual(["F1", "F2"]);
   });
 
+  it("leaves out lines the AI did not reword, and refuses a reply with nothing else in it", async () => {
+    const { ctx, job, docs } = await setup();
+    const same = { original: "", proposed: FACTS[0].text.toUpperCase() + ".", fact_ids: ["F1"] };
+    const changed = { original: FACTS[1].text, proposed: "Reworded: " + FACTS[1].text, fact_ids: ["F2"] };
+    const send = async (suggestions: object[]) => {
+      const { request } = await createHandoffRequest(ctx, job.id, ["F1", "F2"], false);
+      return importExternalResult(ctx, job.id, JSON.stringify({ request_id: request.id, suggestions }), "");
+    };
+    await expect(send([same])).rejects.toThrow(/leaves your wording as it is/);
+    expect(await docs()).toEqual([]);
+    expect(await send([same, changed])).toBe("imported");
+    const [doc] = await docs();
+    expect((doc.content as { items: { proposed: string }[] }).items.map((i) => i.proposed)).toEqual([changed.proposed]);
+  });
+
   it("an old reply is refused after the profile changes, even from a refreshed page", async () => {
     const { ctx, job, reply, docs } = await setup();
     const old = await createHandoffRequest(ctx, job.id, ["F1"], false);
