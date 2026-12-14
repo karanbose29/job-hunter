@@ -120,6 +120,16 @@ describe("quota", () => {
     expect(d.markKeyInvalid).toHaveBeenCalledWith(USER, "gemini");
   });
 
+  it("uses a reply that cites a heading beside its facts, and imports only the ids", async () => {
+    const raw = JSON.stringify({ suggestions: [{ original: "", proposed: "Cut onboarding time from 9 days to 4 days", fact_ids: ["F1 [achievement]", "Skills"] }], cover_letter: { text: "Dear team", fact_ids: ["F1, F2"] } });
+    const { d, runs } = deps({ complete: vi.fn(async () => ({ provider: "gemini" as const, model: "m", raw, parsed: parseImportedResult(raw) })) });
+    await prepareApplicationPackage(ctx, { jobId: JOB }, d);
+    expect(runs()).toBe(1);
+    const sent = JSON.parse(vi.mocked(d.importExternalResult!).mock.calls[0][2]);
+    expect(sent.suggestions[0].fact_ids).toEqual(["F1"]);
+    expect(sent.cover_letter.fact_ids).toEqual(["F1", "F2"]);
+  });
+
   it("hands back the run when the reply is not usable", async () => {
     const raw = "no json here";
     const { d, runs } = deps({ complete: vi.fn(async () => ({ provider: "gemini" as const, model: "m", raw, parsed: parseImportedResult(raw) })) });
