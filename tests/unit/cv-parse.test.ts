@@ -24,6 +24,87 @@ describe("CV drafting", () => {
     expect(yearsFromRanges("Jan 2020 - Dec 2021\nJun 2021 - Dec 2022", now)).toBe(3);
   });
 
+  /** An invented CV laid out like many real ones: headings in capitals, lists split by bars, lines wrapped at the page edge. */
+  const CAPS = [
+    "ROHAN DESAI",
+    "SERVICE OPERATIONS | CUSTOMER SUPPORT | PROCESS DESIGN",
+    "Pune, Maharashtra | 90000 00000 | rohan.desai@example.com",
+    "EXECUTIVE PROFILE",
+    "Operations lead with experience in support centres, working on service quality, staffing plans, reporting and day-to-day team",
+    "coaching.",
+    "KEY BUSINESS IMPACT",
+    "22 Team Members | 94% On-time Replies",
+    "PROFESSIONAL EXPERIENCE",
+    "JUNIPER LANE SERVICES | Pune TEAM LEADER | Mar 2023 – Present",
+    "SERVICE DELIVERY | TEAM COACHING",
+    "• Run daily support for a 22 person team, with ownership of quality reviews, staffing, customer escalations, productivity,",
+    "KPI reporting and training plans.",
+    "• Cut late replies by 12% with a new triage rota",
+    "BLUEFINCH CARE | Pune SUPPORT EXECUTIVE | Jun 2019 – Feb 2023",
+    "• Answered customer requests by phone and chat",
+    "CORE LEADERSHIP CAPABILITIES",
+    "Service Delivery | Workforce Planning | Root Cause Analysis | Escalation Handling | Quality Reviews | Vendor Management | Change",
+    "Management | Reporting | KPI &",
+    "SLA Governance",
+    "TECHNOLOGY & DIGITAL OPERATIONS",
+    "CRM: Salesforce | Zoho CRM",
+    "BI & Productivity: Power BI | Excel",
+    "EDUCATION",
+    "B.COM, 2019 | EXAMPLE COLLEGE OF COMMERCE",
+  ].join("\n");
+
+  it("reads skills, summary and impact under headings worded in other ways", () => {
+    const { data, warnings } = draftProfileFromText(CAPS, now);
+    expect(data.skills).toEqual([
+      "Service Delivery", "Workforce Planning", "Root Cause Analysis", "Escalation Handling", "Quality Reviews", "Vendor Management",
+      "Change Management", "Reporting", "KPI & SLA Governance", "Salesforce", "Zoho CRM", "Power BI", "Excel",
+    ]);
+    expect(data.facts.map((f) => `${f.kind}: ${f.text}`)).toEqual([
+      "summary: Operations lead with experience in support centres, working on service quality, staffing plans, reporting and day-to-day team coaching.",
+      "experience: JUNIPER LANE SERVICES | Pune TEAM LEADER | Mar 2023 – Present",
+      "experience: SERVICE DELIVERY | TEAM COACHING",
+      "experience: Run daily support for a 22 person team, with ownership of quality reviews, staffing, customer escalations, productivity, KPI reporting and training plans.",
+      "experience: Cut late replies by 12% with a new triage rota",
+      "experience: BLUEFINCH CARE | Pune SUPPORT EXECUTIVE | Jun 2019 – Feb 2023",
+      "experience: Answered customer requests by phone and chat",
+      "achievement: 22 Team Members | 94% On-time Replies",
+      "education: B.COM, 2019 | EXAMPLE COLLEGE OF COMMERCE",
+    ]);
+    expect(warnings.join(" ")).not.toMatch(/skills|heading/);
+  });
+
+  const cv = (...body: string[]) => ["Rohan Desai", "Support Lead", "rohan.desai@example.com", ...body].join("\n");
+  const read = (...body: string[]) => draftProfileFromText(cv(...body), now);
+
+  it.each(["Technical Skills & Tools", "Areas of Expertise", "SKILL SET", "Key Strengths", "Professional Competencies:", "Tools and Technologies", "IT Skills"])("takes %s as a skills heading", (h) => {
+    expect(read("Experience", "Support Lead, Juniper Lane, Jan 2020 - Present", "• Ran support", h, "Excel, Jira").data.skills).toEqual(["Excel", "Jira"]);
+  });
+
+  it("does not take job titles, companies or parts of a job for headings", () => {
+    const { data, warnings } = read("Experience", "BLUEFINCH TECHNOLOGIES", "Technology Lead", "Jan 2021 - Present", "Key Achievements", "• Cut costs by 10%", "Customer Experience Manager", "Oakmere Digital", "Jan 2018 - Dec 2020", "• Ran surveys", "Skills", "Excel");
+    expect(data.skills).toEqual(["Excel"]);
+    expect(data.facts.every((f) => f.kind === "experience")).toBe(true);
+    expect(data.facts).toHaveLength(9);
+    expect(data.years_experience).toBe(9);
+    expect(warnings.join(" ")).not.toMatch(/heading/);
+  });
+
+  it("goes back to the next job after tools listed inside one", () => {
+    const { data } = read("Experience", "Support Lead, Juniper Lane, Jan 2021 - Present", "• Ran support", "Tools and Technologies", "Jira, Excel", "Bluefinch Care, Pune", "Jan 2019 - Dec 2020", "• Answered calls");
+    expect(data.skills).toEqual(["Jira", "Excel"]);
+    expect(data.facts.map((f) => f.text)).toEqual(["Support Lead, Juniper Lane, Jan 2021 - Present", "Ran support", "Bluefinch Care, Pune", "Jan 2019 - Dec 2020", "Answered calls"]);
+  });
+
+  it("names a heading it cannot place, and keeps the lines under it", () => {
+    const { data, warnings } = read("WHY HIRE ME", "I have run three support centres from scratch.", "Skills", "Excel");
+    expect(warnings.join(" ")).toMatch(/did not recognise the heading "WHY HIRE ME"/);
+    expect(data.facts.map((f) => f.text)).toEqual(["I have run three support centres from scratch."]);
+  });
+
+  it("keeps short skill lines apart", () => {
+    expect(read("Skills", "SQL, Python", "Excel, Tableau", "Root cause analysis").data.skills).toEqual(["SQL", "Python", "Excel", "Tableau", "Root cause analysis"]);
+  });
+
   it("leaves unknowns empty and warns instead of guessing", () => {
     const { data, warnings } = draftProfileFromText("lorem ipsum dolor sit amet consectetur adipiscing elit sed do", now);
     expect(data.years_experience).toBeNull();
