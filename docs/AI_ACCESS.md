@@ -9,10 +9,23 @@ The main route where it is on: the candidate presses Prepare and nothing has to 
 - **Agreement:** nothing is sent until the candidate agrees (`set_hosted_ai_agreed()`, kept as `accounts.hosted_ai_agreed_at`). They are asked on their first Prepare and can turn it off on Settings. The database refuses a run without it.
 - **Limits**, in `hosted_claim_run()` (cron secret required): 5 applications a month for each candidate (an adaptation is 0.25), 20 calls a month for each including failed ones, and 100 calls a day and 1,500 a month for everyone. A failed call hands back the application, not the call. Prepaid credit without auto-reload is the last stop.
 - **Evals:** `npm run eval` scores real drafts on invented candidates. Run it before changing the instructions, checks, model or thinking (`evals/README.md`).
-- **Thinking:** the model is asked for `MEDIUM` thinking; left alone it uses almost none and misses instructions. Candidates' own keys keep their provider's default.
+- **Thinking:** the model is asked for `MEDIUM` thinking; left alone it uses almost none and misses instructions. Candidates' own keys keep their provider's default. Building a CV uses less (below).
 - **Cost:** about 0.8 US cents an application, measured on 72 eval drafts on 14 Dec 2026 (US$0.30 in and US$2.50 out per million tokens, thinking included). Real job ads are longer, so expect about 1 cent, and at most about 3. If every shared call were used at the most it could cost, the US$20 of credit would run out before the 1,500 calls did; drafting then stops and falls back to copy and paste.
 - **Failures:** a 5xx reply is tried again after 1 and 3 seconds (also on candidates' own keys). The provider, status and its short code are logged as `[ai provider error]`, never its text. `[hosted ai failed] auth` or `quota` means the key or credit needs attention; `[hosted ai limit reached]` means a shared limit was hit.
 - The prompt, claim checks and review are the same as Route C. Drafts are labelled "Job Hunter's AI (Gemini)".
+
+### Building a CV (one free per account)
+
+`/profile/build` (`src/lib/services/cv-generate.ts`) drafts a CV from five questions or from pasted LinkedIn or old-CV text.
+
+- **Which AI runs:** here the free build on Job Hunter's key comes first, then the candidate's own usable key, then copy and paste. This is the one place Job Hunter's key is used while the candidate has their own; they can choose their own key or app at the agreement step.
+- **The free build:** `accounts.free_cv_builds_used`, taken by `consume_free_cv_build()` before the AI is called and handed back by `release_free_cv_build()` when no CV comes of it. Both need the cron secret. Each call also counts towards the 20, 100 and 1,500 call limits above, so retries after failures stay bounded.
+- **What is sent:** the text entered, as numbered lines, with the name, emails, phone numbers and links taken out (`withoutContact()`). Education and certifications typed in the five-question form are used as written and not sent.
+- **Checks** (`src/lib/cv/generate.ts`): every sentence must cite the lines it rests on and passes `checkClaims()` with no warning, or the candidate's own words are used instead. Employers, titles and dates come from the form; from pasted text, a job whose title or employer is not in that text is left out, and so are dates that do not appear together on one line. Skills must appear in what was entered.
+- **Result:** a draft profile to check and approve. The Word file is `/cv`, made from the approved profile.
+- The copy-and-paste request is not stored; the reply is checked against what the form still holds.
+- **Thinking:** `MINIMAL` on `gemini-3.5-flash-lite`, on Job Hunter's key and the candidate's own, to keep the cost of a build down. It is the lowest level Google lists for this model, which has no "off" (thinking page, read 14 Dec 2026). Preparing applications still uses `MEDIUM`. The evals do not cover CV builds.
+- **Skills** are found first without the AI: those typed, plus the built-in tags in `src/lib/skills.ts` that the lines mention, except broad ones such as "Sales", which the profile page only suggests. The AI is asked only for others.
 
 ## Route A: candidate's own AI app (built)
 

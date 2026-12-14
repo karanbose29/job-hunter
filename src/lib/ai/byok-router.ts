@@ -255,10 +255,10 @@ export async function runByokCompletion(input: CompletionInput & { userId: strin
 }
 
 /** The same on Job Hunter's own key. The caller claims the run first: that is what limits spending. */
-export async function runHostedCompletion(input: Pick<CompletionInput, "systemPrompt" | "userPrompt">, deps: Pick<ByokDeps, "fetcher"> = {}): Promise<ByokCompletion> {
+export async function runHostedCompletion(input: Pick<CompletionInput, "systemPrompt" | "userPrompt" | "thinkingLevel">, deps: Pick<ByokDeps, "fetcher"> = {}): Promise<ByokCompletion> {
   const key = hostedEnabled() ? hostedKey() : null;
   if (!key) throw new ByokConfigurationError("Job Hunter's AI is not set up.");
-  return complete({ ...input, provider: HOSTED.provider, thinkingLevel: HOSTED.thinkingLevel, maxTokens: HOSTED.maxTokens, timeoutMs: HOSTED.timeoutMs }, HOSTED.model, key, deps);
+  return complete({ ...input, provider: HOSTED.provider, thinkingLevel: input.thinkingLevel ?? HOSTED.thinkingLevel, maxTokens: HOSTED.maxTokens, timeoutMs: HOSTED.timeoutMs }, HOSTED.model, key, deps);
 }
 
 async function complete(input: CompletionInput, model: string, apiKey: string, deps: ByokDeps): Promise<ByokCompletion> {

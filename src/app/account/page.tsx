@@ -64,7 +64,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
             Drafts your CV wording and cover notes on the Hunt page, with nothing to set up. You have {hosted.remaining} of {hosted.cap} free runs left this month.
           </p>
           <p className="hint">
-            It sends your approved profile facts, headline, skills and years of experience, any new screening questions, and the job&apos;s details to Google&apos;s Gemini, only when you press Prepare.
+            It sends your approved profile facts, headline, skills and years of experience, any new screening questions, and the job&apos;s details to Google&apos;s Gemini, only when you press Prepare. Your one free CV build sends what you enter there, only when you press Build.
             See the <Link href="/privacy#job-hunter-ai" className="link">privacy notice</Link>.
           </p>
           <input type="hidden" name="on" value={hosted.agreed ? "0" : "1"} />
@@ -78,9 +78,9 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
           <p className="hint">
             Connect your own Gemini, OpenAI, Anthropic or OpenRouter key and Job Hunter can prepare your job packages with it.
             The provider bills any use to you, not to Job Hunter. Keys are encrypted in Supabase Vault, read only on our server,
-            and used only to prepare your job packages. This page shows only the last four characters.
+            and used only to prepare your job packages and build your CV. This page shows only the last four characters.
           </p>
-          <p className="hint">{hosted ? "You do not need a key. While one is connected, it is used instead of Job Hunter's AI." : "You do not need a key: copying a request into your own AI app and pasting the reply back works as before."}</p>
+          <p className="hint">{hosted ? "You do not need a key. While one is connected, it is used instead of Job Hunter's AI, except for your one free CV build." : "You do not need a key: copying a request into your own AI app and pasting the reply back works as before."}</p>
           {connections.length > 0 && (
             <ul className="space-y-2">
               {connections.map((c) => (

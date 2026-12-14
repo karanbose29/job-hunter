@@ -13,6 +13,9 @@ export const HOSTED = {
   // This model barely thinks unless asked, and then misses instructions such as keeping the tense.
   // Thinking is billed as output and counts towards maxTokens, so the limit and the wait are longer.
   thinkingLevel: "MEDIUM",
+  // Building a CV only rewords the candidate's own lines and each sentence is checked against them,
+  // so it uses the least thinking this model has. It cannot be turned off completely.
+  cvThinkingLevel: "MINIMAL",
   maxTokens: 12_000,
   timeoutMs: 60_000,
 } as const;

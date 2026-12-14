@@ -35,7 +35,7 @@ export async function getApprovedProfile(ctx: Ctx) {
 }
 
 /** Replace any existing draft with a new one, atomically (one database function, under a per-user lock). */
-async function writeDraft(ctx: Ctx, data: ProfileData, preferences: Preferences, warnings: string[], sourceCvId: string | null) {
+export async function writeDraft(ctx: Ctx, data: ProfileData, preferences: Preferences, warnings: string[], sourceCvId: string | null) {
   const res = await ctx.supabase.rpc("replace_profile_draft", { p_data: data, p_preferences: preferences, p_warnings: warnings, p_source_cv_id: sourceCvId });
   if (res.error) throw new Error("save draft: " + res.error.message);
   return hydrate(res.data as Record<string, unknown>);
@@ -85,13 +85,13 @@ export async function reconcileCvFiles(ctx: Ctx): Promise<string[]> {
 }
 
 /**
- * Upload a CV. In order: cheap checks; tidy up leftovers; admission by the database (counted
+ * Check, read and store a CV file. In order: cheap checks; tidy up leftovers; admission by the database (counted
  * before any parsing, under a per-user lock, reserving the storage path); safety inspection;
  * text extraction in a worker that is terminated on timeout; then store and record.
  * A file that is refused, cannot be read or times out is never stored. A readable file with no
  * text (e.g. a scanned image) is kept, and the candidate is told so.
  */
-export async function uploadCv(ctx: Ctx, file: File): Promise<UploadOutcome> {
+export async function storeCv(ctx: Ctx, file: File): Promise<{ id: string; text: string | null }> {
   if (!file || file.size === 0) throw new UserError("Choose a CV file to upload.");
   if (file.size > MAX_CV_BYTES) throw new UserError("That file is larger than 5 MB.");
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -134,12 +134,16 @@ export async function uploadCv(ctx: Ctx, file: File): Promise<UploadOutcome> {
     if (removed.error) console.error("remove unrecorded CV", attempt.path, removed.error.message);
     throw new Error("record CV: " + rec.error.message);
   }
-  const cv = rec.data as { id: string };
+  return { id: (rec.data as { id: string }).id, text: extracted.status === "parsed" ? extracted.text : null };
+}
 
+/** Upload a CV and draft a profile from its text. */
+export async function uploadCv(ctx: Ctx, file: File): Promise<UploadOutcome> {
+  const cv = await storeCv(ctx, file);
   const current = await getProfileState(ctx);
   const prefs = current.approved?.preferences ?? preferencesSchema.parse({});
-  if (extracted.status === "parsed") {
-    const draft = draftProfileFromText(extracted.text);
+  if (cv.text !== null) {
+    const draft = draftProfileFromText(cv.text);
     await writeDraft(ctx, draft.data, prefs, draft.warnings, cv.id);
     return { status: "parsed", message: "We read your CV and drafted a profile. Check every field before approving." };
   }
