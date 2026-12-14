@@ -73,29 +73,41 @@ export function buildHandoffPackage(req: HandoffRequest): string {
   return lines.filter((l, i, a) => !(l === "" && a[i - 1] === "")).join("\n");
 }
 
+/**
+ * The fact ids in a reply. Models also write "f3", "F1, F2" or "[F1]", or name a heading such as
+ * "Skills", so the ids are picked out and anything else is dropped. This never loosens a check: a
+ * claim left citing nothing, or citing a fact that was not shared, is blocked by checkClaims.
+ */
+export function readFactIds(v: unknown): string[] {
+  const parts = (Array.isArray(v) ? v : [v]).filter((x): x is string => typeof x === "string");
+  return [...new Set(parts.flatMap((x) => x.match(/\bF\d+\b/gi) ?? []).map((id) => id.toUpperCase()))];
+}
+
+const factIds = (max: number) => z.preprocess((v) => readFactIds(v).slice(0, max), z.array(z.string()));
+/** Text a model may leave out or send as null. */
+const optionalText = (max: number) => z.string().max(max).nullish().transform((v) => v ?? "");
+const orEmpty = (v: unknown) => v ?? [];
+
 const suggestionSchema = z.object({
-  original: z.string().max(2000).default(""),
+  original: optionalText(2000),
   proposed: z.string().trim().min(1).max(2000),
-  fact_ids: z.array(z.string().regex(/^F\d+$/)).max(20).default([]),
-  reason: z.string().max(1000).default(""),
+  fact_ids: factIds(20),
+  reason: optionalText(1000),
 });
 export const importSchema = z.object({
   format: z.string().optional(),
   request_id: z.string().trim().uuid().optional(),
-  suggestions: z.array(suggestionSchema).max(50).default([]),
+  suggestions: z.preprocess(orEmpty, z.array(suggestionSchema).max(50)),
   cover_letter: z
-    .object({ text: z.string().trim().min(1).max(8000), fact_ids: z.array(z.string().regex(/^F\d+$/)).max(50).default([]) })
+    .object({ text: z.string().trim().min(1).max(8000), fact_ids: factIds(50) })
     .nullable()
     .optional(),
   /** Drafts for screening questions. Only agent runs on the candidate's own key ask for these. */
-  answers: z
-    .array(z.object({
-      question: z.string().trim().min(1).max(300),
-      answer: z.string().trim().min(1).max(4000),
-      fact_ids: z.array(z.string().regex(/^F\d+$/)).max(20).default([]),
-    }))
-    .max(20)
-    .default([]),
+  answers: z.preprocess(orEmpty, z.array(z.object({
+    question: z.string().trim().min(1).max(300),
+    answer: z.string().trim().min(1).max(4000),
+    fact_ids: factIds(20),
+  })).max(20)),
 });
 export type ImportedResult = z.infer<typeof importSchema>;
 
@@ -111,7 +123,11 @@ export function parseImportedResult(raw: string): { ok: true; value: ImportedRes
     return { ok: false, error: "The reply is not valid JSON. Ask your AI app to reply with only the JSON object." };
   }
   const result = importSchema.safeParse(parsed);
-  if (!result.success) return { ok: false, error: "The reply does not match the expected format: " + result.error.issues[0]?.message };
+  if (!result.success) {
+    // Where it went wrong, such as "suggestions 2 proposed"; the validator's own wording means nothing to a candidate.
+    const at = (result.error.issues[0]?.path ?? []).map((k) => (typeof k === "number" ? k + 1 : String(k).replace(/_/g, " "))).join(" ");
+    return { ok: false, error: `The reply does not match the expected format${at ? ` (${at})` : ""}.` };
+  }
   if (result.data.suggestions.length === 0 && !result.data.cover_letter) return { ok: false, error: "The reply has no suggestions or cover letter." };
   return { ok: true, value: result.data };
 }

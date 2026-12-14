@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { buildHandoffPackage, checkClaims, PACKAGE_VERSION, parseImportedResult, type HandoffRequest } from "@/lib/ai/handoff";
+import { buildHandoffPackage, checkClaims, PACKAGE_VERSION, parseImportedResult, readFactIds, type HandoffRequest } from "@/lib/ai/handoff";
 import { draftProfileFromText } from "@/lib/cv/parse";
 
 const profile = draftProfileFromText(readFileSync("fixtures/synthetic-cv.txt", "utf8"), new Date("2026-12-10")).data;
@@ -49,6 +49,35 @@ describe("importing the AI reply", () => {
   it("rejects non-JSON and wrong shapes with a clear message", () => {
     expect(parseImportedResult("Sure! I improved your CV.").ok).toBe(false);
     expect(parseImportedResult('{"suggestions":[{"proposed":""}]}').ok).toBe(false);
+  });
+
+  it("picks the fact ids out of the ways models write them", () => {
+    expect(readFactIds(["F1", "f2", "F3 [experience]", "[F4]", "F5, F6", "F1", "Skills", "Headline", 7, null])).toEqual(["F1", "F2", "F3", "F4", "F5", "F6"]);
+    expect(readFactIds("F1, F2")).toEqual(["F1", "F2"]);
+    expect(readFactIds(null)).toEqual([]);
+    expect(readFactIds(["PDF1", "F12a"])).toEqual([]);
+  });
+
+  it("keeps a whole reply when one line cites a heading, and that line is still blocked", () => {
+    const r = parseImportedResult(JSON.stringify({
+      suggestions: [
+        { original: null, proposed: "Product manager", fact_ids: ["Headline"], reason: null },
+        { proposed: "Payments work", fact_ids: "F1, F99" },
+      ],
+      cover_letter: { text: "Dear team", fact_ids: ["F1", "Skills"] }, answers: null,
+    }));
+    if (!r.ok) throw new Error(r.error);
+    expect(r.value.suggestions.map((s) => s.fact_ids)).toEqual([[], ["F1", "F99"]]);
+    expect(r.value.suggestions[0]).toMatchObject({ original: "", reason: "" });
+    expect(r.value.cover_letter?.fact_ids).toEqual(["F1"]);
+    expect(r.value.answers).toEqual([]);
+    const facts = profile.facts.filter((f) => f.id === "F1");
+    for (const s of r.value.suggestions) expect(checkClaims(s.proposed, s.fact_ids, facts).some((c) => c.severity === "block")).toBe(true);
+  });
+
+  it("says where a reply went wrong in plain words", () => {
+    const r = parseImportedResult('{"suggestions":[{"proposed":"ok","fact_ids":["F1"]},{"proposed":5}]}');
+    expect(r).toEqual({ ok: false, error: "The reply does not match the expected format (suggestions 2 proposed)." });
   });
 });
 
