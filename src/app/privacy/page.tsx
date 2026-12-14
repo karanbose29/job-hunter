@@ -8,7 +8,7 @@ export default function PrivacyPage() {
   return (
     <article className="max-w-3xl space-y-4 text-sm leading-relaxed">
       <h1>Privacy notice</h1>
-      <p className="hint">Last updated {hosted ? "14" : "13"} December 2026</p>
+      <p className="hint">Last updated 14 December 2026</p>
 
       <h2>What we keep</h2>
       <ul className="list-disc pl-5 space-y-1">
@@ -38,6 +38,7 @@ export default function PrivacyPage() {
           <ul className="list-disc pl-5 space-y-1">
             <li>We ask you before the first draft and keep the date you agreed. You can turn it off on the Settings page at any time; nothing is sent after that.</li>
             <li>Only when you ask for a draft, we send Google your approved profile facts, headline, years of experience and skills, the job&apos;s details, and any new screening questions. If you choose to adapt an earlier application, we also send its CV wording, its cover note, and that job&apos;s title and company. We do not add your name, email or phone number, but anything you wrote inside a fact is sent as it is. We do not send your CV file.</li>
+            <li>If you ask us to improve your CV, we send Google your experience lines, your skills and the answers you type there, also without your name, email or phone number.</li>
             <li>If you use your free CV build, we send Google the work history, results, skills and target job you type, or the profile or CV text you paste or read from a file. We take out your name, email, phone number and links first. You see and can edit that text before you press Build.</li>
             <li>We use Google&apos;s paid service. Under its terms Google does not use what we send, or the drafts, to improve its products, and keeps logs for a limited time to detect misuse. Google may process them outside India.</li>
             <li>We count how many drafts you have made this month, and whether you have used your free CV build, to keep to the free limits.</li>
@@ -52,9 +53,10 @@ export default function PrivacyPage() {
       </p>
       <ul className="list-disc pl-5 space-y-1">
         <li>You can connect a Gemini, OpenAI, Anthropic or OpenRouter key. It is encrypted at rest in Supabase Vault, read only on our server, never shown again and never written to our logs.</li>
-        <li>We use it for three things: one very short test message when you save it, preparing applications, and building your CV, each only when you ask us to.</li>
+        <li>We use it for four things: one very short test message when you save it, preparing applications, building your CV, and improving it, the last three only when you ask us to.</li>
         <li>To prepare an application we send that provider your approved profile facts, headline, years of experience and skills, the job&apos;s details, and any new screening questions. If you choose to adapt an earlier application, we also send its CV wording, its cover note, and that job&apos;s title and company. We do not add your name, email or phone number, but anything you wrote inside a fact is sent as it is.</li>
         <li>To build your CV we send that provider the work history, results, skills and target job you type, or the profile or CV text you paste or read from a file, without your name, email, phone number and links.</li>
+        <li>To improve your CV we send your experience lines, your skills and the answers you type there, also without your name, email or phone number.</li>
         <li>The provider handles what it receives under its own terms, and bills you for it. On Gemini&apos;s free tier, Google may use it to improve its products. OpenRouter passes it on to the company that runs the model you choose.</li>
         <li>When you remove a key, or delete your account, the stored key is deleted straight away. An encrypted copy may stay in Supabase&apos;s backups until they expire, so you can also cancel the key itself with the provider.</li>
       </ul>
@@ -77,7 +79,7 @@ export default function PrivacyPage() {
       <h2>What we do not do</h2>
       <ul className="list-disc pl-5 space-y-1">
         <li>We do not sell your data, show ads, or share your data with employers or recruiters.</li>
-        <li>We do not send your data to any AI provider unless you {hosted ? "agree to use Job Hunter's AI or connect your own key, and then" : "connect your own key and"} ask us to prepare an application or build your CV. If you copy a request into your own AI app (such as ChatGPT, Claude or Gemini), that app&apos;s own terms and privacy settings apply to what you paste there.</li>
+        <li>We do not send your data to any AI provider unless you {hosted ? "agree to use Job Hunter's AI or connect your own key, and then" : "connect your own key and"} ask us to prepare an application or build or improve your CV. If you copy a request into your own AI app (such as ChatGPT, Claude or Gemini), that app&apos;s own terms and privacy settings apply to what you paste there.</li>
         <li>We do not use analytics or advertising cookies. The only cookies keep you signed in. If you pick the light or dark theme, that choice is saved in your browser only.</li>
         <li>We never submit an application for you or contact anyone on your behalf. We prepare drafts; you review them, fill in the form and submit it on the employer&apos;s site yourself.</li>
       </ul>

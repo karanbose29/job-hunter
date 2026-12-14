@@ -7,9 +7,14 @@ import { cvTextOf } from "@/lib/skills";
 import { rolesFor } from "@/lib/fit/match";
 import { LookingFor } from "@/components/profile/LookingFor";
 import { EducationView, ExperienceView, SectionHead } from "@/components/profile/ProfileView";
+import { ImproveCv } from "@/components/profile/ImproveCv";
+import { hostedEnabled } from "@/lib/ai/hosted";
+import { engineName } from "@/lib/ai/providers";
 import { requireUser } from "@/lib/auth";
 import { sectionOf } from "@/lib/profile-display";
 import { getProfileState } from "@/lib/services/profile";
+import { currentRole, matchedPostings, missingKeywords } from "@/lib/services/cv-improve";
+import { currentEngine, getHostedQuota } from "@/lib/services/hunt";
 import { sourcesEnabled } from "@/lib/services/sources";
 import { manualDraftAction, saveDraftAction, uploadCvAction } from "./actions";
 
@@ -29,6 +34,9 @@ function ReplaceCv({ on, hasApproved }: { on: "draft" | "approved"; hasApproved:
     </details>
   );
 }
+
+// Improve CV waits for an AI reply, which may be tried again if the provider is overloaded.
+export const maxDuration = 120;
 
 export default async function ProfilePage({ searchParams }: PageProps<"/profile">) {
   const sp = await searchParams;
@@ -53,14 +61,22 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
 
   if (approved) {
     const d = approved.data;
+    const c = { supabase, userId: user.id };
+    const roles = rolesFor(approved.preferences, d);
+    const [engine, postings, hosted] = await Promise.all([currentEngine(c), matchedPostings(c), hostedEnabled() ? getHostedQuota(c) : null]);
     const of = (s: ReturnType<typeof sectionOf>) => d.facts.filter((f) => sectionOf(f.kind) === s);
     return (
       <section className="profile-page" aria-label="Your profile">
         <Flash ok={sp.ok} err={sp.err} />
         <div className="grid gap-8 min-[960px]:grid-cols-[minmax(0,1fr)_280px] min-[960px]:gap-10">
           <div className="min-w-0 grid gap-4 content-start">
+          <ImproveCv
+            keywords={missingKeywords(d, postings, `${roles} ${d.headline}`)} current={currentRole(d)} target={roles.slice(0, 200)}
+            ai={engine && { name: `${engine.kind === "hosted" ? "Job Hunter's AI" : "your own AI key"} (${engine.kind === "hosted" ? "Google's Gemini" : engineName(engine.provider, engine.model)})`, hosted: engine.kind === "hosted" }}
+            ask={!hosted?.agreed}
+          />
           <LookingFor prefs={approved.preferences} findJobs={sourcesEnabled()} />
-          <SkillsSection skills={d.skills} lines={of("skills")} cvText={cvTextOf(d)} work={`${rolesFor(approved.preferences, d)} ${d.headline}`} />
+          <SkillsSection skills={d.skills} lines={of("skills")} cvText={cvTextOf(d)} work={`${roles} ${d.headline}`} />
           <div className="profile-sheet min-w-0">
             <div className="py-5">
               <p className="hint m-0">

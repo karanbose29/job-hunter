@@ -1,5 +1,24 @@
+import { createClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
-import { newUser, signIn } from "./helpers";
+import { env, newUser, signIn } from "./helpers";
+
+/** Gives a synthetic user an approved profile with one current job. */
+async function approvedProfile(u: { email: string; password: string }) {
+  const opts = { auth: { persistSession: false } };
+  const { data } = await createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, opts).auth.signInWithPassword(u);
+  const { error } = await createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_TEST_SECRET_KEY, opts).from("profile_versions").insert({
+    user_id: data.user!.id, version: 1, status: "approved", approved_at: new Date().toISOString(), preferences: { desired_roles: "Product manager" },
+    data: {
+      full_name: "Asha Rao", headline: "Product Manager", years_experience: 7, skills: ["SQL"],
+      facts: [
+        { id: "F1", kind: "experience", text: "Product Manager, Lumen Payments, Bengaluru, Jan 2021 - Present" },
+        { id: "F2", kind: "achievement", text: "Was responsible for managing merchant onboarding, cutting time from 9 days to 4 days" },
+        { id: "F3", kind: "achievement", text: "Worked on weekly reports for the category team" },
+      ],
+    },
+  });
+  expect(error).toBeNull();
+}
 
 // The profile reads like a CV and each section is edited in place; saving sends the same fields as before.
 test("edit the draft profile in place, save it and approve it", async ({ page }) => {
@@ -194,4 +213,43 @@ test("Upload a different CV opens the picker, and the new CV replaces the draft"
   await expect(page.locator("#checks-drawer")).toHaveCount(0);
   await replace();
   await expect(about).toHaveText("Rohan Desai");
+});
+
+// No AI is set up here, so the candidate's own words are merged as written.
+test("improve an approved CV, check the changes, save and download it", async ({ page }) => {
+  const u = await newUser();
+  await approvedProfile(u);
+  await signIn(page, u);
+  await page.goto("/profile");
+  await page.getByRole("button", { name: "Improve Existing CV" }).click();
+  const panel = page.getByRole("region", { name: "Improve your CV" });
+  await expect(panel.getByRole("heading", { name: "Improve your CV" })).toBeFocused();
+
+  await panel.getByRole("button", { name: "Show changes" }).click();
+  await expect(panel.getByRole("alert")).toContainText("Nothing to update yet");
+  await panel.getByRole("radio", { name: "I have a job that is not on my CV" }).check();
+  await panel.getByLabel("Job title").fill("Head of Product");
+  await panel.getByLabel("Employer", { exact: true }).fill("Kite Labs");
+  await panel.getByLabel("Started").fill("Jan 2024");
+  await panel.getByLabel("When did you leave Lumen Payments, Bengaluru?").fill("Dec 2023");
+  await panel.getByLabel("What did you do and achieve there?").fill("Launched a UPI checkout used by 40 merchants");
+  await panel.getByRole("checkbox").nth(1).check(); // the first suggested skill, after "I work here now"
+  await panel.getByLabel("Other new skills or tools").fill("Figma");
+  await panel.getByLabel(/Certifications/).fill("Certified Scrum Product Owner, 2025\nHelped with hiring");
+  await panel.getByRole("button", { name: "Show changes" }).click();
+
+  const check = page.getByRole("region", { name: "Check the changes" });
+  for (const s of ["Head of Product", "Kite Labs, Jan 2024 to now", "Launched a UPI checkout used by 40 merchants", "Figma", "Certified Scrum Product Owner, 2025", "Helped with hiring"]) await expect(check).toContainText(s);
+  await expect(page.getByText("Approved version 1")).toBeVisible(); // nothing is saved yet
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+
+  const file = page.waitForEvent("download");
+  await check.getByRole("button", { name: "Apply Changes to Profile & Download DOCX" }).click();
+  expect((await file).suggestedFilename()).toBe("cv-asha-rao.docx");
+  await expect(page.getByRole("heading", { name: "Your CV is updated" })).toBeFocused();
+  await expect(page.getByText("Approved version 2")).toBeVisible();
+  const experience = page.getByRole("region", { name: "Experience" });
+  await expect(experience.getByText("Jan 2021 to Dec 2023")).toBeVisible();
+  await expect(experience.getByText("Jan 2024 to now")).toBeVisible();
 });
