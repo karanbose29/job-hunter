@@ -184,8 +184,8 @@ export const SINGAPORE = city("Singapore", [], { names: ["SGP"] });
 export const POPULAR_ABROAD = ["Dubai", "Singapore", "London", "New York", "New Jersey", "San Francisco", "Los Angeles", "Sydney", "Melbourne"];
 
 export const REMOTE_CHOICES = [
-  { name: "Remote in India", also: ["Work from home", "WFH"] },
-  { name: "Remote (worldwide)", also: ["Remote anywhere", "Global"] },
+  { name: "Remote in India", also: ["Work from home", "WFH"], note: "Leaves out remote jobs based abroad" },
+  { name: "Remote (worldwide)", also: ["Remote anywhere", "Global"], note: "Includes remote jobs based abroad" },
 ];
 
 export const anywhereIn = (c: Country) => `Anywhere in ${c.inText}`;

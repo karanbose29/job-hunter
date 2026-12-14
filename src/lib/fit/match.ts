@@ -5,11 +5,11 @@
  * and never relaxed. This is not a prediction of interviews or hiring.
  */
 import { preferencesSchema, profileDataSchema, type Preferences, type ProfileData } from "@/lib/profile";
-import { inWantedPlace, wantedPlaces, wantsSomewhere } from "./places";
+import { inWantedPlace, remoteAbroad, remoteInIndiaOnly, wantedPlaces, wantsSomewhere } from "./places";
 import { hasPhrase, plainTitle, roleNames, withoutSeniority } from "./roles";
 
 /** Changed whenever the rules do: matches stored under an older method are worked out again when next shown. */
-export const MATCH_METHOD = "preferences_v2";
+export const MATCH_METHOD = "preferences_v3";
 
 export type CriterionResult = "meets" | "partly" | "misses" | "unknown";
 export type Criterion = { topic: "Role" | "Location" | "Work arrangement" | "Pay" | "Skills"; result: CriterionResult; note: string };
@@ -90,8 +90,6 @@ export function titleHasRole(title: string, desiredRoles: string): boolean {
   return rolePhrases(desiredRoles).some((phrase) => roleNames(phrase).some((n) => hasPhrase(plain, withoutSeniority(n))));
 }
 
-// Countries and regions a remote posting may be based in (APAC is left out: it can include India).
-const ABROAD = /\b(US|USA|U\.S\.|United States|Americas?|North America|Canada|UK|United Kingdom|England|London|Europe|EMEA|EU|Germany|France|Netherlands|Ireland|Spain|Poland|Portugal|LATAM|Brazil|Mexico|Australia|Japan|Philippines|New York|San Francisco|Seattle|NYC)\b/;
 export const IN_INDIA = /\b(india|bengaluru|bangalore|mumbai|pune|hyderabad|chennai|gurugram|gurgaon|noida|delhi|kolkata|ahmedabad|jaipur|kochi|coimbatore|indore|chandigarh)\b/i;
 
 function locationCriterion(job: PostingFacts, prefs: Preferences, profile: ProfileData): Criterion {
@@ -100,9 +98,10 @@ function locationCriterion(job: PostingFacts, prefs: Preferences, profile: Profi
   const remote = job.workplace === "remote" || /\bremote\b/i.test(loc);
   if (remote) {
     if (/\bindia\b/i.test(loc)) return { topic: "Location", result: "meets", note: `Remote within India (${loc}).` };
-    // Remote, but based in another country or region: shown, with eligibility to check.
-    const abroad = loc.match(ABROAD);
-    if (abroad && IN_INDIA.test(wantedText)) return { topic: "Location", result: "unknown", note: `Remote, based in ${abroad[0]} (${loc}). Check that they hire from India.` };
+    // Remote, but based in another country or region: left out for "Remote in India", otherwise shown with eligibility to check.
+    const abroad = remoteAbroad(loc);
+    if (abroad && remoteInIndiaOnly(wantedText) && !inWantedPlace(loc, wantedPlaces(wantedText))) return { topic: "Location", result: "misses", note: `Remote, based in ${abroad} (${loc}). You chose remote in India.` };
+    if (abroad && IN_INDIA.test(wantedText)) return { topic: "Location", result: "unknown", note: `Remote, based in ${abroad} (${loc}). Check that they hire from India.` };
     return { topic: "Location", result: "unknown", note: loc ? `Remote (${loc}). Check that candidates in your country are eligible.` : "Remote, with no country stated. Check eligibility." };
   }
   if (!loc) return { topic: "Location", result: "unknown", note: "The posting has no location." };

@@ -94,3 +94,29 @@ export function inWantedPlace(jobLocation: string, w: Wanted): boolean {
     return r.cities.some((c) => w.ids.has(c.id)) || [...r.countries].some((c) => w.countries.has(c));
   });
 }
+
+// ---------- remote ----------
+
+// Countries and regions a remote posting may be based in, beyond the listed ones.
+const ABROAD = new RegExp(`\\b(${[
+  "US|USA|U\\.S\\.|United States|North America|Latin America|Americas?|LATAM|LatAm|NAMER|East Coast|West Coast|DC|New York|NYC|San Francisco|Seattle|New Hampshire|New Mexico|Rhode Island|(?:North|South) (?:Carolina|Dakota)",
+  "Europe|EMEA|EU|UK|United Kingdom|England|Scotland|London|Germany|France|Netherlands|Ireland|Spain|Portugal|Italy|Belgium|Luxembourg|Switzerland|Austria|Poland|Czechia|Czech Republic|Slovakia|Slovenia|Hungary|Romania|Bucharest|Bulgaria|Greece|Cyprus|Malta|Croatia|Serbia|Ukraine|Lithuania|Vilnius|Latvia|Estonia|Denmark|Sweden|Norway|Finland|Iceland|Turkey|Türkiye",
+  "Canada|Mexico|Brazil|S[aã]o Paulo|Colombia|Argentina|Chile|Peru|Uruguay|Costa Rica",
+  "Australia|New Zealand|Japan|Tokyo|China|Hong Kong|Taiwan|Taipei|Korea|Seoul|Singapore|Malaysia|Kuala Lumpur|Indonesia|Jakarta|Thailand|Bangkok|Vietnam|Philippines|Manila|Pakistan|Bangladesh|Sri Lanka|Nepal",
+  "Israel|Egypt|Kenya|Nigeria|South Africa|Morocco|Bahrain|Kuwait|Oman|Jordan",
+].join("|")})\\b`);
+// Open to a region that can include India, so never taken as abroad.
+const MAY_INCLUDE_INDIA = /\b(apac|asia|worldwide|global|globally|anywhere|international)\b/i;
+
+/** The country or region a remote job is based in, when the posting names one and nothing in it allows for India. */
+export function remoteAbroad(jobLocation: string): string | null {
+  const countries = new Set(jobLocation.split(SEGMENT).flatMap((s) => [...read(s).countries]));
+  if (countries.has("India") || /\bindia\b/i.test(jobLocation) || MAY_INCLUDE_INDIA.test(jobLocation)) return null;
+  return jobLocation.match(ABROAD)?.[0] ?? [...countries][0] ?? null;
+}
+
+/** Whether the candidate asks for remote work in India and nowhere says remote work in general ("Remote", "Remote (worldwide)"). */
+export function remoteInIndiaOnly(wantedText: string): boolean {
+  const remote = wantedText.split(/[,;/|\n]/).filter((s) => /\bremote\b/i.test(s));
+  return remote.length > 0 && remote.every((s) => /\bindia\b/i.test(s));
+}

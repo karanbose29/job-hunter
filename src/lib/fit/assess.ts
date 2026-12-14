@@ -1,5 +1,5 @@
 import type { Preferences, ProfileData } from "@/lib/profile";
-import { inWantedPlace, wantedPlaces, wantsSomewhere } from "./places";
+import { inWantedPlace, remoteAbroad, remoteInIndiaOnly, wantedPlaces, wantsSomewhere } from "./places";
 
 export const ASSESSMENT_METHOD = "keyword_evidence_v2";
 
@@ -141,6 +141,8 @@ export function assessFit(profile: ProfileData, prefs: Preferences, job: JobInpu
   const wanted = wantedPlaces(wantedText);
   if (!jobLoc) {
     result.unknowns.push({ topic: "Location", note: "The job has no location. Check it on the employer's page." });
+  } else if (/remote/i.test(jobLoc) && remoteAbroad(jobLoc) && remoteInIndiaOnly(wantedText) && !inWantedPlace(jobLoc, wanted)) {
+    result.gaps.push({ requirement: `Location: ${jobLoc}`, note: `Remote, based in ${remoteAbroad(jobLoc)}. You chose remote in India.` });
   } else if (/remote/i.test(jobLoc)) {
     result.unknowns.push({ topic: "Location", note: "Remote roles are not always open to candidates in India. Check eligibility." });
   } else if (inWantedPlace(jobLoc, wanted)) {
