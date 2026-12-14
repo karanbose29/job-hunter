@@ -7,6 +7,7 @@ vi.mock("@/app/hunt/actions", () => ({ confirmInferredAnswer: vi.fn(), trackFoun
 
 import { AnswerMemory } from "@/components/hunt/AnswerMemory";
 import { FailureNotice } from "@/components/hunt/FailureNotice";
+import { PrepareButton } from "@/components/hunt/PrepareButton";
 import { HuntBar, type HuntBarProps } from "@/components/hunt/HuntBar";
 import { engineName } from "@/lib/ai/providers";
 import { reviewOrder, safeLink, sourceBadge } from "@/lib/services/hunt-page";
@@ -44,6 +45,27 @@ describe("the agent bar", () => {
     expect(engineName("gemini", "gemini-3.5-flash-lite")).toBe("Gemini 3.5 Flash-Lite");
     expect(engineName("openai", "gpt-6-luna")).toBe("OpenAI GPT-6 Luna");
     expect(engineName("openrouter", "x/y")).toBe("OpenRouter x/y");
+  });
+});
+
+describe("preparing one match", () => {
+  const donor = { donorApplicationId: "a", donorCompany: "Beta Pay", donorTitle: "Product Manager", similarityPct: 86 };
+  const button = (p: object = {}) => renderToStaticMarkup(<PrepareButton foundId="f" jobId={null} title="Product Lead" {...p} />);
+  it("offers to adapt a similar package first, then a fresh run", () => {
+    const html = button({ donor });
+    expect(text(html)).toMatch(/86% similar to your Beta Pay package.*Adapt from Beta Pay for Product Lead.*Generate Fresh for Product Lead/);
+    expect(html.match(/btn-primary/g)).toHaveLength(1);
+    expect(html).toMatch(/btn-primary">Adapt/);
+    expect(text(button({ donor, fresh: false }))).not.toContain("Generate Fresh");
+  });
+  it("is one Prepare button without one", () => {
+    expect(text(button())).toContain("Prepare Product Lead");
+    expect(text(button())).not.toContain("similar");
+  });
+  it("counts part runs, and does not offer a batch on less than one", () => {
+    expect(text(bar({ quota: { cap: 25, remaining: 22.75, resets: "" } }))).toContain("22.75 of 25 runs left this month");
+    expect(text(bar({ quota: { cap: 25, remaining: 2.75, resets: "" } }))).toContain("Run Hunt on top 2 matches");
+    expect(bar({ quota: { cap: 25, remaining: 0.75, resets: "" } })).toContain("disabled");
   });
 });
 

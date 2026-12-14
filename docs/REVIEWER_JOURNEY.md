@@ -31,7 +31,7 @@ real CV. Delete the account at the end (step 14); that also checks deletion.
 |---|---|---|
 | H1 | Signed out, on the home page, choose `fixtures/synthetic-cv.pdf` | Up to five matching open roles; nothing saved |
 | H2 | Open Hunt | Matches for the approved profile, each with its source and reasons |
-| H3 | "Prepare Package" on a match, with no AI key connected | The copy-and-paste panel opens |
+| H3 | "Prepare" on a match, with no AI key connected | The copy-and-paste panel opens |
 | H4 | Only with `BYOK_ENABLED=1`: the key test in DEPLOYMENT.md, "Turning on own AI keys" | Drafts with nothing ticked; key removed at the end |
 | H5 | Load `extension/` in Chrome (its README), open a job page, click the icon, "Send Current Page to Hunt" | The share page opens with the link and title filled in |
 | H6 | In the side panel, choose a Ready application with an approved document, copy it, "Mark as Applied" | Only approved wording is offered; the card moves to Applied |

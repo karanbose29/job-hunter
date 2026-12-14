@@ -2,7 +2,7 @@ import { z } from "zod";
 import { sameOrigin } from "@/lib/same-origin";
 import { createClient } from "@/lib/supabase/server";
 import { PROVIDERS } from "@/lib/ai/providers";
-import { huntFailure, prepareApplicationPackage, runBatchHunt, BATCH_MAX } from "@/lib/services/hunt";
+import { adaptApplicationPackage, huntFailure, prepareApplicationPackage, runBatchHunt, BATCH_MAX } from "@/lib/services/hunt";
 
 export const dynamic = "force-dynamic";
 // A batch prepares up to five jobs, two at a time, each up to ~30 seconds at the provider.
@@ -10,15 +10,16 @@ export const maxDuration = 300;
 
 const body = z.object({
   jobId: z.string().uuid().optional(),
+  donorApplicationId: z.string().uuid().optional(),
   batchLimit: z.number().int().min(1).max(BATCH_MAX).optional(),
   providerOverride: z.enum(PROVIDERS).optional(),
   questions: z.array(z.string().trim().min(1).max(300)).max(20).optional(),
-});
+}).refine((b) => !b.donorApplicationId || b.jobId, "Name the job to prepare.");
 
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "cache-control": "private, no-store" } });
 
 /**
- * Prepare one tracked job ({jobId}) or a batch of the best open matches ({batchLimit}) for the
+ * Prepare one tracked job ({jobId}), from a similar earlier package when {donorApplicationId} names one, or a batch of the best open matches ({batchLimit}) for the
  * signed-in candidate. 200 with the result; 401 signed out; 400 bad input; 429 monthly runs used
  * up; 422 the candidate's AI provider failed (the run is handed back).
  */
@@ -42,6 +43,9 @@ export async function POST(req: Request) {
 
   const ctx = { supabase, userId: data.user.id };
   try {
+    if (input.jobId && input.donorApplicationId) {
+      return json(await adaptApplicationPackage(ctx, { targetJobId: input.jobId, donorApplicationId: input.donorApplicationId, providerOverride: input.providerOverride, questions: input.questions }));
+    }
     if (input.jobId) {
       return json(await prepareApplicationPackage(ctx, { jobId: input.jobId, providerOverride: input.providerOverride, questions: input.questions }));
     }

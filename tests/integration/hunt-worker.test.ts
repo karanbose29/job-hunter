@@ -11,7 +11,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { parseImportedResult } from "@/lib/ai/handoff";
 import { addJob } from "@/lib/services/applications";
 import { listDocuments } from "@/lib/services/documents";
-import { getAgentQuota, prepareApplicationPackage, runBatchHunt, type HuntDeps } from "@/lib/services/hunt";
+import { approveDocument } from "@/lib/services/documents";
+import { listQueue } from "@/lib/services/hunt-page";
+import { adaptApplicationPackage, getAgentQuota, prepareApplicationPackage, runBatchHunt, type HuntDeps } from "@/lib/services/hunt";
 import { addInferredAnswer, confirmInferredAnswer, listAnswers, saveAnswer } from "@/lib/services/prep";
 import type { Ctx } from "@/lib/services/types";
 
@@ -103,6 +105,20 @@ describe("monthly agent runs", () => {
     expect((await getAgentQuota(B)).runs).toBe(0);
   });
 
+  it("counts quarters, refuses any other cost and does not go past the cap", async () => {
+    const part = (p_cost: number) => anon.rpc("hunt_claim_run", { p_secret: CRON, p_user: B.userId, p_cost });
+    await setRuns(B.userId, 24.5, thisMonth());
+    expect((await claim(B.userId)).data).toMatchObject({ ok: false, runs: 24.5 });
+    expect((await part(0.25)).data).toMatchObject({ ok: true, runs: 24.75 });
+    expect((await part(0.25)).data).toMatchObject({ ok: true, runs: 25 });
+    expect((await part(0.25)).data).toMatchObject({ ok: false, runs: 25 });
+    for (const bad of [0, -1, 0.1]) expect((await part(bad)).error?.message).toMatch(/unknown run cost/);
+    expect((await anon.rpc("hunt_release_run", { p_secret: CRON, p_user: B.userId, p_period_start: thisMonth(), p_cost: 0.25 })).data).toBe(true);
+    expect(await getAgentQuota(B)).toMatchObject({ runs: 24.75, remaining: 0.25 });
+    // A signed-in candidate cannot call the new form either.
+    expect((await B.supabase.rpc("hunt_claim_run", { p_secret: CRON, p_user: B.userId, p_cost: 0.25 })).error).not.toBeNull();
+  });
+
   it("two runs at once cannot both take the last one", async () => {
     await setRuns(B.userId, 24, thisMonth());
     const both = await Promise.all([claim(B.userId), claim(B.userId)]);
@@ -188,6 +204,52 @@ describe("one job end to end", () => {
       expect(req.data?.job_id).toBe(job.id);
     }
     expect((await getAgentQuota(A)).runs).toBe(3);
+  });
+});
+
+describe("adapting a similar package", () => {
+  it("is offered on the queue, copies the accepted wording as new drafts and leaves the earlier application alone", async () => {
+    await setRuns(A.userId, 0, thisMonth());
+    const profileFacts = { skills: ["SQL"], facts: (await admin.from("profile_versions").select("data").eq("user_id", A.userId).single()).data!.data.facts };
+    const key = async () => [{ provider: "gemini" as const, key_hint: "...abcd", default_model: "m", is_valid: true, verified_at: new Date().toISOString(), updated_at: new Date().toISOString() }];
+    const answering = (raw: string): HuntDeps => ({ enabled: () => true, anon, cronSecret: CRON, listAiConnections: key, complete: vi.fn(async () => ({ provider: "gemini" as const, model: "m", raw, parsed: parseImportedResult(raw) })) });
+    const F1 = "Owned the merchant onboarding roadmap and cut onboarding time from 9 days to 4 days";
+    const donorJob = (await addJob(A, { title: "Growth Manager", company: "Donor Co", description: "SQL. Own growth." })).job;
+    await prepareApplicationPackage(A, { jobId: donorJob.id }, answering(JSON.stringify({
+      suggestions: [
+        { original: F1, proposed: "Cut merchant onboarding time from 9 days to 4 days", fact_ids: ["F1"], reason: "Focus" },
+        { original: "Six years in payments products", proposed: "Not accepted", fact_ids: ["F2"], reason: "" },
+      ],
+      cover_letter: { text: "I would like to join Donor Co.", fact_ids: ["F1"] },
+    })));
+    const before = (await listDocuments(A, donorJob.id)).rows;
+    await approveDocument(A, before.find((x) => x.kind === "cv_wording")!.id, [0]);
+    const snapshot = JSON.stringify((await listDocuments(A, donorJob.id)).rows);
+    const donorApp = (await A.supabase.from("applications").select("id").eq("job_id", donorJob.id).single()).data!.id;
+
+    const target = (await addJob(A, { title: "Senior Growth Manager", company: "Target Co", description: "SQL. Launch in Pune." })).job;
+    const item = (await listQueue(A, null, profileFacts)).items.find((i) => i.jobId === target.id);
+    expect(item?.donorPackage).toEqual({ donorApplicationId: donorApp, donorCompany: "Donor Co", donorTitle: "Growth Manager", similarityPct: 100 });
+    expect((await listQueue(A, null)).items.find((i) => i.jobId === target.id)?.donorPackage).toBeNull();
+
+    // Another candidate cannot start from it.
+    await expect(adaptApplicationPackage(B, { targetJobId: target.id, donorApplicationId: donorApp }, answering("{}"))).rejects.toThrow();
+
+    const r = await adaptApplicationPackage(A, { targetJobId: target.id, donorApplicationId: donorApp }, answering(JSON.stringify({
+      suggestions: [], cover_letter: { text: "Target Co is growing. I also wrote this for Donor Co.", fact_ids: ["F1"] },
+    })));
+    expect(r).toMatchObject({ status: "prepared", documents: "imported", runs: { used: 1.25 } });
+    const docs = (await listDocuments(A, target.id)).rows;
+    expect(docs.map((x) => x.status)).toEqual(["draft", "draft"]); // no approval is carried over
+    expect(docs.every((x) => x.content.adapted_from?.company === "Donor Co")).toBe(true);
+    const wording = docs.find((x) => x.kind === "cv_wording")!.content;
+    expect("items" in wording && wording.items.map((i) => i.proposed)).toEqual(["Cut merchant onboarding time from 9 days to 4 days"]);
+    const letter = docs.find((x) => x.kind === "cover_letter")!;
+    expect("text" in letter.content && letter.content.checks.some((x) => x.message.startsWith("Still names Donor Co"))).toBe(true);
+    const app = (await A.supabase.from("applications").select("id, stage").eq("job_id", target.id).single()).data!;
+    expect(app.stage).toBe("preparing");
+    expect(JSON.stringify((await listDocuments(A, donorJob.id)).rows)).toBe(snapshot);
+    expect((await getAgentQuota(A)).runs).toBe(1.25);
   });
 });
 

@@ -3,10 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const getUser = vi.hoisted(() => vi.fn());
 const prepare = vi.hoisted(() => vi.fn());
+const adapt = vi.hoisted(() => vi.fn());
 const batch = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser } }) }));
 vi.mock("@/lib/services/hunt", async (original) => ({
-  ...(await original<typeof import("@/lib/services/hunt")>()), prepareApplicationPackage: prepare, runBatchHunt: batch,
+  ...(await original<typeof import("@/lib/services/hunt")>()), prepareApplicationPackage: prepare, adaptApplicationPackage: adapt, runBatchHunt: batch,
 }));
 import { POST } from "@/app/api/hunt/prepare/route";
 import { HuntUpstreamError, QuotaExceededError } from "@/lib/services/hunt";
@@ -34,6 +35,18 @@ describe("POST /api/hunt/prepare", () => {
     const many = await post({ batchLimit: 3 });
     expect([many.status, await many.json()]).toEqual([200, { processed: 2 }]);
     expect(batch).toHaveBeenCalledWith(expect.objectContaining({ userId: USER }), { limit: 3 });
+  });
+
+  it("adapts a similar package when one is named", async () => {
+    const donorApplicationId = "33333333-3333-4333-8333-333333333333";
+    adapt.mockResolvedValue({ status: "prepared" });
+    expect((await post({ jobId: JOB, donorApplicationId })).status).toBe(200);
+    expect(adapt).toHaveBeenCalledWith(expect.objectContaining({ userId: USER }), expect.objectContaining({ targetJobId: JOB, donorApplicationId }));
+    expect((await post({ donorApplicationId })).status).toBe(400);
+    expect((await post({ jobId: JOB, donorApplicationId: "nope" })).status).toBe(400);
+    expect(adapt).toHaveBeenCalledTimes(1);
+    expect(prepare).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
   });
 
   it("refuses signed-out, cross-site and malformed calls before doing anything", async () => {

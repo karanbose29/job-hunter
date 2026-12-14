@@ -46,7 +46,7 @@ export function HuntBar({ engine, keyRejected, quota, matches, main = true }: Hu
     );
   }
 
-  const count = Math.min(BATCH, matches, quota.remaining);
+  const count = Math.min(BATCH, matches, Math.floor(quota.remaining));
   async function run() {
     setBusy(true);
     setResult(null);
@@ -64,7 +64,7 @@ export function HuntBar({ engine, keyRejected, quota, matches, main = true }: Hu
         <div className="flex-1 min-w-60 space-y-0.5">
           <p className="flex flex-wrap items-center gap-2"><span className="tag tag-ok">Connected</span> <span className="font-medium">{engine}</span></p>
           <p className="hint">
-            <strong>{quota.remaining} of {quota.cap}</strong> runs left this month{quota.remaining === 0 ? `; they reset on ${quota.resets}` : ". Each job uses one, billed by your AI provider, not by Job Hunter"}.
+            <strong>{quota.remaining} of {quota.cap}</strong> runs left this month{quota.remaining === 0 ? `; they reset on ${quota.resets}` : ". Each job uses one, or a quarter when adapted from a similar package, billed by your AI provider, not by Job Hunter"}.
           </p>
         </div>
         <button type="button" onClick={run} disabled={busy || count === 0} className={main ? "btn btn-primary" : "btn"}>

@@ -47,15 +47,15 @@ The extension in `extension/` is not deployed by Vercel; each person loads it in
 
 ### Turning on own AI keys
 
-Founder steps, for Step 10. No migration is needed.
+Founder steps, for Step 10. First apply `20261220100000_fractional_agent_runs.sql`: adapting a similar package fails without it (full runs work either way).
 
 1. Vercel → project `job-hunter` → Settings → Environment Variables: add `BYOK_ENABLED` = `1`, **Production** only. `CRON_SECRET` must already be there; keys cannot be read without it.
 2. Redeploy production: a new variable does not reach a deployment that already exists. The landing page then says "Your AI key is stored encrypted" instead of "No AI key or card needed".
 3. Sign in to job-hunter.tech with a **synthetic** account that has an approved profile, and open Settings → "AI engine". The founder pastes their own key (a free Gemini key is enough: https://aistudio.google.com/apikey). It should show as connected with only its last four characters. Never paste a key into chat, a document or a screenshot.
-4. On Hunt, press "Prepare Package" on one match. Drafts should appear under Ready with nothing ticked, and the runs left should go from 25 to 24.
+4. On Hunt, press "Prepare" on one match. Drafts should appear under Ready with nothing ticked, and the runs left should go from 25 to 24. If another match says it is similar to that package, "Adapt from" should take a quarter of a run.
 5. Approve one line and the cover note. Check that the Chrome extension, set to Production, shows only those.
 6. Settings → Download export: it must not contain the key.
-7. Remove the key on Settings. "Prepare Package" should open the copy-and-paste panel again. Then delete the key at the provider too.
+7. Remove the key on Settings. "Prepare" should open the copy-and-paste panel again. Then delete the key at the provider too.
 
 If anything fails: remove `BYOK_ENABLED` and redeploy. The card disappears, and stored keys stay encrypted until their owner's account is deleted or the feature is turned on again and they are removed.
 

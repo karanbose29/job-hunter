@@ -6,10 +6,11 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { ByokProviderError } from "@/lib/ai/byok-router";
 import { parseImportedResult, type HandoffRequest } from "@/lib/ai/handoff";
+import { findBestDonorPackage, similarityPct, type DonorPackage } from "@/lib/fit/match";
 import type { AiConnection } from "@/lib/services/ai-connections";
 import {
-  HuntUpstreamError, QuotaExceededError, buildHuntPrompt, huntFailure, pickConnection, prepareApplicationPackage,
-  quotaState, rankCandidates, resolveQuestions, runBatchHunt, type Candidate, type Claim, type HuntDeps,
+  ADAPT_RUN, HuntUpstreamError, QuotaExceededError, adaptApplicationPackage, buildHuntPrompt, newInPosting, huntFailure, pickConnection, prepareApplicationPackage,
+  quotaState, rankCandidates, resolveQuestions, reusableLines, runBatchHunt, type Candidate, type Claim, type Donor, type HuntDeps,
 } from "@/lib/services/hunt";
 import type { SavedAnswer } from "@/lib/services/prep";
 import { UserError, type Ctx } from "@/lib/services/types";
@@ -64,13 +65,13 @@ function deps(over: Partial<HuntDeps> & { runs?: number } = {}) {
     importExternalResult: vi.fn(async () => "imported" as const),
     addInferredAnswer: vi.fn(async () => "added" as const),
     moveStage: vi.fn(async () => ({})),
-    claimRun: vi.fn(async (): Promise<Claim> => {
+    claimRun: vi.fn(async (_user: string, cost: number): Promise<Claim> => {
       claims.push("claim");
-      if (runs >= 25) return { ok: false, runs, cap: 25, period_start: "2026-12-01T00:00:00Z" };
-      runs++;
+      if (runs + cost > 25) return { ok: false, runs, cap: 25, period_start: "2026-12-01T00:00:00Z" };
+      runs += cost;
       return { ok: true, runs, cap: 25, period_start: "2026-12-01T00:00:00Z" };
     }),
-    releaseRun: vi.fn(async () => { runs--; }),
+    releaseRun: vi.fn(async (_user: string, _period: string, cost: number) => { runs -= cost; }),
     markKeyInvalid: vi.fn(async () => {}),
     ...over,
   };
@@ -108,7 +109,7 @@ describe("quota", () => {
     const err = await prepareApplicationPackage(ctx, { jobId: JOB }, bad.d).catch((e) => e);
     expect(err).toBeInstanceOf(HuntUpstreamError);
     expect(huntFailure(err).status).toBe(422);
-    expect(bad.d.releaseRun).toHaveBeenCalledWith(USER, "2026-12-01T00:00:00Z");
+    expect(bad.d.releaseRun).toHaveBeenCalledWith(USER, "2026-12-01T00:00:00Z", 1);
     expect(bad.runs()).toBe(3);
     expect(bad.d.markKeyInvalid).not.toHaveBeenCalled();
   });
@@ -290,5 +291,172 @@ describe("batch", () => {
   it("needs an approved profile", async () => {
     const { d } = deps({ getApprovedProfile: vi.fn(async () => null) as never });
     await expect(runBatchHunt(ctx, {}, d)).rejects.toBeInstanceOf(UserError);
+  });
+});
+
+// ---------- adapting a similar package ----------
+
+const DONOR_APP = "55555555-5555-4555-8555-555555555555";
+const skillSet = ["SQL", "Roadmapping", "Payments", "Agile"];
+const pkg = (over: Partial<DonorPackage> = {}): DonorPackage => ({ applicationId: DONOR_APP, company: "Beta Pay", title: "Senior Product Manager", skills: skillSet, approved: false, ...over });
+
+describe("similar packages", () => {
+  it("offers a package from 75% on, and says how alike it is", () => {
+    const target = { title: "Product Manager II (Remote)", skills: skillSet };
+    expect(findBestDonorPackage(target, [pkg()])).toEqual({ donorApplicationId: DONOR_APP, donorCompany: "Beta Pay", donorTitle: "Senior Product Manager", similarityPct: 100 });
+    // Same role: two of four skills shared is 80%, one of four is 70%.
+    expect(findBestDonorPackage(target, [pkg({ skills: skillSet.slice(0, 2) })])?.similarityPct).toBe(80);
+    expect(similarityPct(target, pkg({ skills: skillSet.slice(0, 1) }))).toBe(70);
+    expect(findBestDonorPackage(target, [pkg({ skills: skillSet.slice(0, 1) })])).toBeNull();
+    expect(findBestDonorPackage(target, [])).toBeNull();
+  });
+
+  it("does not take a different role, or a title with no shared skills, for a similar job", () => {
+    const pm = { title: "Product Manager", skills: skillSet };
+    for (const title of ["Product Marketing Manager", "Project Manager", "Product Designer", "Engineering Manager"]) expect(findBestDonorPackage(pm, [pkg({ title })]), title).toBeNull();
+    expect(findBestDonorPackage({ ...pm, skills: [] }, [pkg({ skills: [] })])).toBeNull();
+  });
+
+  it("picks the most similar, then the one already approved", () => {
+    const target = { title: "Product Manager", skills: skillSet };
+    const close = pkg({ applicationId: "close", skills: skillSet.slice(0, 3), approved: true });
+    expect(findBestDonorPackage(target, [close, pkg({ applicationId: "same" })])?.donorApplicationId).toBe("same");
+    expect(findBestDonorPackage(target, [pkg({ applicationId: "draft" }), pkg({ applicationId: "approved", approved: true })])?.donorApplicationId).toBe("approved");
+  });
+});
+
+const src = (id: string) => profile.data.facts.filter((f) => f.id === id).map((f) => ({ id: f.id, text: f.text }));
+const line = (fact: string, proposed: string, severity?: "block" | "warn") =>
+  ({ original: src(fact)[0].text, proposed, fact_ids: [fact], reason: "Earlier reason", checks: severity ? [{ severity, message: "x" }] : [], sources: src(fact) });
+const donorOf = (over: Partial<Donor> = {}): Donor => ({
+  applicationId: DONOR_APP, job: { id: "66666666-6666-4666-8666-666666666666", title: "Product Manager", company: "Beta Pay", description: "- Experience with SQL\n- Own the roadmap end to end\n- Work with design teams" },
+  wording: { status: "approved", content: { items: [line("F2", "Six years building payments products"), line("F1", "Rejected wording"), line("F1", "Cut merchant onboarding from 9 days to 4 days")], accepted: [0, 2] } },
+  letter: { status: "draft", content: { text: "Dear Beta Pay, I cut onboarding time.", fact_ids: ["F1"], checks: [], sources: src("F1") } },
+  ...over,
+});
+const adaptReply = (over: object = {}) => {
+  const raw = JSON.stringify({
+    suggestions: [{ original: "B2", proposed: "Cut onboarding time for merchants from 9 days to 4 days", fact_ids: ["F1"], reason: "Names the new focus" }],
+    cover_letter: { text: "Acme Pay needs faster onboarding. I cut it from 9 days to 4.", fact_ids: ["F1"] }, ...over,
+  });
+  return { provider: "gemini" as const, model: "gemini-served", raw, parsed: parseImportedResult(raw) };
+};
+const adapt = (over: Parameters<typeof deps>[0] = {}, donor: Donor | null = donorOf()) =>
+  deps({ loadDonor: vi.fn(async () => donor), complete: vi.fn(async () => adaptReply()), ...over });
+const input = { targetJobId: JOB, donorApplicationId: DONOR_APP };
+const saved = (d: HuntDeps) => JSON.parse(vi.mocked(d.importExternalResult!).mock.calls[0][2]);
+
+describe("adapting a package", () => {
+  it("carries over the accepted lines in order, with only the reworded one changed", async () => {
+    const { d } = adapt();
+    const r = await adaptApplicationPackage(ctx, input, d);
+    expect(r).toMatchObject({ status: "prepared", jobId: JOB, adaptedFrom: { application_id: DONOR_APP, company: "Beta Pay", title: "Product Manager" } });
+    expect(saved(d).suggestions).toEqual([
+      { original: src("F2")[0].text, proposed: "Six years building payments products", fact_ids: ["F2"], reason: "Earlier reason" },
+      { original: src("F1")[0].text, proposed: "Cut onboarding time for merchants from 9 days to 4 days", fact_ids: ["F1"], reason: "Names the new focus" },
+    ]);
+    expect(saved(d)).toMatchObject({ request_id: REQ, cover_letter: { text: expect.stringContaining("Acme Pay") } });
+    expect(vi.mocked(d.importExternalResult!).mock.calls[0][4]).toEqual({ ownKey: true, adaptedFrom: { application_id: DONOR_APP, company: "Beta Pay", title: "Product Manager" } });
+    expect(d.moveStage).toHaveBeenCalledWith(ctx, APP, "preparing");
+  });
+
+  it("rewords at most three lines and ignores suggestions for lines that are not there", async () => {
+    const items = ["one", "two", "three", "four", "five"].map((w) => line("F1", `Line ${w}`));
+    const change = (original: string) => ({ original, proposed: `New ${original}`, fact_ids: ["F1"] });
+    const { d } = adapt({ complete: vi.fn(async () => adaptReply({ suggestions: ["B9", "B1", "B2", "B2", "Line three", "B4"].map(change) })) }, donorOf({ wording: { status: "draft", content: { items } } }));
+    await adaptApplicationPackage(ctx, input, d);
+    expect(saved(d).suggestions.map((x: { proposed: string }) => x.proposed)).toEqual(["New B1", "New B2", "New Line three", "Line four", "Line five"]);
+  });
+
+  it("sends only the facts in use and what is new in the posting", async () => {
+    const { d } = adapt({}, donorOf({ wording: { status: "approved", content: { items: [line("F1", "Cut onboarding to 4 days")], accepted: [0] } } }));
+    const target = { ...request, facts: [profile.data.facts[0]], job_snapshot: { ...request.job_snapshot, description: "- Experience with SQL\n- Own the roadmap end to end\n- Launch UPI payments in India" } };
+    vi.mocked(d.createHandoffRequest!).mockResolvedValue({ request: target, text: "" });
+    await adaptApplicationPackage(ctx, input, d);
+    expect(d.createHandoffRequest).toHaveBeenCalledWith(ctx, JOB, ["F1"], false);
+    const prompt = vi.mocked(d.complete!).mock.calls[0][0].userPrompt;
+    expect(prompt).toContain("B1 (F1): Cut onboarding to 4 days");
+    expect(prompt).toContain("Dear Beta Pay");
+    expect(prompt).toContain("- Launch UPI payments in India");
+    expect(prompt).not.toContain("Experience with SQL");
+    expect(prompt).not.toContain("SCREENING QUESTIONS");
+  });
+
+  it("reuses saved answers and drafts only new questions, with every fact to answer them from", async () => {
+    const { d } = adapt({
+      listAnswers: vi.fn(async () => [answer("What is your notice period?", "verified", "30 days")]),
+      complete: vi.fn(async () => adaptReply({ answers: [{ question: "Do you know SQL?", answer: "Yes.", fact_ids: ["F2"] }, { question: "What is your notice period?", answer: "None" }] })),
+    });
+    const r = await adaptApplicationPackage(ctx, { ...input, questions: ["What is your notice period?", "Do you know SQL?"] }, d);
+    expect(r).toMatchObject({ answers: { reused: 1, drafted: 1, notSaved: 0 } });
+    expect(d.addInferredAnswer).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(d.complete!).mock.calls[0][0].userPrompt).toContain("Q1: Do you know SQL?");
+    expect(vi.mocked(d.createHandoffRequest!).mock.calls[0][2]).toEqual(["F1", "F2"]);
+  });
+
+  it("leaves out blocked lines and lines whose facts have changed, and refuses when none are left", async () => {
+    const facts = profile.data.facts;
+    const draft = { wording: { status: "draft" as const, content: { items: [line("F1", "Blocked", "block"), line("F1", "Warned", "warn")] } } };
+    expect(reusableLines(draft, facts).map((l) => l.proposed)).toEqual(["Warned"]);
+    expect(reusableLines(draft, [{ ...facts[0], text: "Cut onboarding time from 9 days to 6 days" }])).toEqual([]);
+    const { d } = adapt({}, donorOf({ wording: null }));
+    await expect(adaptApplicationPackage(ctx, input, d)).rejects.toThrow(/Generate a fresh package/);
+    expect(d.claimRun).not.toHaveBeenCalled();
+  });
+
+  it("sends far less than a full run for a typical profile and posting", async () => {
+    const facts = Array.from({ length: 30 }, (_, i) => ({ id: `F${i + 1}`, kind: "achievement" as const, text: `Synthetic achievement number ${i + 1}: shipped a payments feature with design and engineering for merchants in India` }));
+    const common = Array.from({ length: 12 }, (_, i) => `- Experience with shared requirement ${i}, working with teams across product, design and risk`).join("\n");
+    const about = (c: string) => `${c} is a synthetic employer. `.repeat(60);
+    const full = { ...request, facts, job_snapshot: { ...request.job_snapshot, description: `${about("Acme Pay")}\n${common}\n- Launch UPI payments in India\n- Report to the head of product` } };
+    const items = facts.slice(0, 7).map((f) => ({ original: f.text, proposed: `${f.text}, reworded`, fact_ids: [f.id], reason: "", checks: [], sources: [{ id: f.id, text: f.text }] }));
+    const { d } = adapt(
+      { getApprovedProfile: vi.fn(async () => ({ ...profile, data: { ...profile.data, facts } })) as never, createHandoffRequest: vi.fn(async (_c: Ctx, _j: string, ids: string[]) => ({ request: { ...full, facts: facts.filter((f) => ids.includes(f.id)) }, text: "" })) as never },
+      donorOf({ job: { ...donorOf().job, description: `${about("Beta Pay")}\n${common}` }, wording: { status: "draft", content: { items } }, letter: { status: "draft", content: { text: "word ".repeat(120), fact_ids: ["F1"], checks: [], sources: [{ id: "F1", text: facts[0].text }] } } }),
+    );
+    await adaptApplicationPackage(ctx, input, d);
+    const ratio = vi.mocked(d.complete!).mock.calls[0][0].userPrompt.length / buildHuntPrompt(full, []).length;
+    expect(ratio).toBeLessThan(0.5);
+  });
+
+  it("finds what is new by sentence when a posting lists no requirements", () => {
+    expect(newInPosting("We move money. Own the roadmap.", "We move money. Launch in Pune.\n\nFull description: https://x.example/1")).toEqual(["Launch in Pune."]);
+  });
+
+  it("counts a quarter of a run, and hands back a quarter when the call fails or the note is missing", async () => {
+    const ok = adapt({ runs: 3 });
+    expect(await adaptApplicationPackage(ctx, input, ok.d)).toMatchObject({ runs: { used: 3.25, cap: 25 } });
+    expect(ok.runs()).toBe(3.25);
+    expect(ok.d.claimRun).toHaveBeenCalledWith(USER, ADAPT_RUN);
+
+    for (const complete of [async () => { throw new ByokProviderError("timeout", null, "x"); }, async () => adaptReply({ cover_letter: null })]) {
+      const bad = adapt({ runs: 3, complete: vi.fn(complete) as never });
+      await expect(adaptApplicationPackage(ctx, input, bad.d)).rejects.toBeInstanceOf(HuntUpstreamError);
+      expect(bad.d.releaseRun).toHaveBeenCalledWith(USER, "2026-12-01T00:00:00Z", 0.25);
+      expect(bad.runs()).toBe(3);
+      expect(bad.d.importExternalResult).not.toHaveBeenCalled();
+    }
+  });
+
+  it("still adapts on the last quarter, when a full run no longer fits", async () => {
+    const { d, runs } = adapt({ runs: 24.75 });
+    const full = await prepareApplicationPackage(ctx, { jobId: JOB }, d).catch((e) => e);
+    expect(full).toBeInstanceOf(QuotaExceededError);
+    expect(full.message).toMatch(/0\.25 of an agent run left this month and this needs 1/);
+    await adaptApplicationPackage(ctx, input, d);
+    expect(runs()).toBe(25);
+    await expect(adaptApplicationPackage(ctx, input, d)).rejects.toThrow(/all 25 agent runs/);
+  });
+
+  it("without a key makes the usual copy-and-paste request and uses no run", async () => {
+    const { d } = adapt({ listAiConnections: vi.fn(async () => []) });
+    expect(await adaptApplicationPackage(ctx, input, d)).toMatchObject({ status: "handoff", reason: "no_key", text: "PACKAGE TEXT" });
+    expect(d.claimRun).not.toHaveBeenCalled();
+  });
+
+  it("refuses a donor that is not there, or is the job itself", async () => {
+    expect(huntFailure(await adaptApplicationPackage(ctx, input, adapt({}, null).d).catch((e) => e)).status).toBe(404);
+    const own = donorOf();
+    await expect(adaptApplicationPackage(ctx, input, adapt({}, { ...own, job: { ...own.job, id: JOB } }).d)).rejects.toThrow(/different application/);
   });
 });

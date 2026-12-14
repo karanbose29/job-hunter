@@ -18,7 +18,7 @@ import { byokEnabled, listAiConnections } from "@/lib/services/ai-connections";
 import { bannerDue, getJobWithApplication } from "@/lib/services/applications";
 import { deliverForMe, deliveryDue, fillCatalogIfStale, lastDelivery } from "@/lib/services/catalog";
 import { cvForDocument, listDocuments } from "@/lib/services/documents";
-import { getAgentQuota, pickConnection } from "@/lib/services/hunt";
+import { ADAPT_RUN, FULL_RUN, getAgentQuota, pickConnection } from "@/lib/services/hunt";
 import { countApplications, listQueue, listReady, reviewOrder, safeLink, type QueueItem, type ReadyItem } from "@/lib/services/hunt-page";
 import { listAnswers } from "@/lib/services/prep";
 import { getProfileState } from "@/lib/services/profile";
@@ -60,18 +60,19 @@ export default async function HuntPage({ searchParams }: PageProps<"/hunt">) {
   ]);
   if (!profile && !draft && tracked === 0) redirect("/profile");
   if (profile && sourcesEnabled() && view === "matches") await freshen(c, profile);
-  const queue = await listQueue(c, profile?.id ?? null);
-
   const connection = pickConnection(connections);
+  const canAdapt = !!connection && quota.remaining >= ADAPT_RUN && !!profile;
+  const queue = await listQueue(c, profile?.id ?? null, canAdapt && view === "matches" ? profile.data : undefined);
+
   // With no usable key, or no runs left, jobs are prepared through the candidate's own AI app.
-  const automatic = !!connection && quota.remaining > 0 && !!profile;
+  const automatic = !!connection && quota.remaining >= FULL_RUN && !!profile;
   const tabs = [
     { view: "matches", label: "Today's matches", short: "Matches", count: queue.matches + queue.items.filter((i) => !i.foundId).length },
     { view: "ready", label: "Ready for review", short: "Ready", count: ready.total },
   ] as const;
 
   // One orange button a screen: the Hunt Agent's when it can run, otherwise the best match's.
-  const agentCanRun = byok && !!profile && !!connection && quota.remaining > 0 && queue.matches > 0;
+  const agentCanRun = byok && !!profile && !!connection && quota.remaining >= FULL_RUN && queue.matches > 0;
 
   return (
     <section className="mx-auto max-w-[960px] space-y-4">
@@ -165,9 +166,11 @@ function QueueCard({ i, automatic, canPrepare, main }: { i: QueueItem; automatic
       )}
       {i.match ? <MatchLine m={i.match} /> : <p className="hint">You saved this job. It has no drafts yet.</p>}
       <div className="flex flex-wrap items-center gap-2">
-        {canPrepare && (automatic
-          ? <PrepareButton foundId={i.foundId} jobId={i.jobId} title={i.title} main={main} />
-          : <form action={startHandoffAction}>{ids}<SubmitButton className={main ? "btn btn-primary" : "btn"}>Prepare<span className="sr-only"> {i.title}</span></SubmitButton></form>)}
+        {canPrepare && (automatic || i.donorPackage) && (
+          <PrepareButton foundId={i.foundId} jobId={i.jobId} title={i.title} main={main} donor={i.donorPackage} fresh={automatic} />)}
+        {canPrepare && !automatic && (
+          <form action={startHandoffAction}>{ids}<SubmitButton className={main && !i.donorPackage ? "btn btn-primary" : "btn"}>Prepare<span className="sr-only"> {i.title}</span></SubmitButton></form>
+        )}
         <form action={skipMatchAction}>{ids}<SubmitButton>{i.jobId ? "Archive" : "Skip"}<span className="sr-only"> {i.title}</span></SubmitButton></form>
         {url && <a href={url} target="_blank" rel="noopener noreferrer" className="link text-sm">View posting<span className="sr-only"> for {i.title} (opens in a new tab)</span></a>}
       </div>

@@ -4,7 +4,7 @@ All tables are in `supabase/migrations/`. Every user-owned row has `user_id` ref
 
 | Table | Purpose |
 |---|---|
-| `accounts` | One row per user, created at sign-up. `trial_started_at` is set once by `start_trial_if_needed()`; users cannot write it. `inbound_alias` is the candidate's private forwarding address (`jh_` and 10 random hex characters, unique, format `^[a-z0-9_-]{6,32}$`), set by the column default `new_inbound_alias()` at sign-up. `monthly_agent_runs` (≥ 0) and `quota_period_start` (start of the month) count Hunt Agent runs (25 a calendar month); only `hunt_claim_run()` and `hunt_release_run()`, called by the server with the cron secret, change them. Candidates can read all three but not change them. |
+| `accounts` | One row per user, created at sign-up. `trial_started_at` is set once by `start_trial_if_needed()`; users cannot write it. `inbound_alias` is the candidate's private forwarding address (`jh_` and 10 random hex characters, unique, format `^[a-z0-9_-]{6,32}$`), set by the column default `new_inbound_alias()` at sign-up. `monthly_agent_runs` (≥ 0, `numeric(6,2)`: a full run counts 1, adapting a similar package 0.25) and `quota_period_start` (start of the month) count Hunt Agent runs (25 a calendar month); only `hunt_claim_run()` and `hunt_release_run()`, called by the server with the cron secret, change them. Candidates can read all three but not change them. |
 | `cv_upload_attempts` | Server-owned upload ledger: every attempt, its reserved storage path, size and outcome (`reserved`, `stored`, `rejected`, `failed`). Written only by `admit_cv_upload()`, `end_cv_upload()` and `complete_cv_upload()`; users can read their own. Storage accepts a CV file only into an open reservation. |
 | `cv_documents` | Uploaded CV files (private `cvs` bucket, path `<user id>/<uuid>.<ext>`) and the extracted text. |
 | `profile_versions` | Draft and approved profile versions. Approved versions are immutable (trigger). Facts have ids `F1..Fn`. |
@@ -26,7 +26,7 @@ All tables are in `supabase/migrations/`. Every user-owned row has `user_id` ref
 | `alert_settings` | The candidate's alert choices: email on or off (off by default), daily or weekly and which weekday, which sections, a private unsubscribe token, when the last email went. Changed only through `save_alert_settings` and `unsubscribe_alerts`. |
 | `alert_deliveries` | One row per candidate per day an alert email was due: sending, sent, failed (with the email service's status code only) or skipped, with section counts. Read-only to the candidate. |
 | `alert_cron_keys` | SHA-256 hashes of the server's cron secret, used by the scheduled jobs and `get_user_ai_secret`. No one can read it through the API. Without a row, the scheduled functions refuse. |
-| `document_versions` | Prepared CV wording and cover letters. `handoff_request_id` names the request a reply answered (one wording sheet and one letter per request). Origin (`external_ai`, `manual`), reported provider, claim checks, `draft`/`approved`, `prepared`/`submitted`. The original CV and profile are never changed. |
+| `document_versions` | Prepared CV wording and cover letters. `handoff_request_id` names the request a reply answered (one wording sheet and one letter per request). `content.adapted_from` names the earlier application a draft was adapted from. Origin (`external_ai`, `manual`), reported provider, claim checks, `draft`/`approved`, `prepared`/`submitted`. The original CV and profile are never changed. |
 
 ## Lifecycle and deletion
 

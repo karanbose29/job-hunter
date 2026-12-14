@@ -16,4 +16,6 @@ async function post<T>(body: object): Promise<Answer<T>> {
 
 /** POST /api/hunt/prepare from the Hunt page. */
 export const prepareJob = (jobId: string, questions?: string[]) => post<PackageResult>({ jobId, ...(questions?.length ? { questions } : {}) });
+/** The same, starting from a similar package the candidate already has. */
+export const adaptJob = (jobId: string, donorApplicationId: string) => post<PackageResult>({ jobId, donorApplicationId });
 export const prepareBatch = (batchLimit: number) => post<BatchSummary>({ batchLimit });

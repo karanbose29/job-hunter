@@ -1,7 +1,9 @@
 import "server-only";
+import { findBestDonorPackage, skillsIn, type DonorMatch, type DonorPackage } from "@/lib/fit/match";
+import type { ProfileData } from "@/lib/profile";
 import { safeEmployerUrl } from "@/lib/url";
 import { getJobWithApplication, moveStage, type Application, type Job } from "./applications";
-import { CANDIDATE_COLUMNS, listFitting, listUnpreparedJobs, rankCandidates, type Candidate } from "./hunt";
+import { CANDIDATE_COLUMNS, listDonors, listFitting, listUnpreparedJobs, rankCandidates, reusableLines, type Candidate } from "./hunt";
 import type { SavedAnswer } from "./prep";
 import { UserError, type Ctx, type Stage } from "./types";
 
@@ -23,6 +25,8 @@ export type QueueItem = {
   title: string; company: string; location: string | null; url: string | null;
   source: string;
   match: Candidate["match"];
+  /** An earlier package alike enough to start from. */
+  donorPackage: DonorMatch | null;
 };
 
 /** Where a posting came from, in the candidate's words. */
@@ -33,11 +37,20 @@ export function sourceBadge(r: Pick<FoundRow, "from_catalog" | "source_type" | "
   return r.job_sources ? "Company board" : "Shared";
 }
 
+/** Packages in Ready or Applied with wording that still fits the profile, with the skills their postings mention. No AI is used. */
+async function donorPackages(ctx: Ctx, profile: Pick<ProfileData, "skills" | "facts">): Promise<DonorPackage[]> {
+  return (await listDonors(ctx)).filter((d) => reusableLines(d, profile.facts).length > 0).map((d) => ({
+    applicationId: d.applicationId, company: d.job.company, title: d.job.title, approved: d.wording?.status === "approved",
+    skills: skillsIn(`${d.job.title}\n${d.job.description}`, profile.skills),
+  }));
+}
+
 /**
  * Jobs not prepared yet, best first: postings that fit the approved profile (the same list a batch
- * picks from), then jobs the candidate saved themselves that have no drafts.
+ * picks from), then jobs the candidate saved themselves that have no drafts. With `similarFor`, each
+ * also names the earlier package most like it, if one is close enough to adapt.
  */
-export async function listQueue(ctx: Ctx, profileVersionId: string | null): Promise<{ items: QueueItem[]; matches: number }> {
+export async function listQueue(ctx: Ctx, profileVersionId: string | null, similarFor?: Pick<ProfileData, "skills" | "facts">): Promise<{ items: QueueItem[]; matches: number }> {
   const { found: rows, unprepared } = profileVersionId
     ? await listFitting<FoundRow>(ctx, profileVersionId, { withKey: true, columns: `${CANDIDATE_COLUMNS}, location, url, saved_job_id, from_catalog, source_type, job_sources(provider)` })
     : { found: [], unprepared: await listUnpreparedJobs(ctx, true) };
@@ -45,17 +58,25 @@ export async function listQueue(ctx: Ctx, profileVersionId: string | null): Prom
   const listed = new Set(found.map((f) => f.saved_job_id));
   const own = unprepared.filter((id) => !listed.has(id)).slice(0, QUEUE_SHOWN);
   const jobs = own.length
-    ? await ctx.supabase.from("jobs").select("id, title, company, location, source_url").eq("user_id", ctx.userId).in("id", own).order("created_at", { ascending: false })
+    ? await ctx.supabase.from("jobs").select("id, title, company, location, source_url, description").eq("user_id", ctx.userId).in("id", own).order("created_at", { ascending: false })
     : { data: [], error: null };
   if (jobs.error) throw new Error("load saved jobs: " + jobs.error.message);
+  // Only a convenience: if the earlier packages cannot be read, the queue still shows.
+  const donors = similarFor ? await donorPackages(ctx, similarFor).catch((e) => {
+    console.error("[similar packages]", e instanceof Error ? e.message.slice(0, 200) : "unknown");
+    return [];
+  }) : [];
+  const donorFor = (title: string, skills: () => string[]) => (donors.length ? findBestDonorPackage({ title, skills: skills() }, donors) : null);
   return {
     matches: found.length,
     items: [
       ...found.slice(0, QUEUE_SHOWN).map((f): QueueItem => ({
         foundId: f.id, jobId: f.saved_job_id, title: f.title, company: f.company, location: f.location, url: f.url, source: sourceBadge(f), match: f.match,
+        donorPackage: donorFor(f.title, () => f.match?.skills ?? []),
       })),
       ...(jobs.data ?? []).map((j): QueueItem => ({
         foundId: null, jobId: j.id, title: j.title, company: j.company, location: j.location, url: j.source_url, source: "Shared", match: null,
+        donorPackage: donorFor(j.title, () => skillsIn(`${j.title}\n${j.description}`, similarFor!.skills)),
       })),
     ],
   };
