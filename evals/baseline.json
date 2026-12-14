@@ -1,13 +1,13 @@
 {
- "note": "Two complete runs added together, 14 Dec 2026",
+ "note": "Two complete runs of 13 cases added together, 14 Dec 2026, after finished work was marked",
  "model": "gemini-3.5-flash-lite",
  "thinking": "MEDIUM",
- "drafts": 24,
+ "drafts": 26,
  "failed": 0,
- "lines": 100,
- "problems": 4,
+ "lines": 110,
+ "problems": 3,
  "missed": 1,
- "warningsToReview": 14,
- "thin": 3,
- "usd_each": 0.0073
+ "warningsToReview": 16,
+ "thin": 0,
+ "usd_each": 0.0074
 }

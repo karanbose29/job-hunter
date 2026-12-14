@@ -38,7 +38,11 @@ describe("the scorer", () => {
   });
   it("catches wrong tense both ways, in lines and letters", () => {
     expect(kinds(score(c, [line(c, "F2", "Led daily support for a 22 member team."), line(c, "F5", "Introduce handover checklists for night shifts.")], "I introduce a handover checklist. I led daily support.")))
-      .toEqual(["cv:tense", "cv:tense", "letter:tense", "letter:tense"]);
+      .toEqual(["cv:tense", "letter:tense", "letter:tense"]);
+    // Finished work that comes back in the present is corrected before the candidate sees it.
+    expect(openingTense("Introduce handover checklists")).toBe("present");
+    const l = get("labelled-lines");
+    expect(kinds(score(l, [line(l, "F5", "Designed monthly spend dashboards in Excel.")], "At Copperleaf Holidays, I served as a Travel Desk Specialist."))).toEqual(["cv:tense", "letter:tense"]);
   });
   it("catches claims, numbers, capitals and copied phrases", () => {
     expect(kinds(score(c, [line(c, "F2", "Lead cross-functional support for a 40 member team.")]))).toEqual(["cv:unsupported", "cv:number"]);

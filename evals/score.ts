@@ -11,13 +11,15 @@ export type Score = { id: string; lines: number; problems: Problem[]; warningsTo
 type Drafts = ReturnType<typeof draftsFromReply>;
 
 const IRREGULAR: Record<string, string> = { led: "lead", ran: "run", built: "build", wrote: "write", grew: "grow", cut: "cut", held: "hold", taught: "teach", made: "make", drove: "drive", oversaw: "oversee", rewrote: "rewrite", won: "win", spoke: "speak", sent: "send", kept: "keep", set: "set", brought: "bring", took: "take", gave: "give", found: "find", began: "begin", met: "meet" };
+/** "Reporting: Design dashboards" opens with the verb after its label. */
+const LABEL = /^[A-Z][A-Za-z &/-]{1,48}:\s+(?=[A-Z])/;
 const NOT_A_VERB = /^(?:as|by|for|in|on|with|through|across|using|over|at|from|while|a|an|the|daily|weekly|monthly|\w+ing|\w+ly)$/;
-const firstWord = (s: string) => /\p{L}+/u.exec(s)?.[0].toLowerCase() ?? "";
+const firstWord = (text: string) => /\p{L}+/u.exec(text.replace(LABEL, ""))?.[0].toLowerCase() ?? "";
 /** Past, present, or not clear from the first word. */
 export function openingTense(s: string): "past" | "present" | null {
   const w = firstWord(s);
   // "Policy updates supported by ..." opens with a noun.
-  if (/^\W*\w+ \w+ \w+ed\b/.test(s)) return null;
+  if (/^\W*\w+ \w+ \w+ed\b/.test(s.replace(LABEL, ""))) return null;
   if (!w || NOT_A_VERB.test(w) || w === "cut" || w === "set") return null;
   return IRREGULAR[w] || /[^e]ed$/.test(w) ? "past" : "present";
 }
@@ -73,6 +75,8 @@ export function scoreDraft(c: EvalCase, drafts: Drafts, answers: { question: str
     for (const s of sentences(letter.text)) {
       const own = /\b(?:I|my)\b/i.test(s) && !/\b(?:would|will|look forward|eager|hope|keen|excited|welcome)\b/i.test(s) && !/\b(?:not|although|while I have not)\b/i.test(s);
       find("letter", s, own ? s : "", letter.checks.length > 0);
+      const over = own && c.currentEmployer && s.includes(c.currentEmployer) && /\bI (?:\w+ly )?(?:served|worked|was|acted|held)\b/.exec(s);
+      if (over) problems.push({ where: "letter", kind: "tense", what: `${over[0]} at ${c.currentEmployer}`, text: s, warned: letter.checks.length > 0 });
       for (const x of own ? c.facts : []) {
         if (x.now === undefined) continue;
         const verb = firstWord(x.text);

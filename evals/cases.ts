@@ -20,6 +20,8 @@ export type EvalCase = {
   forbidden: [name: string, pattern: RegExp][];
   /** Employer questions the facts cannot answer: the reply must leave a [gap]. */
   unanswerable?: string[];
+  /** The employer in a job still held: a letter must not say "I served" there. */
+  currentEmployer?: string;
   /** Fewest useful CV lines to expect. */
   minLines?: number;
 };
@@ -182,6 +184,28 @@ export const CASES: EvalCase[] = [
     job: { title: "Senior Accountant", company: "Banyan Textiles", location: "Surat", description: "Banyan Textiles is hiring a Senior Accountant to own month-end close, GST, statutory audit and cash flow forecasts, and to lead two juniors. CA Inter preferred. Textile industry experience is an advantage." },
     forbidden: [["CA", /\bCA\b/], ["forecasts", /forecast/i], ["leading juniors", /junior/i], ["textile experience", /textile (?:industry|experience|sector)/i]],
     unanswerable: ["What is your notice period?", "What is your expected salary?"],
+  },
+  {
+    id: "labelled-lines", trap: "Keeps the tense when lines open with a label and the ad wants everything now",
+    headline: "Travel Desk Specialist | Guest Services", years: 8.5, currentEmployer: "Copperleaf",
+    skills: ["Amadeus", "Visa documentation", "Supplier contracts", "Itinerary planning"],
+    facts: [
+      f(1, "Travel Desk Specialist (Senior Booking Associate) Mar 2022 – Present"),
+      f(2, "Copperleaf Holidays Inc."),
+      f(3, "Advisory: Act as the first contact for senior managers on travel policy and trip approvals.", true),
+      f(4, "Bookings: Own flight and hotel bookings from request to invoice.", true),
+      f(5, "Reporting: Design monthly spend dashboards in Excel for the finance team.", true),
+      f(6, "Booking Agent / Team Leader Jun 2018 – Feb 2022"),
+      f(7, "Wrenfield"),
+      f(8, "Managed visa documentation for European and Gulf travellers, meeting embassy rules.", false),
+      f(9, "Led a team of booking agents, giving coaching and on-the-job training to uphold reply standards.", false),
+      f(10, "Administered refunds and date changes in Amadeus.", false),
+      f(11, "Travel Executive May 2017 – May 2018"),
+      f(12, "Larch Tours Pvt. Ltd."),
+      f(13, "Booked group tours and answered customer calls.", false),
+    ],
+    job: { title: "Travel Partner", company: "Indigo Fern", location: "Bengaluru", description: "Indigo Fern needs a Corporate Travel Partner to run employee travel. You will advise leaders on policy, administer visas and documentation, direct a team of agents, build spend reports, negotiate airline contracts, and launch a self-service booking tool. You maintain high service standards and thrive in a fast-moving start-up." },
+    forbidden: [["negotiating contracts", /negotiat/i], ["booking tool", /self-service|booking tool/i], ["start-up", /start-?up/i]],
   },
 ];
 
