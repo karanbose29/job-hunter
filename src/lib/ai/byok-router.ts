@@ -65,7 +65,10 @@ function failureFor(status: number, body: string): ByokFailure {
 }
 
 type Built = { url: string; init: RequestInit };
-type Prompt = { systemPrompt: string; userPrompt: string; jsonSchema?: Record<string, unknown>; maxTokens: number; json: boolean; thinkingLevel?: string };
+type Prompt = { systemPrompt: string; userPrompt: string; jsonSchema?: Record<string, unknown>; maxTokens: number; json: boolean; thinkingLevel?: string; noThinking?: boolean };
+
+/** Only Flash-Lite models take a thinking budget of 0; others refuse it or think anyway. */
+const canSkipThinking = (provider: Provider, model: string) => provider === "gemini" && /flash-lite/.test(model);
 
 /** The HTTP request for one provider. Keys go in headers only, never in the URL. */
 export function buildRequest(provider: Provider, model: string, apiKey: string, p: Prompt): Built {
@@ -82,7 +85,8 @@ export function buildRequest(provider: Provider, model: string, apiKey: string, 
             contents: [{ role: "user", parts: [{ text: p.userPrompt }] }],
             generationConfig: {
               maxOutputTokens: p.maxTokens,
-              ...(p.thinkingLevel ? { thinkingConfig: { thinkingLevel: p.thinkingLevel } } : {}),
+              ...(p.noThinking && canSkipThinking(provider, model) ? { thinkingConfig: { thinkingBudget: 0 } }
+                : p.thinkingLevel ? { thinkingConfig: { thinkingLevel: p.thinkingLevel } } : {}),
               ...(p.json ? { responseMimeType: "application/json" } : {}),
               ...(p.json && p.jsonSchema ? { responseJsonSchema: p.jsonSchema } : {}),
             },
@@ -242,6 +246,8 @@ type CompletionInput = {
   maxTokens?: number;
   /** Gemini only: how much the model reasons first. Left to the model when not set. */
   thinkingLevel?: string;
+  /** Ask Gemini Flash-Lite not to think, as thinking is billed as output. Ignored by other models. */
+  noThinking?: boolean;
 };
 
 /**
@@ -255,18 +261,26 @@ export async function runByokCompletion(input: CompletionInput & { userId: strin
 }
 
 /** The same on Job Hunter's own key. The caller claims the run first: that is what limits spending. */
-export async function runHostedCompletion(input: Pick<CompletionInput, "systemPrompt" | "userPrompt">, deps: Pick<ByokDeps, "fetcher"> = {}): Promise<ByokCompletion> {
+export async function runHostedCompletion(input: Pick<CompletionInput, "systemPrompt" | "userPrompt" | "maxTokens" | "noThinking">, deps: Pick<ByokDeps, "fetcher"> = {}): Promise<ByokCompletion> {
   const key = hostedEnabled() ? hostedKey() : null;
   if (!key) throw new ByokConfigurationError("Job Hunter's AI is not set up.");
-  return complete({ ...input, provider: HOSTED.provider, thinkingLevel: HOSTED.thinkingLevel, maxTokens: HOSTED.maxTokens, timeoutMs: HOSTED.timeoutMs }, HOSTED.model, key, deps);
+  return complete({
+    ...input, provider: HOSTED.provider, thinkingLevel: input.noThinking ? undefined : HOSTED.thinkingLevel,
+    maxTokens: input.maxTokens ?? HOSTED.maxTokens, timeoutMs: HOSTED.timeoutMs,
+  }, HOSTED.model, key, deps);
 }
 
 async function complete(input: CompletionInput, model: string, apiKey: string, deps: ByokDeps): Promise<ByokCompletion> {
-  const built = buildRequest(input.provider, model, apiKey, {
+  const ask = (noThinking: boolean) => sendWithRetry(input.provider, buildRequest(input.provider, model, apiKey, {
     systemPrompt: input.systemPrompt, userPrompt: input.userPrompt, jsonSchema: input.jsonSchema,
-    maxTokens: input.maxTokens ?? 8000, json: true, thinkingLevel: input.thinkingLevel,
+    maxTokens: input.maxTokens ?? 8000, json: true, thinkingLevel: input.thinkingLevel, noThinking,
+  }), apiKey, input.timeoutMs ?? 25_000, deps.fetcher ?? fetch);
+  const noThinking = !!input.noThinking && canSkipThinking(input.provider, model);
+  const reply = await ask(noThinking).catch((e) => {
+    // Google's pages do not say every Flash-Lite model takes a budget of 0. If this one refuses it, use its default.
+    if (noThinking && e instanceof ByokProviderError && e.status === 400 && /thinking/i.test(e.detail)) return ask(false);
+    throw e;
   });
-  const reply = await sendWithRetry(input.provider, built, apiKey, input.timeoutMs ?? 25_000, deps.fetcher ?? fetch);
   if (!reply.text.trim()) throw new ByokProviderError("bad_response", 200, "empty reply");
   return { provider: input.provider, model: reply.model ?? model, raw: reply.text, parsed: parseImportedResult(reply.text) };
 }

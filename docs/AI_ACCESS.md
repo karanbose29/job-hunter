@@ -14,6 +14,12 @@ The main route where it is on: the candidate presses Prepare and nothing has to 
 - **Failures:** a 5xx reply is tried again after 1 and 3 seconds (also on candidates' own keys). The provider, status and its short code are logged as `[ai provider error]`, never its text. `[hosted ai failed] auth` or `quota` means the key or credit needs attention; `[hosted ai limit reached]` means a shared limit was hit.
 - The prompt, claim checks and review are the same as Route C. Drafts are labelled "Job Hunter's AI (Gemini)".
 
+- **Improve CV** (`src/lib/services/cv-improve.ts`, on an approved profile): four short questions, then a before and after of every change, then a new approved version and the Word file. It uses the same engine, agreement and limits as Prepare (Routes C and D) and counts as 0.25 of a run; with no AI the candidate's own words are merged as written.
+  - Employers, titles, dates, skills and certifications are written by the app from what the candidate typed, never by the AI. The AI only rewords single lines, and gets the experience lines, skills and answers, not the name, email or phone number.
+  - A suggestion with a number, name, skill or qualification its source lines do not have is left out. One with a bigger responsibility or result word, or that drops a number, adds a purpose, or changes whether the work is finished, is shown unticked with the reason. Applying runs the same merge and checks again on the server.
+  - Missing keywords are worked out without AI, from the candidate's matched postings and the built-in skill list.
+  - Unlike Prepare, it asks Gemini Flash-Lite for `thinkingBudget: 0`: single lines are short work, and every reply is checked by code. Google's pages (read 14 Dec 2026) list "minimal" thinking as this model's default and do not say whether 0 is accepted, so a 400 about thinking is tried once more without it. Not yet tried on a real key.
+
 ## Route A: candidate's own AI app (built)
 
 1. The candidate chooses which approved facts to share. Email and phone are never included; the name only if they tick it.
