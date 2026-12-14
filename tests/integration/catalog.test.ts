@@ -180,7 +180,7 @@ describe("Jobs for you", () => {
     const ours = new Set(((await admin.from("catalog_jobs").select("id").eq("company_id", companyId)).data ?? []).map((r) => r.id));
     const ids = (inputs.data as { postings: { id: string; title: string }[] }).postings.filter((p) => ours.has(p.id) && p.title === "Product Manager, Payments").map((p) => p.id);
     expect(ids.length).toBeGreaterThan(0);
-    const level = { method: "preferences_v2", level: "meets", criteria: [], to_check: 0 };
+    const level = { method: "preferences_v3", level: "meets", criteria: [], to_check: 0 };
     const n = await anon.rpc("cron_deliver_catalog_jobs", { p_secret: SECRET, p_user: b.userId, p_profile_version: bProfile, p_items: ids.map((id) => ({ id, level: "meets", match: level })) });
     expect(n.error).toBeNull();
     expect(n.data).toBe(ids.length);

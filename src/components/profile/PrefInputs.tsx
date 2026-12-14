@@ -53,7 +53,7 @@ export function PrefInput({ field, id, value, locations, onChange, startOpen = f
     case "locations":
       return <ListPicker id={id} label={field.label} groups={PLACES} hidden={PLACES_FOUND} initial={addChoices([], value, listedPlace, Infinity)} max={MAX_CHOICES} startOpen={startOpen}
         add={(list, t) => addChoices(list, t, listedPlace)} listed={(v) => listedPlace(v) === v} onChange={(v) => onChange(v.join(", "))}
-        placeholder="Search or choose a city or country" otherLabel="Type a city" chosenLabel="Your locations" hint={`Choose up to ${MAX_CHOICES}. Choose a country to see its main cities.`} />;
+        placeholder="Search cities and countries" otherLabel="Type a city" chosenLabel="Your locations" hint={`Choose up to ${MAX_CHOICES}. Choose a country to see its main cities.`} />;
     case "work_arrangement":
       return (
         <select id={id} className="select" value={value} onChange={(e) => onChange(e.target.value)}>

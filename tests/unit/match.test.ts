@@ -62,7 +62,7 @@ describe("B3 matching", () => {
   it("checks location and remote eligibility only from what is stated", () => {
     expect(crit(matchPosting(job({ location: "Mumbai" }), profile, prefs()), "Location").result).toBe("misses");
     expect(crit(matchPosting(job({ location: "Remote (India)", workplace: "remote" }), profile, prefs()), "Location").result).toBe("meets");
-    // Remote within another country is ruled out for someone looking in India; with no country stated it is to check.
+    // Remote within another country is to check, as it is when no country is stated.
     const us = crit(matchPosting(job({ location: "Remote (US)", workplace: "remote" }), profile, prefs()), "Location");
     expect(us.result).toBe("unknown");
     expect(us.note).toMatch(/Remote, based in US .*Check that they hire from India/);
@@ -70,6 +70,18 @@ describe("B3 matching", () => {
     expect(crit(matchPosting(job({ location: "Remote - APAC", workplace: "remote" }), profile, prefs()), "Location").result).toBe("unknown");
     expect(crit(matchPosting(job({ location: "Pune" }), profile, prefs({ locations: "" })), "Location").result).toBe("misses");
     expect(crit(matchPosting(job({ location: "Pune" }), { ...profile, location: "" }, prefs({ locations: "" })), "Location").result).toBe("unknown");
+  });
+
+  it("leaves out remote jobs based abroad only for someone who chose remote in India", () => {
+    const at = (location: string, locations: string) => crit(matchPosting(job({ location, workplace: "remote" }), profile, prefs({ locations })), "Location");
+    for (const j of ["Remote (US)", "Remote - California", "Brazil", "Remote, Singapore", "London, UK", "Remote - Colombia", "CO-Colombia-Remote", "Remote - Sweden"]) {
+      expect(at(j, "Bengaluru, Remote in India"), j).toMatchObject({ result: "misses", note: expect.stringContaining("You chose remote in India") });
+      for (const w of ["Bengaluru, Remote", "Bengaluru, Remote (worldwide)", "Remote in India, Remote (worldwide)", "Bengaluru"]) expect(at(j, w).result, `${j} / ${w}`).toBe("unknown");
+    }
+    // Nothing that could be open to India is left out, and neither is a place abroad they also chose.
+    for (const j of ["Remote", "Remote - APAC", "Remote, Global", "Remote - Bengaluru", "US; Remote - Pune"]) expect(at(j, "Remote in India").result, j).toBe("unknown");
+    expect(at("Remote (US or India)", "Remote in India").result).toBe("meets");
+    expect(at("Dubai, Remote", "Remote in India, Dubai").result).toBe("unknown");
   });
 
   it("compares work arrangement exactly", () => {

@@ -39,7 +39,7 @@ beforeAll(async () => {
   if (src.error) throw src.error;
   const row = (title: string, level: string) => ({
     user_id: A.userId, source_id: src.data.id, external_id: title, title, company: "Queue Co", location: "Pune", url: "https://jobs.lever.co/hunt-page/1", summary: "",
-    match_level: level, match_profile_version: pv, match: { method: "preferences_v2", level, criteria: [], to_check: 0, skills: ["SQL"] },
+    match_level: level, match_profile_version: pv, match: { method: "preferences_v3", level, criteria: [], to_check: 0, skills: ["SQL"] },
   });
   const rows = await admin.from("found_jobs").insert([row("Partly", "partly"), row("Best", "meets"), row("Outside", "misses")]).select("id, title");
   if (rows.error) throw rows.error;
@@ -76,7 +76,7 @@ it("never loses a match saved while the queue is being read", async () => {
     const title = `Racing ${n}`;
     const row = await admin.from("found_jobs").insert({
       user_id: A.userId, source_id: src.data!.id, external_id: title, title, company: "Queue Co", url: "https://jobs.lever.co/hunt-page/2", summary: "",
-      match_level: "meets", match_profile_version: pv, match: { method: "preferences_v2", level: "meets", criteria: [], to_check: 0 },
+      match_level: "meets", match_profile_version: pv, match: { method: "preferences_v3", level: "meets", criteria: [], to_check: 0 },
     }).select("id").single();
     // Save it just before the queue's nth read of the database.
     let reads = 0;

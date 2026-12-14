@@ -55,6 +55,11 @@ describe("fit check (JH-05)", () => {
     const hybridOnly = assessFit(base, preferencesSchema.parse({ locations: "Mumbai (Hybrid)" }), job("x", "Pune (Hybrid)"));
     expect(hybridOnly.strengths.some((s) => s.requirement.startsWith("Location"))).toBe(false);
   });
+  it("counts a remote job abroad as a gap only for someone who chose remote in India", () => {
+    const at = (locations: string) => assessFit(base, preferencesSchema.parse({ locations }), job("x", "Remote - Brazil"));
+    expect(at("Remote in India").gaps.find((g) => g.requirement.startsWith("Location"))?.note).toMatch(/based in Brazil/);
+    expect(at("Remote").gaps.some((g) => g.requirement.startsWith("Location"))).toBe(false);
+  });
   it("counts a short bulleted requirement once", () => {
     const reqs = extractRequirements("- Strong SQL skills.\n- Python experience");
     expect(reqs.filter((r) => /sql/i.test(r))).toHaveLength(1);
