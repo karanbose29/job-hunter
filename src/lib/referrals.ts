@@ -330,6 +330,13 @@ export function settleInferred(rows: ImportRow[], targets: { name: string }[]): 
 
 export const atTarget = (company: string, keys: ReadonlySet<string>) => !!company && keys.has(employerKey(companyKey(company)));
 
+/** What to say beside a job when the candidate knows people there, warmest first. Someone they barely know is not called a warm intro. */
+export function knownThere(company: string, contacts: Pick<GraphContact, "name" | "strength">[]): string | null {
+  if (contacts.length === 0) return null;
+  if (contacts.length > 1) return `${contacts.length} contacts at ${company.trim()}`;
+  return `${contacts[0].strength === 1 ? "Contact there" : "Warm intro"}: ${contacts[0].name}`;
+}
+
 // ---------- asking ----------
 
 /** The little of the profile a request needs. */

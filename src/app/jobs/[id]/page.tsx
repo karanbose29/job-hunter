@@ -10,11 +10,13 @@ import { StageForm } from "@/components/StageForm";
 import { requireUser } from "@/lib/auth";
 import { bannerDue, columnOf, getJobWithApplication, listTimeline, needsConfirmation } from "@/lib/services/applications";
 import { MessageDrafts } from "@/components/MessageDrafts";
+import { ReferralBadge } from "@/components/contacts/ReferralBadge";
 import { PeopleCard } from "@/components/People";
 import { AddTaskForm, GroupedTasks } from "@/components/Tasks";
 import { contactOptions, listPeople, openTasks } from "@/lib/services/crm";
 import { listDrafts } from "@/lib/services/prep";
 import { cvForDocument, latestAssessment, listDocuments } from "@/lib/services/documents";
+import { ASKING, contactsAt } from "@/lib/services/referrals";
 import { getApprovedProfile } from "@/lib/services/profile";
 import { OUTCOME_LABEL, STAGE_LABEL } from "@/lib/services/types";
 import { ASSESSMENT_METHOD } from "@/lib/fit/assess";
@@ -44,9 +46,10 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   if (!found) notFound();
   const { job, application: app } = found;
   const empty = { rows: [], older: null, newer: null };
-  const [profile, assessment, docs, timeline] = await Promise.all([
+  const [profile, assessment, docs, timeline, known] = await Promise.all([
     getApprovedProfile(ctx), latestAssessment(ctx, id), listDocuments(ctx, id, sp.docs, sp.docs_dir),
     app ? listTimeline(ctx, app.id, { events: sp.ev, eventsDir: sp.ev_dir, notes: sp.notes, notesDir: sp.notes_dir }) : Promise.resolve({ events: empty, notes: empty }),
+    contactsAt(ctx, [job.company]),
   ]);
   const [drafts, people, options, tasks] = app
     ? await Promise.all([listDrafts(ctx, id), listPeople(ctx, app.id), contactOptions(ctx, job.company), openTasks(ctx, { applicationId: app.id })])
@@ -67,6 +70,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
           <Link href={`/jobs/${id}/edit`} className="btn">Edit or delete</Link>
         </div>
         <p className="text-muted">{job.company}{job.location ? ` · ${job.location}` : ""}{job.compensation ? ` · ${job.compensation}` : ""}</p>
+        <ReferralBadge company={job.company} known={known} onGraph={!!app && ASKING.includes(app.stage)} />
       </div>
       <Flash ok={sp.ok} err={sp.err} />
       {app && bannerDue(app) && <ConfirmBanner cards={[{ ...app, job: { id: job.id, title: job.title, company: job.company, location: job.location } }]} back={back} />}

@@ -10,6 +10,7 @@ import { OpenEmployerSite } from "@/components/OpenEmployerSite";
 import { SubmitButton } from "@/components/SubmitButton";
 import { AnswerMemory } from "@/components/hunt/AnswerMemory";
 import { HuntBar } from "@/components/hunt/HuntBar";
+import { ReferralBadge } from "@/components/contacts/ReferralBadge";
 import { PrepareButton } from "@/components/hunt/PrepareButton";
 import { QuestionsForm } from "@/components/hunt/QuestionsForm";
 import { engineName } from "@/lib/ai/providers";
@@ -23,6 +24,7 @@ import { ADAPT_RUN, FULL_RUN, getAgentQuota, getHostedQuota, pickEngine } from "
 import { countApplications, listQueue, listReady, reviewOrder, safeLink, type QueueItem, type ReadyItem } from "@/lib/services/hunt-page";
 import { listAnswers } from "@/lib/services/prep";
 import { getProfileState } from "@/lib/services/profile";
+import { contactsAt } from "@/lib/services/referrals";
 import { refreshMatches, sourcesEnabled } from "@/lib/services/sources";
 import type { Ctx } from "@/lib/services/types";
 import { anonClient } from "@/lib/supabase/anon";
@@ -116,7 +118,10 @@ export default async function HuntPage({ searchParams }: PageProps<"/hunt">) {
 // ---------- Today's matches ----------
 
 async function Matches({ c, profile, queue, picked, automatic, ask, agentCanRun }: { c: Ctx; profile: Profile | null; queue: Awaited<ReturnType<typeof listQueue>>; picked: string | null; automatic: boolean; ask: boolean; agentCanRun: boolean }) {
-  const byHand = profile && picked ? await getJobWithApplication(c, picked) : null;
+  const [byHand, known] = await Promise.all([
+    profile && picked ? getJobWithApplication(c, picked) : null,
+    contactsAt(c, queue.items.map((i) => i.company)),
+  ]);
   const shown = queue.items.filter((i) => i.foundId).length;
   return (
     <div className="space-y-3">
@@ -139,7 +144,7 @@ async function Matches({ c, profile, queue, picked, automatic, ask, agentCanRun 
         </div>
       ) : (
         <ul className="space-y-2">
-          {queue.items.map((i, n) => <QueueCard key={i.foundId ?? i.jobId} i={i} automatic={automatic} ask={ask} canPrepare={!!profile} main={n === 0 && !byHand && !agentCanRun} />)}
+          {queue.items.map((i, n) => <QueueCard key={i.foundId ?? i.jobId} i={i} known={known} automatic={automatic} ask={ask} canPrepare={!!profile} main={n === 0 && !byHand && !agentCanRun} />)}
         </ul>
       )}
       {queue.matches > shown && <p className="hint">The best {shown} of {queue.matches} matches are shown. <Link href="/sources?match=fits" className="link">See the rest in Jobs</Link></p>}
@@ -147,7 +152,7 @@ async function Matches({ c, profile, queue, picked, automatic, ask, agentCanRun 
   );
 }
 
-function QueueCard({ i, automatic, ask, canPrepare, main }: { i: QueueItem; automatic: boolean; ask: boolean; canPrepare: boolean; main: boolean }) {
+function QueueCard({ i, known, automatic, ask, canPrepare, main }: { i: QueueItem; known: Awaited<ReturnType<typeof contactsAt>>; automatic: boolean; ask: boolean; canPrepare: boolean; main: boolean }) {
   const url = safeLink(i.url);
   const skills = i.match?.skills ?? [];
   const ids = (
@@ -163,6 +168,7 @@ function QueueCard({ i, automatic, ask, canPrepare, main }: { i: QueueItem; auto
         <span className="tag">{i.source}</span>
       </div>
       <p className="text-sm">{i.company}{i.location ? ` · ${i.location}` : ""}</p>
+      <ReferralBadge company={i.company} known={known} />
       {skills.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 text-sm">
           <span className="font-medium">Why it matches:</span>
@@ -226,7 +232,7 @@ async function Ready({ c, profile, ready, picked, automatic, ask }: { c: Ctx; pr
 async function Review({ c, profile, item, automatic, ask }: { c: Ctx; profile: Profile | null; item: ReadyItem; automatic: boolean; ask: boolean }) {
   const { application: app, job } = item;
   const here = `/hunt?view=ready&job=${job.id}`;
-  const [docs, answers] = await Promise.all([listDocuments(c, job.id), listAnswers(c)]);
+  const [docs, answers, known] = await Promise.all([listDocuments(c, job.id), listAnswers(c), contactsAt(c, [job.company])]);
   // The newest of each kind is the package; earlier versions stay on the job's page.
   const latest = (["cv_wording", "cover_letter"] as const).map((k) => docs.rows.find((d) => d.kind === k)).filter((d) => d !== undefined);
   const unplaced = new Map(await Promise.all(latest.filter((d) => d.kind === "cv_wording" && d.status === "approved")
@@ -241,6 +247,7 @@ async function Review({ c, profile, item, automatic, ask }: { c: Ctx; profile: P
         <Link href="/hunt?view=ready" className="hint hover:underline lg:hidden">← All applications to review</Link>
         <h2 id="review-h" className="!text-xl">{job.title}</h2>
         <p className="text-muted">{job.company}{job.location ? ` · ${job.location}` : ""} · <Link href={`/jobs/${job.id}`} className="link">Job details</Link></p>
+        <ReferralBadge company={job.company} known={known} />
       </div>
       {bannerDue(app) && <ConfirmBanner cards={[{ ...app, job }]} back="/hunt?view=ready" />}
 

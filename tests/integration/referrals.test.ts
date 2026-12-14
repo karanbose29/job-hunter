@@ -5,7 +5,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 import { addJob } from "@/lib/services/applications";
 import { addPerson, contactOptions, getContact, listContacts, saveContact } from "@/lib/services/crm";
-import { companyKey, contactCounts, importContacts, linkedinKey, referralPaths, removeImported, tagContacts, targetCompanies, type ImportRow } from "@/lib/services/referrals";
+import { companyKey, contactCounts, contactsAt, importContacts, linkedinKey, referralPaths, removeImported, tagContacts, targetCompanies, type ImportRow } from "@/lib/services/referrals";
 
 const E = Object.fromEntries(readFileSync(".env.local", "utf8").split("\n").map((l) => l.match(/^([A-Z_]+)=(.*)$/)).filter(Boolean).map((m) => [m![1], m![2]]));
 if (!E.NEXT_PUBLIC_SUPABASE_URL?.startsWith("http://127.0.0.1")) throw new Error("Integration tests only run against local Supabase.");
@@ -83,6 +83,15 @@ describe("referral graph", () => {
     const paths = await referralPaths(u, await targetCompanies(u, null));
     expect(paths.map((p) => [p.key, p.best, p.contacts.map((c) => c.name), p.roles[0].status])).toEqual([["google", 2, ["Zed"], "Saved"], ["swiggy", null, [], "Saved"]]);
     expect((await contactOptions(u, "Google")).map((c) => c.name)).toEqual(["Zed", "Aaron"]);
+  });
+
+  it("finds who the candidate knows at the companies on a page, however the name is spelled", async () => {
+    const [u, other] = [await makeUser(), await makeUser()];
+    await importContacts(u, "linkedin_csv", [row({ name: "Zed", company: "Google LLC" }), row({ name: "Asha", company: "Google India" }), row({ name: "Tom", company: "Googleplex" }), row({ name: "Nobody" })]);
+    const known = await contactsAt(u, ["Google", "Google India Pvt Ltd", "Swiggy", ""]);
+    expect([...known].map(([key, people]) => [key, people.map((p) => p.name)])).toEqual([["google", ["Asha", "Zed"]]]);
+    expect((await contactsAt(other, ["Google"])).size).toBe(0);
+    expect((await contactsAt(u, [])).size).toBe(0);
   });
 
   it("keeps every candidate's people to themselves", async () => {

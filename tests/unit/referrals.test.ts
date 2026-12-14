@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { gapsIn } from "@/lib/prep/drafts";
 import { emptyProfile } from "@/lib/profile";
 import {
-  buildReferralAsk, companyFromEmail, companyKey, employerKey, groupTargets, linkedinKey, matchPaths, parseContactsFile, parseCsv,
+  buildReferralAsk, companyFromEmail, companyKey, employerKey, groupTargets, knownThere, linkedinKey, matchPaths, parseContactsFile, parseCsv,
   planImport, roleIdFrom, settleInferred, type ExistingContact, type GraphContact, type ImportRow, type TargetRole,
 } from "@/lib/services/referrals";
 
@@ -182,5 +182,14 @@ describe("the referral request", () => {
     expect(gapsIn(d.body)).toEqual(["[How you know each other, in a few words.]", "[One thing you have done that fits this role.]", "[your name]"]);
     expect(d.body).not.toMatch(/referring me|job ID/);
     expect(buildReferralAsk({ name: "Asha", how_we_know: "IIM batch", strength: 2 }, role, profile, "email").body).toContain("[How you know each other: IIM batch]");
+  });
+});
+
+describe("who the candidate knows, beside a job", () => {
+  it("names one person, counts several, and does not call a stranger a warm intro", () => {
+    expect(knownThere("Acme", [])).toBeNull();
+    expect(knownThere("Acme", [{ name: "Asha Rao", strength: 2 }])).toBe("Warm intro: Asha Rao");
+    expect(knownThere("Acme", [{ name: "Asha Rao", strength: 1 }])).toBe("Contact there: Asha Rao");
+    expect(knownThere(" Acme ", [{ name: "Asha Rao", strength: 3 }, { name: "Ravi", strength: 1 }])).toBe("2 contacts at Acme");
   });
 });

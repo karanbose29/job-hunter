@@ -27,7 +27,7 @@ test.describe("Android", () => {
     const [foot, top] = await page.evaluate(() => [document.querySelector("footer")!.getBoundingClientRect().bottom, document.querySelector(".install-bar")!.getBoundingClientRect().top]);
     expect(foot).toBeLessThanOrEqual(top + 1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-    await page.getByRole("link", { name: "Privacy" }).click();
+    await page.getByRole("contentinfo").getByRole("link", { name: "Privacy" }).click();
     await expect(page).toHaveURL(/\/privacy/);
     await expect(bar(page)).toBeInViewport({ ratio: 1 });
 

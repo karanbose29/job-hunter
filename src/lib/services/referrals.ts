@@ -104,7 +104,7 @@ export async function contactCounts(ctx: Ctx) {
 // ---------- the graph ----------
 
 /** Stages where a referral still helps. After an interview starts, it is too late for one. */
-const ASKING: Stage[] = ["preparing", "applied", "saved"];
+export const ASKING: Stage[] = ["preparing", "applied", "saved"];
 
 type AppRow = { stage: Stage; job: { id: string; title: string; company: string; location: string | null; source_url: string | null } };
 type FoundRow = { title: string; company: string; location: string | null; url: string; match_level: "meets" | "partly"; saved_job_id: string | null };
@@ -148,6 +148,16 @@ export async function referralPaths(ctx: Ctx, targets: TargetCompany[]): Promise
   }
   const rows = (await Promise.all(reads)).flat();
   return matchPaths(targets, rows.map(({ relationship_strength, ...c }) => ({ ...c, strength: toStrength(relationship_strength) })));
+}
+
+/** The people the candidate knows at each of these companies, by employer key. Only a convenience: if they cannot be read, the page shows without them. */
+export async function contactsAt(ctx: Ctx, companies: string[]): Promise<Map<string, GraphContact[]>> {
+  const keys = [...new Set(companies.map((c) => employerKey(companyKey(c))).filter(Boolean))];
+  const paths = await referralPaths(ctx, keys.map((key) => ({ key, name: key, roles: [] }))).catch((e) => {
+    console.error("[contacts beside jobs]", e instanceof Error ? e.message.slice(0, 200) : "unknown");
+    return [];
+  });
+  return new Map(paths.filter((p) => p.contacts.length > 0).map((p) => [p.key, p.contacts]));
 }
 
 /** The company a link asks for, as its key. */
