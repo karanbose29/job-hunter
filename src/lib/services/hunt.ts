@@ -117,7 +117,7 @@ export type Claim = { ok: boolean; runs: number; cap: number; period_start: stri
 /** Why a claim on Job Hunter's key was refused: not agreed, this candidate's limit, or everyone's. */
 export type HostedClaim = Claim & { reason?: "consent" | "month" | "busy" };
 
-function cronSecret(deps: { cronSecret?: string }) {
+export function cronSecret(deps: { cronSecret?: string }) {
   const s = deps.cronSecret ?? process.env.CRON_SECRET;
   if (!s || s.length < 32) throw new ByokConfigurationError("Agent runs cannot be counted: the server is not configured.");
   return s;
@@ -136,7 +136,7 @@ async function claimRunDb(userId: string, cost: number, deps: { anon?: SupabaseC
 }
 
 /** A key the provider rejected is marked not valid, so later runs fall back to the handoff panel until it is replaced. */
-async function markKeyInvalidDb(userId: string, provider: Provider, deps: { anon?: SupabaseClient; cronSecret?: string }) {
+export async function markKeyInvalidDb(userId: string, provider: Provider, deps: { anon?: SupabaseClient; cronSecret?: string }) {
   const res = await (deps.anon ?? anonClient()).rpc("cron_record_ai_connection_check", { p_secret: cronSecret(deps), p_user_id: userId, p_provider: provider, p_valid: false });
   if (res.error) console.error("[ai key not marked invalid]", res.error.code ?? "error");
 }

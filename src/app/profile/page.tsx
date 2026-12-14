@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { CvUpload } from "@/components/CvUpload";
 import { Flash } from "@/components/Flash";
 import { ProfileEditor } from "@/components/profile/ProfileEditor";
@@ -23,6 +24,7 @@ function ReplaceCv({ on, hasApproved }: { on: "draft" | "approved"; hasApproved:
             : hasApproved ? "This replaces your current draft. Your approved profile stays until you approve a new one." : "This replaces your current draft."}
         </p>
         <CvUpload compact />
+        <p className="hint m-0">Hard to read, or out of shape? <Link href="/profile/build" className="link">Rebuild your CV</Link> from it instead.</p>
       </form>
     </details>
   );
@@ -119,6 +121,11 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
             <p className="hint m-0">No CV handy, or it is a scanned image? Type your profile instead.</p>
             <button className="btn justify-self-start">Fill in by hand</button>
           </form>
+          <div className="border border-border/60 rounded-lg p-4 grid gap-3 content-start">
+            <h2 className="text-base font-semibold">No CV, or a poor one?</h2>
+            <p className="hint m-0">Answer five questions or paste your LinkedIn profile, and get a clean CV in Word.</p>
+            <Link href="/profile/build" className="btn justify-self-start">Build my CV</Link>
+          </div>
         </div>
       </div>
     </section>
