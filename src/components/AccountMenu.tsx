@@ -7,6 +7,7 @@ import { Icon, type IconName } from "@/components/Icon";
 import { ThemeSwitch } from "@/components/ThemeSwitch";
 
 const LINKS: { href: string; label: string; icon: IconName }[] = [
+  { href: "/dashboard", label: "Dashboard", icon: "home" },
   { href: "/profile", label: "Profile", icon: "user" },
   { href: "/alerts", label: "Notify me", icon: "bell" },
   { href: "/answers", label: "Saved answers", icon: "message" },

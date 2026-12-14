@@ -13,7 +13,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const sp = await searchParams;
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
-  if (data.user) redirect("/hunt");
+  if (data.user) redirect("/dashboard");
   // The page describes what works in this deployment: drafts by Job Hunter's AI, else on the
   // candidate's own key, else copying prepared requests into the AI app they already use.
   const hosted = hostedEnabled();

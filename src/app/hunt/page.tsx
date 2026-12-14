@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { after } from "next/server";
 import { ConfirmBanner } from "@/components/ConfirmBanner";
 import { DocumentCard } from "@/components/DocumentCard";
 import { Flash } from "@/components/Flash";
@@ -17,17 +16,16 @@ import { engineName } from "@/lib/ai/providers";
 import { requireUser } from "@/lib/auth";
 import { byokEnabled, listAiConnections } from "@/lib/services/ai-connections";
 import { bannerDue, getJobWithApplication } from "@/lib/services/applications";
-import { deliverForMe, deliveryDue, fillCatalogIfStale, lastDelivery } from "@/lib/services/catalog";
 import { cvForDocument, listDocuments } from "@/lib/services/documents";
+import { freshen } from "@/lib/services/freshen";
 import { hostedEnabled } from "@/lib/ai/hosted";
 import { ADAPT_RUN, FULL_RUN, getAgentQuota, getHostedQuota, pickEngine } from "@/lib/services/hunt";
 import { countApplications, listQueue, listReady, reviewOrder, safeLink, type QueueItem, type ReadyItem } from "@/lib/services/hunt-page";
 import { listAnswers } from "@/lib/services/prep";
 import { getProfileState } from "@/lib/services/profile";
 import { contactsAt } from "@/lib/services/referrals";
-import { refreshMatches, sourcesEnabled } from "@/lib/services/sources";
+import { sourcesEnabled } from "@/lib/services/sources";
 import type { Ctx } from "@/lib/services/types";
-import { anonClient } from "@/lib/supabase/anon";
 import { markAppliedAction, skipMatchAction, startHandoffAction } from "./actions";
 
 export const metadata = { title: "Hunt · Job Hunter" };
@@ -36,19 +34,6 @@ export const maxDuration = 60;
 
 type Profile = NonNullable<Awaited<ReturnType<typeof getProfileState>>["approved"]>;
 const VIEWS = ["matches", "ready"] as const;
-const log = (what: string) => (e: unknown) => console.error(`[${what}]`, e instanceof Error ? e.message.replace(/[0-9a-f-]{36}/gi, "<id>") : "unknown");
-
-/** New postings and matches, as on Jobs: only a first delivery for this profile waits. If it cannot run, the page still shows what is there. */
-async function freshen(c: Ctx, profile: Profile) {
-  const last = await lastDelivery(c).catch((e) => { log("jobs for you")(e); return null; });
-  const due = deliveryDue(last, profile.id);
-  if (due === "first") await deliverForMe(c).catch(log("jobs for you"));
-  after(async () => {
-    const filled = await fillCatalogIfStale(c, anonClient(), process.env.CRON_SECRET, 20_000).catch((e) => { log("company list")(e); return false; });
-    if (filled || due === "stale") await deliverForMe(c, { force: filled }).catch(log("jobs for you"));
-  });
-  await refreshMatches(c, profile).catch(log("matching"));
-}
 
 export default async function HuntPage({ searchParams }: PageProps<"/hunt">) {
   const sp = await searchParams;
@@ -162,7 +147,7 @@ function QueueCard({ i, known, automatic, ask, canPrepare, main }: { i: QueueIte
     </>
   );
   return (
-    <li className="card space-y-2">
+    <li id={i.foundId ? `match-${i.foundId}` : undefined} className="card space-y-2 scroll-mt-4">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h2 className="mr-auto">{i.title}</h2>
         <span className="tag">{i.source}</span>

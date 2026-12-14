@@ -83,9 +83,12 @@ test("edit the draft profile in place, save it and approve it", async ({ page })
 
   await test.step("on the approved profile, change one line and it is saved straight away", async () => {
     const looking = page.getByRole("region", { name: "What you are looking for" });
-    await looking.getByRole("button", { name: /^Roles/ }).click();
     const search = looking.getByRole("combobox", { name: "Roles" });
-    await expect(search).toBeFocused();
+    // The page has only just loaded: on a slow machine a click can come before its script is ready.
+    await expect(async () => {
+      if (!(await search.isVisible())) await looking.getByRole("button", { name: /^Roles/ }).click();
+      await expect(search).toBeFocused({ timeout: 1_000 });
+    }).toPass();
     await page.getByRole("option", { name: /^Chief executive officer/ }).click();
     await page.keyboard.press("Escape"); // closes the list
     await page.keyboard.press("Escape"); // leaves without saving

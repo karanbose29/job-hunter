@@ -33,7 +33,7 @@ test("the app can be installed and offers itself in the Share menu", async ({ re
   const res = await request.get("/manifest.webmanifest", { maxRedirects: 0 });
   expect(res.status()).toBe(200);
   const m = await res.json();
-  expect(m).toMatchObject({ name: "Job Hunter", start_url: "/track", display: "standalone", share_target: { action: "/share", method: "GET" } });
+  expect(m).toMatchObject({ name: "Job Hunter", id: "/track", start_url: "/dashboard", display: "standalone", share_target: { action: "/share", method: "GET" } });
   for (const icon of m.icons) {
     const img = await request.get(icon.src, { maxRedirects: 0 });
     expect(img.status()).toBe(200);

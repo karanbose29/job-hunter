@@ -31,6 +31,7 @@ test("a candidate with no AI key agrees once, prepares a job and can turn it off
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "How drafting works" })).toBeVisible();
   await signIn(page, u);
+  await expect(page.getByRole("region", { name: "AI runs" })).toContainText("5 of 5 left this month");
   await page.goto("/hunt");
   await expect(page.getByRole("region", { name: "Hunt Agent" })).toContainText("5 of 5 free runs left this month");
 

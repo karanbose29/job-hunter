@@ -108,7 +108,7 @@ test("the side panel saves the page in front, and copies only approved wording",
     await app.getByLabel("Email").fill(u.email);
     await app.getByLabel("Password").fill(u.password);
     await app.getByRole("button", { name: "Sign in" }).click();
-    await expect(app).toHaveURL(/\/hunt/);
+    await expect(app).toHaveURL(/\/dashboard/);
     await expect.poll(panelText).toContain("Another note"); // the most recently changed application
     await app.close();
   });
