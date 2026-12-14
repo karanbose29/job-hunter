@@ -46,7 +46,11 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
         {!adding && <Link href="/contacts?add=1" className="btn">Add a contact</Link>}
       </TrackHeader>
       <div className="space-y-5">
-        <p className="hint max-w-3xl">People who can help with your search: recruiters, hiring managers, and people who could refer you. Only you see them, and Job Hunter never messages anyone.</p>
+        <div className="max-w-3xl space-y-1">
+          <h2>Contacts &amp; referrals</h2>
+          <p>See who you know at the companies you are looking at, and draft a request for a referral.{view === "table" && !empty && !importing && !adding && <> <Link href="/contacts?view=graph" className="link">Open your referral network</Link></>}</p>
+          <p className="hint">Only you see your contacts, and Job Hunter never messages anyone.</p>
+        </div>
         <Flash ok={sp.ok} err={sp.err} />
         {importing && (
           <div className="max-w-3xl space-y-3">
@@ -82,7 +86,7 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
         {!empty && !importing && !adding && (
           <>
             <nav aria-label="Show contacts as" className="seg">
-              <Link href="/contacts?view=graph" aria-current={view === "graph" ? "page" : undefined}>Graph</Link>
+              <Link href="/contacts?view=graph" aria-current={view === "graph" ? "page" : undefined}>Referral network</Link>
               <Link href="/contacts?view=table" aria-current={view === "table" ? "page" : undefined}>Table<span className="seg-count"> {counts.total.toLocaleString("en-IN")}</span></Link>
             </nav>
             {counts.noCompany > 0 && !noCompany && (

@@ -28,7 +28,7 @@ test("a candidate imports LinkedIn connections and drafts a referral request", a
   await expect(page.getByText("1 contact updated.")).toBeVisible();
 
   await page.goto("/contacts");
-  await expect(page.getByRole("link", { name: "Graph" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: "Referral network", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("img", { name: /Graph of 1 company/ })).toBeVisible();
   await page.getByLabel("Include companies where I know no one").check();
   await expect(page.getByRole("img", { name: /Graph of 2 companies/ })).toBeVisible();
@@ -42,6 +42,20 @@ test("a candidate imports LinkedIn connections and drafts a referral request", a
   await page.getByRole("button", { name: "Add Priya Nair to this job as a referrer" }).click();
   await expect(page.getByText("Added to this job.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Kite Labs Pvt Ltd" })).toBeVisible();
+
+  // The same person is named beside the job on Hunt and on its own page, and the badge opens the company here.
+  await page.goto("/hunt");
+  await expect(page.getByRole("link", { name: /Warm intro/ })).toHaveCount(1); // Kite Labs, not Nowhere Inc
+  await page.getByRole("link", { name: "Warm intro: Priya Nair" }).click();
+  await expect(page.getByRole("heading", { name: "Kite Labs Pvt Ltd" })).toBeVisible();
+  await page.getByRole("link", { name: "Product Manager" }).click();
+  await page.getByRole("link", { name: "Warm intro: Priya Nair" }).click();
+  await expect(page.getByRole("heading", { name: "Kite Labs Pvt Ltd" })).toBeVisible();
+
+  // The list points to the network too.
+  await page.goto("/contacts?view=table");
+  await page.getByRole("link", { name: "Open your referral network" }).click();
+  await expect(page.getByRole("img", { name: /Graph of 1 company/ })).toBeVisible();
 
   // A phone export: the company comes from the work address, and people with none are left out.
   await page.getByRole("link", { name: "Import contacts" }).click();
