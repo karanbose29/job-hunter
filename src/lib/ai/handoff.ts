@@ -141,6 +141,35 @@ const NEGATION = /\b(not|never|no|without|unable|did ?n[o']t|was ?n[o']t)\b/i;
 const CREDENTIAL = /\b(certified|certification|certificate|degree|mba|phd|ph\.d|b\.?tech|m\.?tech|bachelor'?s?|master'?s?|pmp|cfa|ca|cpa|csm|six sigma|scrum master)\b/gi;
 const NUMBER = /(?:₹|\$|rs\.?\s?)?\d[\d,.]*\s?(?:%|x|k|m|mn|cr|crore|lakh|lakhs|million|billion|bn|\+)?/gi;
 
+// "Lead a team" as work done, not the noun in "lead generation" or "Team Lead".
+const LEADS = /(?:^|[\n.;:,•]\s*|\b(?:currently|and|who|also|successfully|i)\s+)(?:lead|leads|leading)\b(?!\s+(?:gen|generation|times?|scoring|qualification|nurturing|management|conversion|quality|volumes?|engineers?|developers?|designers?|analysts?)\b)|\b(?:led|spearhead(?:s|ed|ing)?|headed)\b/i;
+/** Other words in a fact that say the same about responsibility: the same verb in another tense, or leading for managing. */
+const SAME_DUTY: [RegExp, RegExp[]][] = [
+  [/^(led|lead|leading)$/, [LEADS]],
+  [/^(managed|manage|managing)$/, [/\bmanag(?:e|es|ed|ing)\b/i, LEADS]],
+  [/^spearheaded$/, [/\bspearhead(?:s|ing)?\b/i]],
+  [/^supervised$/, [/\bsupervis(?:e|es|ing)\b/i]],
+  [/^oversaw$/, [/\boversee(?:s|ing|n)?\b/i]],
+  [/^owned$/, [/(?:^|[\n.;•]\s*|\b(?:and|i|currently)\s+)own\b|\bowns\b|\bowning\b/i]],
+];
+const sameDuty = (word: string, support: string) => SAME_DUTY.some(([w, forms]) => w.test(word) && forms.some((f) => f.test(support)));
+
+// How far work reached. A job ad is full of these, so they slip into rewordings easily.
+const SCOPE = /\b(cross[- ]functional\w*|cross[- ]team|global\w*|international\w*|multi[- ](?:site|country|region\w*|national)|regional\w*|enterprise(?:[- ](?:wide|level|grade|scale))?|(?:company|organi[sz]ation)[- ]wide|large[- ]scale|high[- ]volume|end[- ]to[- ]end|executive[- ]level|c[- ](?:level|suite)|board[- ]level|strategic\w*|(?:client|customer)[- ]facing)\b/gi;
+const spaced = (s: string) => s.toLowerCase().replace(/[-‐‑–]/g, " ").replace(/\s+/g, " ");
+
+/**
+ * A letter's text without its description of what the employer needs ("Acme's need for someone to
+ * drive process optimisation aligns with"), which is not a claim about the candidate. It ends at
+ * the first "I" or "my", and only wording that plainly states a need is taken out.
+ */
+function withoutEmployerNeeds(text: string, employer?: string): string {
+  if (!employer?.trim()) return text;
+  const name = employer.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const need = "(?:['’]s)?\\s+(?:is\\s+|clearly\\s+)?(?:needs?|needing|requires?|requirements?|looking|seeks?|seeking|wants?|search|focus|goals?|hiring)\\b";
+  return text.replace(new RegExp(`\\b${name}${need}[^.!?\\n]*?(?=\\b(?:I|my|me)\\b|[.!?\\n]|$)`, "giu"), " ");
+}
+
 function norm(s: string) {
   return s.toLowerCase().replace(/[,\s]+/g, "");
 }
@@ -174,6 +203,23 @@ export function checkOriginal(original: string, factIds: string[], facts: Fact[]
   return [{ severity: "warn", message: "The line this replaces is not one of your cited facts as written. Compare it with your facts before accepting." }];
 }
 
+const PRESENT = new Set("lead manage use drive own oversee build run develop design handle coordinate support work deliver create monitor analyze analyse track maintain improve plan conduct prepare partner collaborate implement train coach mentor supervise ensure resolve review report head direct identify facilitate execute organise organize".split(" "));
+// Openings that end in "ed" but do not say when.
+const NOT_PAST = new Set("experienced skilled certified qualified dedicated seasoned advanced detailed based need speed".split(" "));
+const IRREGULAR_PAST = new Set("led drove ran built oversaw grew won made wrote taught held kept sold began".split(" "));
+
+/** Current work put in the past, or past work put in the present, says something different about the job. */
+export function checkTense(original: string, proposed: string): ClaimCheck[] {
+  const first = (s: string) => /^[^\p{L}]*(\p{L}+)/u.exec(s)?.[1].toLowerCase() ?? "";
+  const tense = (w: string) => (PRESENT.has(w) || PRESENT.has(w.replace(/s$/, "")) ? "present" : IRREGULAR_PAST.has(w) || (/[a-z]{2}ed$/.test(w) && !NOT_PAST.has(w)) ? "past" : null);
+  const was = tense(first(original));
+  const is = tense(first(proposed));
+  if (!was || !is || was === is) return [];
+  return [{ severity: "warn", message: was === "present"
+    ? "Your fact describes work you do now, but this line is in the past tense. Accept it only if you no longer do this."
+    : "Your fact describes past work, but this line reads as if you still do it." }];
+}
+
 /** Check generated text against the facts it cites. Flags anything the facts do not support. */
 export function checkClaims(
   text: string,
@@ -185,9 +231,10 @@ export function checkClaims(
   /**
    * For text about the candidate as a whole (a cover letter): their approved headline and total
    * years, which no fact id names. Not for CV lines, where "Founder" in a headline says nothing
-   * about the job a line describes.
+   * about the job a line describes. `employer` is who the letter is to: what it says they need is
+   * not taken as a claim about the candidate.
    */
-  about: { headline?: string | null; years?: number | null } = {},
+  about: { headline?: string | null; years?: number | null; employer?: string } = {},
 ): ClaimCheck[] {
   const checks: ClaimCheck[] = [];
   const byId = new Map(facts.map((f) => [f.id, f]));
@@ -211,13 +258,23 @@ export function checkClaims(
     .filter((n) => !supportNorm.includes(norm(n).replace(/\+$/, "")));
   if (newNumbers.length) checks.push({ severity: "warn", message: `Numbers not in the cited facts: ${newNumbers.join(", ")}. Possible invented metric or date.` });
 
-  const inflation = [...new Set((text.match(INFLATION) ?? []).map((w) => w.toLowerCase()))]
-    .filter((w) => !new RegExp(`\\b${w.replace(/[&]/g, "\\&")}`, "i").test(supportLower) && !inHeadline(w));
+  // Numbers and names are still checked in the whole text.
+  const own = withoutEmployerNeeds(text, about.employer);
+  const inflation = [...new Set((own.match(INFLATION) ?? []).map((w) => w.toLowerCase()))]
+    .filter((w) => !new RegExp(`\\b${w.replace(/[&]/g, "\\&")}`, "i").test(supportLower) && !sameDuty(w, support) && !inHeadline(w));
   if (inflation.length) checks.push({ severity: "warn", message: `Responsibility words not in the cited facts: ${inflation.join(", ")}. Check it does not overstate your role.` });
 
-  const outcomes = [...new Set((text.match(OUTCOME) ?? []).map((w) => w.toLowerCase()))]
+  const outcomes = [...new Set((own.match(OUTCOME) ?? []).map((w) => w.toLowerCase()))]
     .filter((w) => !supportLower.includes(stem(w)));
   if (outcomes.length) checks.push({ severity: "warn", message: `Results not in the cited facts: ${outcomes.join(", ")}. Only keep them if you can back them up.` });
+
+  // A CV line describes one piece of work, so its own facts must say how far it reached: a skill tag or
+  // another job does not. A letter is about the candidate as a whole, so any shared fact or skill will do.
+  const letter = about.employer !== undefined;
+  const supportSpaced = spaced((letter ? [...facts.map((f) => f.text), ...skills] : factIds.map((id) => byId.get(id)?.text ?? "")).join(" \n "));
+  const scope = [...new Set((own.match(SCOPE) ?? []).map((w) => w.toLowerCase()))]
+    .filter((w) => !supportSpaced.includes(spaced(w).replace(/ly$/, "")) && !inHeadline(w));
+  if (scope.length) checks.push({ severity: "warn", message: `Scope not in ${letter ? "your" : "the cited"} facts: ${scope.join(", ")}. It may come from the job ad, so keep it only if it is true for you.` });
 
   if (NEGATION.test(support) && !NEGATION.test(text)) {
     checks.push({ severity: "warn", message: "A cited fact contains \"not\", \"no\" or \"never\" but this text does not. Check the meaning has not flipped." });

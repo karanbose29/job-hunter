@@ -193,7 +193,9 @@ export function buildHuntPrompt(req: HandoffRequest, freshQuestions: string[]): 
     "",
     "EXTRA RULES FOR THIS REQUEST",
     "- Suggest 4 to 6 lines, or fewer if my facts do not support that many. Choose the facts about work I did that best answer what this job asks for, not my job titles, employers, dates or degrees.",
-    "- Reword every line you suggest for this job: start with the part the job cares about, use the job's own terms where my fact means the same thing, and trim the rest. Only reorder, trim or rephrase; keep numbers and scope exactly as I state them.",
+    "- Reword every line you suggest for this job: start with the part the job cares about, use the job's own terms where my fact means the same thing, and trim the rest. Only reorder, trim or rephrase; keep numbers and scope exactly as I state them, and keep what makes a fact strong rather than swapping in a weaker or vaguer word.",
+    "- Do not add words for how far my work reached (such as cross-functional, global, strategic or enterprise) because the job uses them. Use one only if the fact says it.",
+    "- Keep each fact's tense. A fact that starts with \"Lead\" or \"Use\" is work I still do, so never turn it into \"Led\" or \"Used\".",
     "- Never return a line that reads the same as my fact. If a line needs no change, leave it out.",
     "- In each reason, name the requirement in the job description that the line answers.",
     `- The cover_letter is a note of about 120 words to ${req.job_snapshot.company}. Open with what this job needs, then tie two or three of my facts to specific requirements in the job description. Do not list my career history or degrees unless the job asks for them.`,
@@ -484,7 +486,7 @@ export function buildAdaptPrompt(req: HandoffRequest, from: AdaptedFrom, lines: 
   const job = req.job_snapshot;
   return [
     "I already tailored my application for a similar job. Adapt it to a new job, changing as little as possible. Follow these rules strictly:",
-    "1. Use ONLY the facts under MY APPROVED FACTS. Do not add employers, job titles, dates, numbers, metrics, team sizes, degrees, certifications, tools or skills that are not in them, and do not say I led or managed anything unless a fact says so.",
+    "1. Use ONLY the facts under MY APPROVED FACTS. Do not add employers, job titles, dates, numbers, metrics, team sizes, degrees, certifications, tools or skills that are not in them, and do not say I led or managed anything unless a fact says so. Do not add words for how far my work reached (such as cross-functional, global or strategic) unless a fact says it, and keep each fact's tense.",
     `2. Reword at most ${ADAPT_LINES_MAX} of MY CV LINES, only where that brings out something under NEW IN THIS JOB that my facts support. Leave the rest out of your reply; they are kept as they are, so never return a line unchanged.`,
     "3. In each suggestion, \"original\" is the line's label (like B2), and fact_ids lists the ids of the facts it is based on, one per entry, like [\"F1\", \"F3\"], and nothing else.",
     `4. Rewrite the cover note for ${job.company}, about 120 words, tying my facts to what is under NEW IN THIS JOB rather than listing my career history, and list the fact ids it uses. Do not mention ${from.company} as the employer I am applying to.`,

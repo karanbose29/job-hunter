@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { assessFit, type Assessment } from "@/lib/fit/assess";
-import { buildHandoffPackage, checkClaims, checkOriginal, normText, PACKAGE_VERSION, parseImportedResult, sameWording, type ClaimCheck, type HandoffRequest } from "@/lib/ai/handoff";
+import { buildHandoffPackage, checkClaims, checkOriginal, checkTense, normText, PACKAGE_VERSION, parseImportedResult, sameWording, type ClaimCheck, type HandoffRequest } from "@/lib/ai/handoff";
 import { profileDataSchema } from "@/lib/profile";
 import { aiSource, HOSTED_SUFFIX, OWN_KEY_SUFFIX } from "@/lib/ai/provenance";
 import { getApprovedProfile } from "./profile";
@@ -149,13 +149,13 @@ export async function importExternalResult(ctx: Ctx, jobId: string, raw: string,
     const items: DocItem[] = changed.map((s) => ({
       ...s,
       sources: sourcesFor(s.fact_ids),
-      checks: [...checkClaims(s.proposed, s.fact_ids, shared, skills, jobNames), ...checkOriginal(s.original, s.fact_ids, shared), ...earlierCompanyCheck(s.proposed, opts.adaptedFrom, snap.company, shared)],
+      checks: [...checkClaims(s.proposed, s.fact_ids, shared, skills, jobNames), ...checkOriginal(s.original, s.fact_ids, shared), ...checkTense(s.original, s.proposed), ...earlierCompanyCheck(s.proposed, opts.adaptedFrom, snap.company, shared)],
     }));
     rows.push({ ...base, kind: "cv_wording", content: { ...common, items }, claim_checks: items.flatMap((i) => i.checks) });
   }
   const cl = parsed.value.cover_letter;
   if (cl) {
-    const checks = [...checkClaims(cl.text, cl.fact_ids, shared, skills, jobNames, { headline: req.profile_header.headline, years: req.profile_header.years_experience }), ...earlierCompanyCheck(cl.text, opts.adaptedFrom, snap.company, shared)];
+    const checks = [...checkClaims(cl.text, cl.fact_ids, shared, skills, jobNames, { headline: req.profile_header.headline, years: req.profile_header.years_experience, employer: snap.company }), ...earlierCompanyCheck(cl.text, opts.adaptedFrom, snap.company, shared)];
     rows.push({ ...base, kind: "cover_letter", content: { ...common, text: cl.text, fact_ids: cl.fact_ids, checks, sources: sourcesFor(cl.fact_ids) }, claim_checks: checks });
   }
   // One insert for all drafts: either all are saved or none. A replay hits the one-per-request rule.
@@ -185,7 +185,7 @@ async function recheckLetter(ctx: Ctx, doc: DocumentVersion, text: string, factI
   const sharedIds = doc.content.binding?.shared_fact_ids;
   const shared = sharedIds ? profile.facts.filter((f) => sharedIds.includes(f.id)) : profile.facts;
   const job = doc.content.job;
-  return [...checkClaims(text, factIds, shared, profile.skills, job ? [job.company, job.title] : [], { headline: profile.headline, years: profile.years_experience }), ...earlierCompanyCheck(text, doc.content.adapted_from, job?.company ?? "", shared)];
+  return [...checkClaims(text, factIds, shared, profile.skills, job ? [job.company, job.title] : [], { headline: profile.headline, years: profile.years_experience, employer: job?.company ?? "" }), ...earlierCompanyCheck(text, doc.content.adapted_from, job?.company ?? "", shared)];
 }
 
 export type ApproveOutcome = "approved" | "needs_review";
