@@ -34,9 +34,14 @@ test("a candidate with no AI key agrees once, prepares a job and can turn it off
   await page.goto("/hunt");
   await expect(page.getByRole("region", { name: "Hunt Agent" })).toContainText("5 of 5 free runs left this month");
 
-  const agree = page.getByRole("group", { name: "Before your first draft" });
+  const agree = page.getByRole("group", { name: "Agree to AI drafting" });
   await page.getByRole("button", { name: "Prepare Head of Onboarding" }).click();
-  await expect(agree).toContainText("Google's Gemini");
+  // One short line is always in view; the rest opens from the toggle.
+  await expect(agree.getByText("you agree to Google's Gemini drafting this from your profile")).toBeVisible();
+  const details = agree.getByText("We do not add your name, email or phone number", { exact: false });
+  await expect(details).toBeHidden();
+  await agree.getByText("What is shared").click();
+  await expect(details).toBeVisible();
   await agree.getByRole("button", { name: "Not now" }).click();
   await expect(agree).toHaveCount(0);
   expect(sent).toEqual([]); // nothing is sent before they agree
