@@ -1,0 +1,32 @@
+# Draft evals
+
+Scores real drafts from Job Hunter's own AI against invented candidates and jobs, so a change to the instructions, checks or model can be judged before it goes live.
+
+**It costs money.** A full run is 12 calls to Gemini 3.5 Flash-Lite and stops before US$0.50. It is not part of `npm test` or CI. The founder approved up to US$2 in total on 14 Dec 2026; more, or another model, needs approval.
+
+## Run it
+
+1. Put a key from the paid Job Hunter project in `.env.eval.local` (ignored by git): `EVAL_GEMINI_API_KEY=...`
+2. `npm run eval`
+
+| Setting | What it does |
+|---|---|
+| `EVAL_ONLY=numbers,scope` | Only these cases |
+| `EVAL_THINKING=minimal` | Another amount of thinking, on the same model |
+| `EVAL_MAX_USD=0.10` | A lower limit (never above 0.50) |
+| `EVAL_SAVE_BASELINE=1` | Accept this run as the score to beat (`baseline.json`) |
+
+A run fails if it has more problems for each draft than `baseline.json`. Replies are kept in `evals/runs/` (ignored by git).
+
+## Reading the score
+
+- **problems:** wrong drafts: something the facts do not support, a changed number, wrong tense, a leaked fact id, capitals, a phrase copied from the job ad, or a guessed answer.
+- **MISSED:** a problem the candidate would see no warning about. The one to bring down first.
+- **false alarm?:** a warning on wording the scorer found nothing wrong with. Read it: the scorer can be the one that is wrong.
+- **thin:** too few lines, or a letter that is too short or does not name the employer.
+
+Replies vary from run to run, so a difference of one or two problems means little. The scorer uses plain rules and cannot see mistakes nobody has written down; a person still has to read drafts.
+
+## When a real draft goes wrong
+
+Add an invented case to `cases.ts` that sets the same trap. Never copy a real CV, job application or draft here.

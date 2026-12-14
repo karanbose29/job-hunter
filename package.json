@@ -10,6 +10,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
+    "eval": "vitest run --config vitest.evals.config.ts",
     "db:start": "supabase start",
     "db:reset": "supabase db reset",
     "test:e2e": "playwright test"

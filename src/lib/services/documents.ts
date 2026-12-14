@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { assessFit, type Assessment } from "@/lib/fit/assess";
-import { barelyReworded, buildHandoffPackage, checkAims, checkClaims, checkLetter, checkOriginal, checkTense, normText, PACKAGE_VERSION, parseImportedResult, withoutFactLabels, type ClaimCheck, type HandoffRequest } from "@/lib/ai/handoff";
+import { barelyReworded, buildHandoffPackage, checkAims, checkClaims, checkLetter, checkOriginal, checkTense, normText, PACKAGE_VERSION, parseImportedResult, withoutFactLabels, type ClaimCheck, type HandoffRequest, type ImportedResult } from "@/lib/ai/handoff";
 import { profileDataSchema } from "@/lib/profile";
 import { aiSource, HOSTED_SUFFIX, OWN_KEY_SUFFIX } from "@/lib/ai/provenance";
 import { getApprovedProfile } from "./profile";
@@ -101,6 +101,32 @@ export function factLabelCleaner(req: Pick<HandoffRequest, "facts" | "job_snapsh
 }
 
 /**
+ * What a reply becomes before it is saved: our fact ids taken out, lines that change nothing left
+ * out, and every line and the letter checked. Pure, so the evals score exactly what candidates see.
+ */
+export function draftsFromReply(value: ImportedResult, req: HandoffRequest, adaptedFrom?: AdaptedFrom) {
+  const snap = req.job_snapshot;
+  const jobNames = [snap.company, snap.title];
+  const shared = req.facts;
+  const skills = req.profile_header.skills ?? [];
+  const sourcesFor = (ids: string[]) => shared.filter((f) => ids.includes(f.id)).map((f) => ({ id: f.id, text: f.text }));
+  const clean = factLabelCleaner(req);
+  // A line that reads the same as the candidate's own is not a suggestion, so it is left out. Nor is one that only swaps a joining word.
+  const items: DocItem[] = value.suggestions.map((s) => ({ ...s, proposed: clean(s.proposed) })).filter((s) => s.proposed)
+    .filter((s) => ![s.original, ...shared.filter((f) => s.fact_ids.includes(f.id)).map((f) => f.text)].some((t) => barelyReworded(t, s.proposed)))
+    .map((s) => ({
+      ...s,
+      sources: sourcesFor(s.fact_ids),
+      checks: [...checkClaims(s.proposed, s.fact_ids, shared, skills, jobNames), ...checkOriginal(s.original, s.fact_ids, shared), ...checkTense(s.original, s.proposed), ...checkAims(s.proposed, s.fact_ids, shared), ...earlierCompanyCheck(s.proposed, adaptedFrom, snap.company, shared)],
+    }));
+  const cl = value.cover_letter;
+  if (!cl) return { items, letter: null };
+  const text = clean(cl.text);
+  const checks = [...checkClaims(text, cl.fact_ids, shared, skills, jobNames, { headline: req.profile_header.headline, years: req.profile_header.years_experience, employer: snap.company }), ...checkLetter(text, cl.fact_ids, shared, snap.company), ...earlierCompanyCheck(text, adaptedFrom, snap.company, shared)];
+  return { items, letter: { text, fact_ids: cl.fact_ids, checks, sources: sourcesFor(cl.fact_ids) } };
+}
+
+/**
  * Save what the candidate pasted back from their own AI app as unapproved drafts, with claim checks.
  * The reply must name a saved request (its request_id). It is checked against that request's stored
  * inputs, never against values from the page: same user, same job, the profile version and job wording
@@ -131,10 +157,7 @@ export async function importExternalResult(ctx: Ctx, jobId: string, raw: string,
   }
 
   const snap = req.job_snapshot;
-  const jobNames = [snap.company, snap.title];
   const shared = req.facts;
-  const skills = req.profile_header.skills ?? [];
-  const sourcesFor = (ids: string[]) => shared.filter((f) => ids.includes(f.id)).map((f) => ({ id: f.id, text: f.text }));
   // A reply from the candidate's own key names the provider Job Hunter called; a pasted one, what the candidate said.
   const reportedProvider = opts.hosted ? `${provider}${HOSTED_SUFFIX}` : opts.ownKey ? `${provider}${OWN_KEY_SUFFIX}` : ["chatgpt", "claude", "gemini", "other"].includes(provider) ? provider : null;
   const common: Common = {
@@ -150,24 +173,10 @@ export async function importExternalResult(ctx: Ctx, jobId: string, raw: string,
     reported_provider: reportedProvider, handoff_request_id: req.id,
   };
   const rows = [];
-  // A line that reads the same as the candidate's own is not a suggestion, so it is left out. Nor is one that only swaps a joining word.
-  const clean = factLabelCleaner(req);
-  const suggestions = parsed.value.suggestions.map((s) => ({ ...s, proposed: clean(s.proposed) })).filter((s) => s.proposed);
-  const changed = suggestions.filter((s) => ![s.original, ...shared.filter((f) => s.fact_ids.includes(f.id)).map((f) => f.text)].some((t) => barelyReworded(t, s.proposed)));
-  if (!changed.length && !parsed.value.cover_letter) throw new UserError("This reply leaves your wording as it is, so there is nothing to review. Ask your AI app to reword the lines for this job.");
-  if (changed.length) {
-    const items: DocItem[] = changed.map((s) => ({
-      ...s,
-      sources: sourcesFor(s.fact_ids),
-      checks: [...checkClaims(s.proposed, s.fact_ids, shared, skills, jobNames), ...checkOriginal(s.original, s.fact_ids, shared), ...checkTense(s.original, s.proposed), ...checkAims(s.proposed, s.fact_ids, shared), ...earlierCompanyCheck(s.proposed, opts.adaptedFrom, snap.company, shared)],
-    }));
-    rows.push({ ...base, kind: "cv_wording", content: { ...common, items }, claim_checks: items.flatMap((i) => i.checks) });
-  }
-  const cl = parsed.value.cover_letter && { ...parsed.value.cover_letter, text: clean(parsed.value.cover_letter.text) };
-  if (cl) {
-    const checks = [...checkClaims(cl.text, cl.fact_ids, shared, skills, jobNames, { headline: req.profile_header.headline, years: req.profile_header.years_experience, employer: snap.company }), ...checkLetter(cl.text, cl.fact_ids, shared, snap.company), ...earlierCompanyCheck(cl.text, opts.adaptedFrom, snap.company, shared)];
-    rows.push({ ...base, kind: "cover_letter", content: { ...common, text: cl.text, fact_ids: cl.fact_ids, checks, sources: sourcesFor(cl.fact_ids) }, claim_checks: checks });
-  }
+  const { items, letter } = draftsFromReply(parsed.value, req, opts.adaptedFrom);
+  if (!items.length && !letter) throw new UserError("This reply leaves your wording as it is, so there is nothing to review. Ask your AI app to reword the lines for this job.");
+  if (items.length) rows.push({ ...base, kind: "cv_wording", content: { ...common, items }, claim_checks: items.flatMap((i) => i.checks) });
+  if (letter) rows.push({ ...base, kind: "cover_letter", content: { ...common, ...letter }, claim_checks: letter.checks });
   // One insert for all drafts: either all are saved or none. A replay hits the one-per-request rule.
   const res = await ctx.supabase.from("document_versions").insert(rows).select("id");
   if (res.error) {
