@@ -3,42 +3,20 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { updatePreferenceAction } from "@/app/profile/actions";
 import type { Preferences } from "@/lib/profile";
+import { PREF_FIELDS, PrefInput, type PrefField, type PrefKey } from "./PrefInputs";
 import { SectionHead, WORK_LABEL } from "./ProfileView";
-
-type Key = keyof Preferences;
-type Field = { key: Key; label: string; placeholder: string; hint?: string; max: number };
-export const PREF_FIELDS: Field[] = [
-  { key: "desired_roles", label: "Roles", placeholder: "General Manager, Operations Director", hint: "Use job titles companies advertise, separated by commas. We look for these words in each job's title.", max: 300 },
-  { key: "locations", label: "Locations", placeholder: "Bengaluru, Remote (India)", max: 300 },
-  { key: "work_arrangement", label: "Work arrangement", placeholder: "", max: 10 },
-  { key: "salary_preference", label: "Expected salary", placeholder: "₹30–35 LPA", max: 200 },
-  { key: "notice_period", label: "Notice period", placeholder: "60 days", max: 100 },
-];
-const WORK = Object.keys(WORK_LABEL) as Preferences["work_arrangement"][];
-
-/** One preference's input, the same in the approved profile and in a draft. */
-export function PrefInput({ field, id, value, onChange, describedBy }: { field: Field; id: string; value: string; onChange: (v: string) => void; describedBy?: string }) {
-  if (field.key === "work_arrangement") {
-    return (
-      <select id={id} className="select" value={value} onChange={(e) => onChange(e.target.value)}>
-        {WORK.map((v) => <option key={v} value={v}>{WORK_LABEL[v] || "Not specified"}</option>)}
-      </select>
-    );
-  }
-  return <input id={id} className="input" value={value} placeholder={field.placeholder} maxLength={field.max} aria-describedby={describedBy} onChange={(e) => onChange(e.target.value)} />;
-}
 
 /** What the candidate is looking for, on an approved profile: choose a field, change it, save. */
 export function LookingFor({ prefs, findJobs }: { prefs: Preferences; findJobs: boolean }) {
-  const [open, setOpen] = useState<Key | null>(null);
-  const [saved, setSaved] = useState<Field | null>(null);
+  const [open, setOpen] = useState<PrefKey | null>(null);
+  const [saved, setSaved] = useState<PrefField | null>(null);
   return (
     <section id="looking-for" className="profile-sheet pref-sheet min-w-0 scroll-mt-4" aria-labelledby="h-prefs">
       <SectionHead id="h-prefs" title="What you are looking for" />
       <p className="hint m-0 mb-2">Choose a line to change it. Changes are used straight away.</p>
       <div className="pref-list">
         {PREF_FIELDS.map((f) => (
-          <PrefRow key={f.key} field={f} value={prefs[f.key]} open={open === f.key}
+          <PrefRow key={f.key} field={f} value={prefs[f.key]} locations={prefs.locations} open={open === f.key}
             onOpen={() => { setSaved(null); setOpen(f.key); }} onClose={(done) => { setOpen(null); if (done) setSaved(f); }} />
         ))}
       </div>
@@ -49,7 +27,7 @@ export function LookingFor({ prefs, findJobs }: { prefs: Preferences; findJobs: 
   );
 }
 
-function PrefRow({ field, value, open, onOpen, onClose }: { field: Field; value: string; open: boolean; onOpen: () => void; onClose: (saved: boolean) => void }) {
+function PrefRow({ field, value, locations, open, onOpen, onClose }: { field: PrefField; value: string; locations: string; open: boolean; onOpen: () => void; onClose: (saved: boolean) => void }) {
   const shown = field.key === "work_arrangement" ? WORK_LABEL[value as Preferences["work_arrangement"]] : value;
   const button = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
@@ -58,7 +36,7 @@ function PrefRow({ field, value, open, onOpen, onClose }: { field: Field; value:
     if (wasOpen.current && !open) button.current?.focus();
     wasOpen.current = open;
   }, [open]);
-  if (open) return <PrefForm field={field} value={value} onClose={onClose} />;
+  if (open) return <PrefForm field={field} value={value} locations={locations} onClose={onClose} />;
   return (
     <button ref={button} type="button" className="pref-row" onClick={onOpen}>
       <span className="text-[13px] text-muted">{field.label}</span>
@@ -68,13 +46,14 @@ function PrefRow({ field, value, open, onOpen, onClose }: { field: Field; value:
   );
 }
 
-function PrefForm({ field, value, onClose }: { field: Field; value: string; onClose: (saved: boolean) => void }) {
+function PrefForm({ field, value, locations, onClose }: { field: PrefField; value: string; locations: string; onClose: (saved: boolean) => void }) {
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState("");
   const [saving, start] = useTransition();
   const id = `looking-${field.key}`;
   const form = useRef<HTMLFormElement>(null);
-  useEffect(() => form.current?.querySelector<HTMLElement>("input, select")?.focus(), []);
+  // Lists move focus themselves (ListPicker).
+  useEffect(() => form.current?.querySelector<HTMLElement>("select")?.focus(), []);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (saving) return;
@@ -87,9 +66,8 @@ function PrefForm({ field, value, onClose }: { field: Field; value: string; onCl
   };
   return (
     <form ref={form} onSubmit={submit} onKeyDown={(e) => { if (e.key === "Escape" && !saving) onClose(false); }} className="fade-in py-3 grid gap-2">
-      <label htmlFor={id} className="label m-0">{field.label}</label>
-      <PrefInput field={field} id={id} value={draft} onChange={setDraft} describedBy={field.hint ? `${id}-hint` : undefined} />
-      {field.hint && <p id={`${id}-hint`} className="hint m-0">{field.hint}</p>}
+      {field.key === "salary_preference" ? <p className="label m-0">{field.label}, a year</p> : <label htmlFor={id} className="label m-0">{field.label}</label>}
+      <PrefInput field={field} id={id} value={draft} locations={locations} onChange={(v) => { setDraft(v); setError(""); }} startOpen />
       {error && <p role="alert" className="m-0 text-sm text-bad">{error}</p>}
       <div className="flex gap-2">
         <button className="btn btn-primary" disabled={saving}>{saving ? "Saving…" : "Save"}</button>

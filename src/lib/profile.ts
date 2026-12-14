@@ -23,8 +23,9 @@ export const profileDataSchema = z.object({
 export type ProfileData = z.infer<typeof profileDataSchema>;
 
 export const preferencesSchema = z.object({
-  desired_roles: z.string().trim().max(300).default(""),
-  locations: z.string().trim().max(300).default(""),
+  // Room for ten choices from the lists (preference-lists.ts), or the same typed by hand.
+  desired_roles: z.string().trim().max(600).default(""),
+  locations: z.string().trim().max(600).default(""),
   work_arrangement: z.enum(["", "onsite", "hybrid", "remote", "any"]).default(""),
   salary_preference: z.string().trim().max(200).default(""),
   notice_period: z.string().trim().max(100).default(""),
