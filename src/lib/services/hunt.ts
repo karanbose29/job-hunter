@@ -1,7 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildHandoffPackage, normText, sameWording, type HandoffRequest, type ImportedResult } from "@/lib/ai/handoff";
-import { ByokConfigurationError, ByokProviderError, runByokCompletion } from "@/lib/ai/byok-router";
+import { ByokConfigurationError, ByokProviderError, runByokCompletion, runHostedCompletion } from "@/lib/ai/byok-router";
+import { HOSTED, hostedEnabled } from "@/lib/ai/hosted";
 import type { Provider } from "@/lib/ai/providers";
 import { extractRequirements } from "@/lib/fit/assess";
 import type { Match } from "@/lib/fit/match";
@@ -17,13 +18,16 @@ import { UserError, isUuid, type Ctx } from "./types";
 
 /**
  * The Hunt Agent's preparation step. For one job, or a small batch of the candidate's best
- * matches, it drafts CV wording, a short cover note and answers to new screening questions on the
- * candidate's own AI key ("bring your own key"; their provider bills them, never Job Hunter).
+ * matches, it drafts CV wording, a short cover note and answers to new screening questions. It uses
+ * the candidate's own AI key if they connected one ("bring your own key"; their provider bills
+ * them), and otherwise Job Hunter's own key where HOSTED_AI_ENABLED is on (Job Hunter pays).
  *
  * - Everything is a draft. CV wording and the cover note go through the same claim checks and
  *   approval as a reply pasted into the handoff panel; drafted answers are kept as "inferred"
  *   until the candidate confirms them. Nothing is sent to an employer.
- * - Without a usable key (or with BYOK_ENABLED off) it saves a handoff request instead, so the
+ * - Job Hunter's key is used only after the candidate agreed to it, and within the limits in
+ *   hosted_claim_run. Those are counted apart from runs on their own key.
+ * - With neither it saves a handoff request instead, so the
  *   candidate can finish in their own AI app. That uses no agent run.
  * - Runs are counted per calendar month (FREE_MONTHLY_RUNS). A run is claimed before the provider
  *   is called and handed back if the call fails.
@@ -50,9 +54,16 @@ export class QuotaExceededError extends UserError {
   }
 }
 
+/** Job Hunter's AI needs the candidate's agreement first. Nothing was sent or counted. */
+export class ConsentNeededError extends UserError {
+  constructor() {
+    super("Before Job Hunter's AI can draft this, agree to your profile facts being sent to it.");
+  }
+}
+
 /** The provider call failed or its reply could not be used. `message` is safe to show. The run was handed back. */
 export class HuntUpstreamError extends Error {
-  constructor(message: string, readonly kind: string) {
+  constructor(message: string, readonly kind: string, readonly hosted = false) {
     super(message);
   }
 }
@@ -79,7 +90,32 @@ export async function getAgentQuota(ctx: Ctx, now = new Date()): Promise<QuotaSt
   return quotaState((res.data as QuotaRow | null) ?? { monthly_agent_runs: 0, quota_period_start: monthStart(now).toISOString() }, now);
 }
 
+/** Applications and calls a month on Job Hunter's key. hosted_claim_run enforces both; these copies are for the page. */
+export const HOSTED_MONTHLY_RUNS = 5;
+export const HOSTED_MONTHLY_CALLS = 20;
+
+export type HostedState = QuotaState & { agreed: boolean };
+
+/** The candidate's allowance on Job Hunter's key and whether they agreed to use it. */
+export async function getHostedQuota(ctx: Ctx, now = new Date()): Promise<HostedState> {
+  const res = await ctx.supabase.from("accounts").select("hosted_ai_used, hosted_ai_calls, hosted_ai_period_start, hosted_ai_agreed_at").eq("user_id", ctx.userId).maybeSingle();
+  if (res.error) throw new Error("load hosted runs: " + res.error.message);
+  const a = res.data as { hosted_ai_used: number; hosted_ai_calls: number; hosted_ai_period_start: string; hosted_ai_agreed_at: string | null } | null;
+  const state = quotaState({ monthly_agent_runs: a?.hosted_ai_used ?? 0, quota_period_start: a?.hosted_ai_period_start ?? monthStart(now).toISOString() }, now, HOSTED_MONTHLY_RUNS);
+  const current = !!a && new Date(a.hosted_ai_period_start).getTime() >= monthStart(now).getTime();
+  const spent = current && a.hosted_ai_calls >= HOSTED_MONTHLY_CALLS;
+  return { ...state, remaining: spent ? 0 : state.remaining, agreed: !!a?.hosted_ai_agreed_at };
+}
+
+/** Record that the candidate agrees, or no longer agrees, to their facts being sent to Job Hunter's AI provider. */
+export async function setHostedAgreed(ctx: Ctx, agreed: boolean): Promise<void> {
+  const res = await ctx.supabase.rpc("set_hosted_ai_agreed", { p_agreed: agreed });
+  if (res.error) throw new Error("save AI agreement: " + res.error.message);
+}
+
 export type Claim = { ok: boolean; runs: number; cap: number; period_start: string };
+/** Why a claim on Job Hunter's key was refused: not agreed, this candidate's limit, or everyone's. */
+export type HostedClaim = Claim & { reason?: "consent" | "month" | "busy" };
 
 function cronSecret(deps: { cronSecret?: string }) {
   const s = deps.cronSecret ?? process.env.CRON_SECRET;
@@ -90,13 +126,13 @@ function cronSecret(deps: { cronSecret?: string }) {
 /** The cost is sent only when it is not a whole run, which is the database's default. */
 const costArg = (cost: number) => (cost === FULL_RUN ? {} : { p_cost: cost });
 
-async function claimRunDb(userId: string, cost: number, deps: { anon?: SupabaseClient; cronSecret?: string }): Promise<Claim> {
-  const res = await (deps.anon ?? anonClient()).rpc("hunt_claim_run", { p_secret: cronSecret(deps), p_user: userId, ...costArg(cost) });
+async function claimRunDb(userId: string, cost: number, deps: { anon?: SupabaseClient; cronSecret?: string }, fn: "hunt_claim_run" | "hosted_claim_run" = "hunt_claim_run"): Promise<HostedClaim> {
+  const res = await (deps.anon ?? anonClient()).rpc(fn, { p_secret: cronSecret(deps), p_user: userId, ...costArg(cost) });
   if (res.error) {
     if (/account is being deleted/.test(res.error.message)) throw new UserError("Your account is being deleted, so nothing new can be prepared.");
     throw new Error("claim agent run: " + res.error.message);
   }
-  return res.data as Claim;
+  return res.data as HostedClaim;
 }
 
 /** A key the provider rejected is marked not valid, so later runs fall back to the handoff panel until it is replaced. */
@@ -105,8 +141,8 @@ async function markKeyInvalidDb(userId: string, provider: Provider, deps: { anon
   if (res.error) console.error("[ai key not marked invalid]", res.error.code ?? "error");
 }
 
-async function releaseRunDb(userId: string, periodStart: string, cost: number, deps: { anon?: SupabaseClient; cronSecret?: string }) {
-  const res = await (deps.anon ?? anonClient()).rpc("hunt_release_run", { p_secret: cronSecret(deps), p_user: userId, p_period_start: periodStart, ...costArg(cost) });
+async function releaseRunDb(userId: string, periodStart: string, cost: number, deps: { anon?: SupabaseClient; cronSecret?: string }, fn: "hunt_release_run" | "hosted_release_run" = "hunt_release_run") {
+  const res = await (deps.anon ?? anonClient()).rpc(fn, { p_secret: cronSecret(deps), p_user: userId, p_period_start: periodStart, ...costArg(cost) });
   // It stays counted; the candidate loses that run, nothing else.
   if (res.error) console.error("[agent run not handed back]", res.error.code ?? "error");
 }
@@ -190,6 +226,19 @@ export function pickConnection(connections: AiConnection[], override?: Provider)
   return [...usable].sort((a, b) => time(b.verified_at) - time(a.verified_at) || time(b.updated_at) - time(a.updated_at))[0] ?? null;
 }
 
+/** What drafts with: the candidate's own key, or Job Hunter's. */
+export type Engine = { kind: "own"; provider: Provider; model: string } | { kind: "hosted"; provider: Provider; model: string };
+
+/** The candidate's own usable key first (they chose it), then Job Hunter's, then nothing. */
+export function pickEngine(connections: AiConnection[], hosted: boolean, override?: Provider): Engine | null {
+  const own = pickConnection(connections, override);
+  if (own) return { kind: "own", provider: own.provider, model: own.default_model };
+  return hosted && !override ? { kind: "hosted", ...HOSTED } : null;
+}
+
+const engineFor = async (ctx: Ctx, d: Deps, override?: Provider) =>
+  pickEngine(d.enabled() ? await d.listAiConnections(ctx) : [], d.hosted(), override);
+
 export type PackageInput = { jobId: string; providerOverride?: Provider; questions?: string[] };
 
 export type PackageResult =
@@ -223,6 +272,11 @@ export type HuntDeps = {
   complete?: typeof runByokCompletion;
   claimRun?: (userId: string, cost: number) => Promise<Claim>;
   releaseRun?: (userId: string, periodStart: string, cost: number) => Promise<void>;
+  hosted?: () => boolean;
+  completeHosted?: typeof runHostedCompletion;
+  claimHosted?: (userId: string, cost: number) => Promise<HostedClaim>;
+  releaseHosted?: (userId: string, periodStart: string, cost: number) => Promise<void>;
+  getHostedQuota?: (ctx: Ctx) => Promise<HostedState>;
   markKeyInvalid?: (userId: string, provider: Provider) => Promise<void>;
   getApprovedProfile?: typeof getApprovedProfile;
   getJobWithApplication?: typeof getJobWithApplication;
@@ -258,25 +312,24 @@ export async function prepareApplicationPackage(ctx: Ctx, input: PackageInput, d
 
   const asked = resolveQuestions((input.questions ?? []).slice(0, QUESTIONS_MAX), await d.listAnswers(ctx));
 
-  const enabled = d.enabled();
-  const connection = enabled ? pickConnection(await d.listAiConnections(ctx), input.providerOverride) : null;
-  if (!connection) {
+  const engine = await engineFor(ctx, d, input.providerOverride);
+  if (!engine) {
     const { request, text } = await d.createHandoffRequest(ctx, input.jobId, factIds, false);
-    return { status: "handoff", jobId: input.jobId, reason: enabled ? "no_key" : "byok_off", requestId: request.id, text, questionsToAnswer: asked.fresh };
+    return { status: "handoff", jobId: input.jobId, reason: d.enabled() ? "no_key" : "byok_off", requestId: request.id, text, questionsToAnswer: asked.fresh };
   }
 
-  return draftOnOwnKey(ctx, d, deps, {
-    jobId: input.jobId, application: found.application, connection, factIds, asked, cost: FULL_RUN,
+  return draft(ctx, d, deps, {
+    jobId: input.jobId, application: found.application, engine, factIds, asked, cost: FULL_RUN,
     prompt: (request) => buildHuntPrompt(request, asked.fresh),
     result: (value) => value,
   });
 }
 
 type Deps = ReturnType<typeof withDefaults>;
-type KeyRun = {
+type Run = {
   jobId: string;
   application: { id: string; stage: string };
-  connection: AiConnection;
+  engine: Engine;
   /** The facts the request shares: the only ones its claims are checked against. */
   factIds: string[];
   asked: ResolvedQuestions;
@@ -287,32 +340,46 @@ type KeyRun = {
   adaptedFrom?: AdaptedFrom;
 };
 
+const HOSTED_BUSY = "Job Hunter's AI is busy right now. Try again in a few minutes.";
+
 /** Count the run, call the provider, save its drafts for review. The run is handed back if any of that fails. */
-async function draftOnOwnKey(ctx: Ctx, d: Deps, deps: HuntDeps, run: KeyRun): Promise<PackageResult> {
-  const { jobId, connection, asked, factIds, cost, adaptedFrom } = run;
-  const claim = await d.claimRun(ctx.userId, cost);
-  if (!claim.ok) throw new QuotaExceededError(claim.runs, claim.cap, quotaState({ monthly_agent_runs: claim.runs, quota_period_start: claim.period_start }).resetsAt, cost);
+async function draft(ctx: Ctx, d: Deps, deps: HuntDeps, run: Run): Promise<PackageResult> {
+  const { jobId, engine, asked, factIds, cost, adaptedFrom } = run;
+  const hosted = engine.kind === "hosted";
+  const claim: HostedClaim = hosted ? await d.claimHosted(ctx.userId, cost) : await d.claimRun(ctx.userId, cost);
+  if (!claim.ok && claim.reason === "consent") throw new ConsentNeededError();
+  if (!claim.ok && claim.reason === "busy") {
+    console.error("[hosted ai limit reached]");
+    throw new HuntUpstreamError("Job Hunter's AI has done all it can for today. Try again tomorrow, or prepare this job with your own AI app now.", "busy", true);
+  }
+  // On Job Hunter's key the month can also end on its limit of calls, with part of the allowance left.
+  if (!claim.ok) throw new QuotaExceededError(hosted && claim.runs + cost <= claim.cap ? claim.cap : claim.runs, claim.cap, quotaState({ monthly_agent_runs: claim.runs, quota_period_start: claim.period_start }).resetsAt, cost);
 
   let documents: ImportOutcome;
   let drafted: { question: string; answer: string; fact_ids: string[] }[];
   let model: string;
   try {
     const { request } = await d.createHandoffRequest(ctx, jobId, factIds, false);
-    const reply = await d.complete({
-      userId: ctx.userId, provider: connection.provider, model: connection.default_model,
-      systemPrompt: HUNT_SYSTEM_PROMPT, userPrompt: run.prompt(request),
-    }, { anon: deps.anon, cronSecret: deps.cronSecret });
-    if (!reply.parsed.ok) throw new HuntUpstreamError(`Your AI provider's reply could not be used: ${reply.parsed.error}`, "bad_response");
+    const prompts = { systemPrompt: HUNT_SYSTEM_PROMPT, userPrompt: run.prompt(request) };
+    const reply = hosted ? await d.completeHosted(prompts)
+      : await d.complete({ userId: ctx.userId, provider: engine.provider, model: engine.model, ...prompts }, { anon: deps.anon, cronSecret: deps.cronSecret });
+    if (!reply.parsed.ok) throw new HuntUpstreamError(`${hosted ? "The AI" : "Your AI provider"}'s reply could not be used: ${reply.parsed.error}`, "bad_response", hosted);
     model = reply.model;
     // The reply is tied to the request made for it, whatever request_id the model copied.
     const value = { ...run.result(reply.parsed.value), request_id: request.id };
-    documents = await d.importExternalResult(ctx, jobId, JSON.stringify(value), connection.provider, { ownKey: true, ...(adaptedFrom ? { adaptedFrom } : {}) });
+    documents = await d.importExternalResult(ctx, jobId, JSON.stringify(value), engine.provider, { ...(hosted ? { hosted: true } : { ownKey: true }), ...(adaptedFrom ? { adaptedFrom } : {}) });
     const wanted = new Map(asked.fresh.map((q) => [questionKey(q), q]));
     drafted = value.answers.filter((a) => wanted.has(questionKey(a.question)))
       .map((a) => ({ question: wanted.get(questionKey(a.question))!, answer: a.answer, fact_ids: a.fact_ids.filter((id) => factIds.includes(id)) }));
   } catch (e) {
-    await d.releaseRun(ctx.userId, claim.period_start, cost);
-    if (e instanceof ByokProviderError && e.kind === "auth") await d.markKeyInvalid(ctx.userId, connection.provider);
+    await (hosted ? d.releaseHosted : d.releaseRun)(ctx.userId, claim.period_start, cost);
+    if (hosted && (e instanceof ByokProviderError || e instanceof ByokConfigurationError)) {
+      // A rejected key or empty balance is ours to fix, so it is logged and not explained to the candidate.
+      const kind = e instanceof ByokProviderError ? e.kind : "configuration";
+      console.error("[hosted ai failed]", kind);
+      throw new HuntUpstreamError(kind === "refused" || kind === "bad_response" ? e.message : HOSTED_BUSY, kind, true);
+    }
+    if (e instanceof ByokProviderError && e.kind === "auth") await d.markKeyInvalid(ctx.userId, engine.provider);
     if (e instanceof ByokProviderError) throw new HuntUpstreamError(e.message, e.kind);
     if (e instanceof ByokConfigurationError) throw new HuntUpstreamError(e.message, "configuration");
     throw e;
@@ -332,7 +399,7 @@ async function draftOnOwnKey(ctx: Ctx, d: Deps, deps: HuntDeps, run: KeyRun): Pr
   if (run.application.stage === "saved") await d.moveStage(ctx, run.application.id, "preparing");
 
   return {
-    status: "prepared", jobId, provider: connection.provider, model, documents,
+    status: "prepared", jobId, provider: engine.provider, model, documents,
     answers: { reused: asked.known.length, pending: asked.pending.length, drafted: added, notSaved },
     runs: { used: claim.runs, cap: claim.cap },
     ...(adaptedFrom ? { adaptedFrom } : {}),
@@ -488,9 +555,9 @@ export async function adaptApplicationPackage(ctx: Ctx, input: AdaptInput, deps:
   const lines = reusableLines(donor, facts);
   if (lines.length === 0) throw new UserError(`Nothing in your ${donor.job.company} package can be reused with your current profile. Generate a fresh package instead.`);
 
-  const connection = d.enabled() ? pickConnection(await d.listAiConnections(ctx), input.providerOverride) : null;
-  // Without a key there is nothing to adapt with: the usual copy-and-paste request is made instead.
-  if (!connection) return prepareApplicationPackage(ctx, { jobId: input.targetJobId, providerOverride: input.providerOverride, questions: input.questions }, deps);
+  const engine = await engineFor(ctx, d, input.providerOverride);
+  // Without one there is nothing to adapt with: the usual copy-and-paste request is made instead.
+  if (!engine) return prepareApplicationPackage(ctx, { jobId: input.targetJobId, providerOverride: input.providerOverride, questions: input.questions }, deps);
 
   const asked = resolveQuestions((input.questions ?? []).slice(0, QUESTIONS_MAX), await d.listAnswers(ctx));
   const note = donor.letter?.content;
@@ -500,12 +567,12 @@ export async function adaptApplicationPackage(ctx: Ctx, input: AdaptInput, deps:
   const factIds = asked.fresh.length ? tailorableFacts(profile) : facts.map((f) => f.id).filter((id) => used.has(id)).slice(0, 200);
   const from: AdaptedFrom = { application_id: donor.applicationId, title: donor.job.title, company: donor.job.company };
 
-  return draftOnOwnKey(ctx, d, deps, {
-    jobId: input.targetJobId, application: found.application, connection, factIds, asked, cost: ADAPT_RUN, adaptedFrom: from,
+  return draft(ctx, d, deps, {
+    jobId: input.targetJobId, application: found.application, engine, factIds, asked, cost: ADAPT_RUN, adaptedFrom: from,
     prompt: (request) => buildAdaptPrompt(request, from, lines, letter?.text ?? null, newInPosting(donor.job.description, request.job_snapshot.description), asked.fresh),
     result: (value) => {
       // Keeping the earlier note would send one employer's letter to another.
-      if (!value.cover_letter) throw new HuntUpstreamError("Your AI provider's reply had no cover note for this job. Try again.", "bad_response");
+      if (!value.cover_letter) throw new HuntUpstreamError("The AI's reply had no cover note for this job. Try again.", "bad_response", engine.kind === "hosted");
       return { ...value, suggestions: mergeLines(lines, value.suggestions).lines };
     },
   });
@@ -596,11 +663,14 @@ export async function runBatchHunt(ctx: Ctx, opts: { limit?: number } = {}, deps
   if (!profile) throw new UserError("Approve your profile first.");
   // Checks that would fail every job come first, so nothing is saved to the tracker for nothing.
   tailorableFacts(profile);
-  const willUseKey = d.enabled() && pickConnection(await d.listAiConnections(ctx)) !== null;
+  const engine = await engineFor(ctx, d);
+  const willUseKey = engine !== null;
+  const quota = engine?.kind === "hosted" ? await d.getHostedQuota(ctx) : engine ? await d.getAgentQuota(ctx) : null;
+  if (quota && "agreed" in quota && !quota.agreed) throw new ConsentNeededError();
   const picks = rankCandidates(await d.listCandidates(ctx, profile.id, { withKey: willUseKey })).slice(0, limit);
 
   // Do not save more postings to the tracker than there are runs left for (when a key will be used).
-  let budget = willUseKey ? (await d.getAgentQuota(ctx)).remaining : Infinity;
+  let budget = quota ? quota.remaining : Infinity;
 
   const items: BatchItem[] = new Array(picks.length);
   let next = 0;
@@ -649,6 +719,11 @@ function withDefaults(deps: HuntDeps) {
     complete: deps.complete ?? runByokCompletion,
     claimRun: deps.claimRun ?? ((userId: string, cost: number) => claimRunDb(userId, cost, deps)),
     releaseRun: deps.releaseRun ?? ((userId: string, periodStart: string, cost: number) => releaseRunDb(userId, periodStart, cost, deps)),
+    hosted: deps.hosted ?? hostedEnabled,
+    completeHosted: deps.completeHosted ?? runHostedCompletion,
+    claimHosted: deps.claimHosted ?? ((userId: string, cost: number) => claimRunDb(userId, cost, deps, "hosted_claim_run")),
+    releaseHosted: deps.releaseHosted ?? ((userId: string, periodStart: string, cost: number) => releaseRunDb(userId, periodStart, cost, deps, "hosted_release_run")),
+    getHostedQuota: deps.getHostedQuota ?? ((ctx: Ctx) => getHostedQuota(ctx)),
     markKeyInvalid: deps.markKeyInvalid ?? ((userId: string, provider: Provider) => markKeyInvalidDb(userId, provider, deps)),
     getApprovedProfile: deps.getApprovedProfile ?? getApprovedProfile,
     getJobWithApplication: deps.getJobWithApplication ?? getJobWithApplication,
@@ -668,7 +743,8 @@ function withDefaults(deps: HuntDeps) {
 /** How a failure is reported to the browser. Unexpected errors are logged without user data and shown as a generic message. */
 export function huntFailure(e: unknown): { status: number; message: string; extra?: Record<string, unknown> } {
   if (e instanceof QuotaExceededError) return { status: 429, message: e.message, extra: { runs: e.runs, cap: e.cap, resetsAt: e.resetsAt } };
-  if (e instanceof HuntUpstreamError) return { status: 422, message: e.message, extra: { kind: e.kind } };
+  if (e instanceof HuntUpstreamError) return { status: 422, message: e.message, extra: { kind: e.kind, ...(e.hosted ? { hosted: true } : {}) } };
+  if (e instanceof ConsentNeededError) return { status: 428, message: e.message };
   if (e instanceof UserError) return { status: /not found/i.test(e.message) ? 404 : 400, message: e.message };
   if (e instanceof Error && /account is being deleted/.test(e.message)) return { status: 409, message: "Your account is being deleted, so nothing new can be prepared." };
   console.error("[hunt failed]", e instanceof Error ? e.message.slice(0, 200) : "unknown");

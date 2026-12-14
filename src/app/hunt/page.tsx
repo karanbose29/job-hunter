@@ -18,7 +18,8 @@ import { byokEnabled, listAiConnections } from "@/lib/services/ai-connections";
 import { bannerDue, getJobWithApplication } from "@/lib/services/applications";
 import { deliverForMe, deliveryDue, fillCatalogIfStale, lastDelivery } from "@/lib/services/catalog";
 import { cvForDocument, listDocuments } from "@/lib/services/documents";
-import { ADAPT_RUN, FULL_RUN, getAgentQuota, pickConnection } from "@/lib/services/hunt";
+import { hostedEnabled } from "@/lib/ai/hosted";
+import { ADAPT_RUN, FULL_RUN, getAgentQuota, getHostedQuota, pickEngine } from "@/lib/services/hunt";
 import { countApplications, listQueue, listReady, reviewOrder, safeLink, type QueueItem, type ReadyItem } from "@/lib/services/hunt-page";
 import { listAnswers } from "@/lib/services/prep";
 import { getProfileState } from "@/lib/services/profile";
@@ -55,24 +56,27 @@ export default async function HuntPage({ searchParams }: PageProps<"/hunt">) {
   const picked = typeof sp.job === "string" ? sp.job : null;
   const byok = byokEnabled();
 
-  const [{ approved: profile, draft }, ready, tracked, quota, connections] = await Promise.all([
-    getProfileState(c), listReady(c), countApplications(c), getAgentQuota(c), byok ? listAiConnections(c) : [],
+  const [{ approved: profile, draft }, ready, tracked, ownQuota, connections, hostedQuota] = await Promise.all([
+    getProfileState(c), listReady(c), countApplications(c), getAgentQuota(c), byok ? listAiConnections(c) : [], hostedEnabled() ? getHostedQuota(c) : null,
   ]);
   if (!profile && !draft && tracked === 0) redirect("/profile");
   if (profile && sourcesEnabled() && view === "matches") await freshen(c, profile);
-  const connection = pickConnection(connections);
-  const canAdapt = !!connection && quota.remaining >= ADAPT_RUN && !!profile;
+  const engine = pickEngine(connections, hostedQuota !== null);
+  const hosted = engine?.kind === "hosted" ? hostedQuota : null;
+  const quota = hosted ?? ownQuota;
+  const ask = !!hosted && !hosted.agreed;
+  const canAdapt = !!engine && quota.remaining >= ADAPT_RUN && !!profile;
   const queue = await listQueue(c, profile?.id ?? null, canAdapt && view === "matches" ? profile.data : undefined);
 
-  // With no usable key, or no runs left, jobs are prepared through the candidate's own AI app.
-  const automatic = !!connection && quota.remaining >= FULL_RUN && !!profile;
+  // With no AI to draft with, or no runs left, jobs are prepared through the candidate's own AI app.
+  const automatic = !!engine && quota.remaining >= FULL_RUN && !!profile;
   const tabs = [
     { view: "matches", label: "Today's matches", short: "Matches", count: queue.matches + queue.items.filter((i) => !i.foundId).length },
     { view: "ready", label: "Ready for review", short: "Ready", count: ready.total },
   ] as const;
 
   // One orange button a screen: the Hunt Agent's when it can run, otherwise the best match's.
-  const agentCanRun = byok && !!profile && !!connection && quota.remaining >= FULL_RUN && queue.matches > 0;
+  const agentCanRun = !!profile && !!engine && quota.remaining >= FULL_RUN && queue.matches > 0;
 
   return (
     <section className="mx-auto max-w-[960px] space-y-4">
@@ -91,25 +95,27 @@ export default async function HuntPage({ searchParams }: PageProps<"/hunt">) {
         ? "Pick a match and prepare your CV and cover note. You check every word before you apply."
         : "Check each draft, then apply on the employer's own site."}</p>
       {!profile && <p className="notice notice-warn">Approve your <Link href="/profile" className="link">profile</Link> to see matches and prepare applications.</p>}
-      {byok && profile && (
+      {(byok || engine) && profile && (
         <HuntBar
-          engine={connection ? engineName(connection.provider, connection.default_model) : null}
-          keyRejected={!connection && connections.length > 0}
+          engine={engine?.kind === "own" ? engineName(engine.provider, engine.model) : null}
+          hosted={hosted && { ask }}
+          canConnect={byok}
+          keyRejected={engine?.kind !== "own" && connections.length > 0}
           quota={{ cap: quota.cap, remaining: quota.remaining, resets: new Date(quota.resetsAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", timeZone: "UTC" }) }}
           matches={queue.matches}
-          main={view === "matches" && !picked}
+          main={view === "matches" && !picked && agentCanRun}
         />
       )}
       <Flash ok={sp.ok} err={sp.err} />
-      {view === "matches" && <Matches c={c} profile={profile} queue={queue} picked={picked} automatic={automatic} agentCanRun={agentCanRun} />}
-      {view === "ready" && <Ready c={c} profile={profile} ready={ready} picked={picked} automatic={automatic} />}
+      {view === "matches" && <Matches c={c} profile={profile} queue={queue} picked={picked} automatic={automatic} ask={ask} agentCanRun={agentCanRun} />}
+      {view === "ready" && <Ready c={c} profile={profile} ready={ready} picked={picked} automatic={automatic} ask={ask} />}
     </section>
   );
 }
 
 // ---------- Today's matches ----------
 
-async function Matches({ c, profile, queue, picked, automatic, agentCanRun }: { c: Ctx; profile: Profile | null; queue: Awaited<ReturnType<typeof listQueue>>; picked: string | null; automatic: boolean; agentCanRun: boolean }) {
+async function Matches({ c, profile, queue, picked, automatic, ask, agentCanRun }: { c: Ctx; profile: Profile | null; queue: Awaited<ReturnType<typeof listQueue>>; picked: string | null; automatic: boolean; ask: boolean; agentCanRun: boolean }) {
   const byHand = profile && picked ? await getJobWithApplication(c, picked) : null;
   const shown = queue.items.filter((i) => i.foundId).length;
   return (
@@ -133,7 +139,7 @@ async function Matches({ c, profile, queue, picked, automatic, agentCanRun }: { 
         </div>
       ) : (
         <ul className="space-y-2">
-          {queue.items.map((i, n) => <QueueCard key={i.foundId ?? i.jobId} i={i} automatic={automatic} canPrepare={!!profile} main={n === 0 && !byHand && !agentCanRun} />)}
+          {queue.items.map((i, n) => <QueueCard key={i.foundId ?? i.jobId} i={i} automatic={automatic} ask={ask} canPrepare={!!profile} main={n === 0 && !byHand && !agentCanRun} />)}
         </ul>
       )}
       {queue.matches > shown && <p className="hint">The best {shown} of {queue.matches} matches are shown. <Link href="/sources?match=fits" className="link">See the rest in Jobs</Link></p>}
@@ -141,7 +147,7 @@ async function Matches({ c, profile, queue, picked, automatic, agentCanRun }: { 
   );
 }
 
-function QueueCard({ i, automatic, canPrepare, main }: { i: QueueItem; automatic: boolean; canPrepare: boolean; main: boolean }) {
+function QueueCard({ i, automatic, ask, canPrepare, main }: { i: QueueItem; automatic: boolean; ask: boolean; canPrepare: boolean; main: boolean }) {
   const url = safeLink(i.url);
   const skills = i.match?.skills ?? [];
   const ids = (
@@ -167,7 +173,7 @@ function QueueCard({ i, automatic, canPrepare, main }: { i: QueueItem; automatic
       {i.match ? <MatchLine m={i.match} /> : <p className="hint">You saved this job. It has no drafts yet.</p>}
       <div className="flex flex-wrap items-center gap-2">
         {canPrepare && (automatic || i.donorPackage) && (
-          <PrepareButton foundId={i.foundId} jobId={i.jobId} title={i.title} main={main} donor={i.donorPackage} fresh={automatic} />)}
+          <PrepareButton foundId={i.foundId} jobId={i.jobId} title={i.title} main={main} donor={i.donorPackage} fresh={automatic} ask={ask} />)}
         {canPrepare && !automatic && (
           <form action={startHandoffAction}>{ids}<SubmitButton className={main && !i.donorPackage ? "btn btn-primary" : "btn"}>Prepare<span className="sr-only"> {i.title}</span></SubmitButton></form>
         )}
@@ -183,7 +189,7 @@ function QueueCard({ i, automatic, canPrepare, main }: { i: QueueItem; automatic
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const state = (r: ReadyItem) => (r.drafts ? `${many(r.drafts, "draft")} to review` : r.approved ? "Approved, ready to send" : "No drafts yet");
 
-async function Ready({ c, profile, ready, picked, automatic }: { c: Ctx; profile: Profile | null; ready: Awaited<ReturnType<typeof listReady>>; picked: string | null; automatic: boolean }) {
+async function Ready({ c, profile, ready, picked, automatic, ask }: { c: Ctx; profile: Profile | null; ready: Awaited<ReturnType<typeof listReady>>; picked: string | null; automatic: boolean; ask: boolean }) {
   if (ready.items.length === 0) {
     return (
       <div className="card space-y-1">
@@ -210,14 +216,14 @@ async function Ready({ c, profile, ready, picked, automatic }: { c: Ctx; profile
         {ready.total > ready.items.length && <li className="p-3 text-sm"><Link href="/track?stage=preparing" className="link">See all {ready.total} on Track</Link></li>}
       </ul>
       <div className={chosen ? "" : "hidden lg:block"}>
-        <Review key={item.job.id} c={c} profile={profile} item={item} automatic={automatic} />
+        <Review key={item.job.id} c={c} profile={profile} item={item} automatic={automatic} ask={ask} />
       </div>
     </div>
   );
 }
 
 /** The check before applying: the drafts, the answers, then the employer's site. Job Hunter never submits anything. */
-async function Review({ c, profile, item, automatic }: { c: Ctx; profile: Profile | null; item: ReadyItem; automatic: boolean }) {
+async function Review({ c, profile, item, automatic, ask }: { c: Ctx; profile: Profile | null; item: ReadyItem; automatic: boolean; ask: boolean }) {
   const { application: app, job } = item;
   const here = `/hunt?view=ready&job=${job.id}`;
   const [docs, answers] = await Promise.all([listDocuments(c, job.id), listAnswers(c)]);
@@ -246,7 +252,7 @@ async function Review({ c, profile, item, automatic }: { c: Ctx; profile: Profil
           : automatic ? (
             <div className="card space-y-2">
               <p>This application has no drafts yet.</p>
-              <div className="flex flex-wrap items-center gap-2"><PrepareButton foundId={null} jobId={job.id} title={job.title} /></div>
+              <div className="flex flex-wrap items-center gap-2"><PrepareButton foundId={null} jobId={job.id} title={job.title} ask={ask} /></div>
             </div>
           ) : (
             <details className="card">
@@ -260,7 +266,7 @@ async function Review({ c, profile, item, automatic }: { c: Ctx; profile: Profil
         <h3 id="answers-h" className="font-bold">Screening questions and memory</h3>
         <p className="hint">Your saved answers, for every application. Change or add them on <Link href="/answers" className="link">Saved answers</Link>.</p>
         {answers.length > 0 ? <AnswerMemory answers={reviewOrder(answers)} /> : <p className="text-sm">No answers saved yet.</p>}
-        {automatic && (
+        {automatic && !ask && (
           <details>
             <summary className="cursor-pointer text-sm font-medium">Does this employer ask other questions?</summary>
             <QuestionsForm jobId={job.id} />

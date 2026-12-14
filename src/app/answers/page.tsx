@@ -54,7 +54,7 @@ function AnswerCard({ a }: { a: SavedAnswer }) {
           <textarea name="answer" defaultValue={a.answer} maxLength={4000} rows={Math.min(10, Math.max(3, Math.ceil(a.answer.length / 90)))} className="textarea w-full" />
         </label>
         {a.confidence === "inferred" && (
-          <p className="text-sm notice notice-warn">Drafted by the Hunt Agent on your own AI key. Check it is true for you, edit it if needed, then save to make it yours.</p>
+          <p className="text-sm notice notice-warn">Drafted by the Hunt Agent. Check it is true for you, edit it if needed, then save to make it yours.</p>
         )}
         {gaps.length > 0 && <p className="text-sm notice notice-warn">Fill in before using: {gaps.join(", ")}</p>}
         {a.fact_ids.length > 0 && <p className="hint text-xs">Started from profile facts {a.fact_ids.join(", ")}.</p>}

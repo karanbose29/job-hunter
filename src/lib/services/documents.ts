@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { assessFit, type Assessment } from "@/lib/fit/assess";
 import { buildHandoffPackage, checkClaims, checkOriginal, normText, PACKAGE_VERSION, parseImportedResult, sameWording, type ClaimCheck, type HandoffRequest } from "@/lib/ai/handoff";
 import { profileDataSchema } from "@/lib/profile";
-import { aiSource, OWN_KEY_SUFFIX } from "@/lib/ai/provenance";
+import { aiSource, HOSTED_SUFFIX, OWN_KEY_SUFFIX } from "@/lib/ai/provenance";
 import { getApprovedProfile } from "./profile";
 import { getJobWithApplication } from "./applications";
 import { keysetPage, type Page } from "./paging";
@@ -99,7 +99,7 @@ export type ImportOutcome = "imported" | "already_imported";
  * it was made from must still be current, and claims are checked only against the facts it shared.
  * Importing the same reply again creates nothing new.
  */
-export async function importExternalResult(ctx: Ctx, jobId: string, raw: string, provider: string, opts: { ownKey?: boolean; adaptedFrom?: AdaptedFrom } = {}): Promise<ImportOutcome> {
+export async function importExternalResult(ctx: Ctx, jobId: string, raw: string, provider: string, opts: { ownKey?: boolean; hosted?: boolean; adaptedFrom?: AdaptedFrom } = {}): Promise<ImportOutcome> {
   const parsed = parseImportedResult(raw);
   if (!parsed.ok) throw new UserError(parsed.error);
   const requestId = parsed.value.request_id;
@@ -128,7 +128,7 @@ export async function importExternalResult(ctx: Ctx, jobId: string, raw: string,
   const skills = req.profile_header.skills ?? [];
   const sourcesFor = (ids: string[]) => shared.filter((f) => ids.includes(f.id)).map((f) => ({ id: f.id, text: f.text }));
   // A reply from the candidate's own key names the provider Job Hunter called; a pasted one, what the candidate said.
-  const reportedProvider = opts.ownKey ? `${provider}${OWN_KEY_SUFFIX}` : ["chatgpt", "claude", "gemini", "other"].includes(provider) ? provider : null;
+  const reportedProvider = opts.hosted ? `${provider}${HOSTED_SUFFIX}` : opts.ownKey ? `${provider}${OWN_KEY_SUFFIX}` : ["chatgpt", "claude", "gemini", "other"].includes(provider) ? provider : null;
   const common: Common = {
     binding: {
       profile_version_id: req.profile_version_id, job_fingerprint: jobFingerprint(snap), shared_fact_ids: shared.map((f) => f.id),

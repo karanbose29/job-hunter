@@ -5,7 +5,7 @@ Ceiling: about US$100/month in new operating costs (tentative). Target well belo
 | Item | Current | To decide before launch |
 |---|---|---|
 | Local development | US$0 (Docker on the founder's Mac) | - |
-| AI inference | US$0. No model APIs; candidates use their own AI apps | Any API use needs founder approval and a hard spend cap |
+| AI inference | US$0 until `HOSTED_AI_ENABLED` is on; then at most US$20 of prepaid Gemini credit, approved 14 Dec 2026 | Auto-reload stays off; limits in AI_ACCESS.md, Route D. More credit, or another model, needs founder approval |
 | Database, auth, storage | US$0: Supabase free plan, own account, project in Mumbai | Free projects pause when inactive, and backup retention on the free plan has not been checked. Decide whether to pay for a plan that does not pause and includes daily backups (Supabase Pro was about US$25/month; check the pricing page on the day) |
 | Preview database | Not set up; previews use production | Optional second free Supabase project (US$0) |
 | Monitoring | US$0: `/health` endpoint and Vercel logs | Optional free uptime monitor (US$0 tier) |

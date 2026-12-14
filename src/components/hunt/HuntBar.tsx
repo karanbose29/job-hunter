@@ -3,12 +3,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { BatchItem, BatchSummary } from "@/lib/services/hunt";
+import { AgreeNotice } from "./AgreeNotice";
 import { FailureNotice } from "./FailureNotice";
 import { prepareBatch, type Failure } from "./prepare";
 
 export type HuntBarProps = {
-  /** The connected provider and model, or null with no usable key. */
+  /** The candidate's own provider and model, or null with no usable key. */
   engine: string | null;
+  /** Job Hunter's AI does the drafting (there is no usable key of their own); `ask` until they agree to it. */
+  hosted?: { ask: boolean } | null;
+  /** Whether they could connect their own key. */
+  canConnect?: boolean;
   /** A key is saved but its provider refused it last time. */
   keyRejected: boolean;
   quota: { cap: number; remaining: number; resets: string };
@@ -26,14 +31,15 @@ const OUTCOME: Record<BatchItem["outcome"], { label: string; tag: string }> = {
 };
 const BATCH = 5;
 
-/** The candidate's AI connection, the runs left this month, and the button that prepares their best matches. */
-export function HuntBar({ engine, keyRejected, quota, matches, main = true }: HuntBarProps) {
+/** What drafts for the candidate (Job Hunter's AI or their own key), the runs left this month, and the button that prepares their best matches. */
+export function HuntBar({ engine, hosted = null, canConnect = true, keyRejected, quota, matches, main = true }: HuntBarProps) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<BatchSummary | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
+  const [asking, setAsking] = useState(false);
 
-  if (!engine) {
+  if (!engine && !hosted) {
     return (
       <div className="card flex flex-wrap items-center gap-x-4 gap-y-2">
         <p className="flex-1 min-w-60 text-sm">
@@ -47,11 +53,13 @@ export function HuntBar({ engine, keyRejected, quota, matches, main = true }: Hu
   }
 
   const count = Math.min(BATCH, matches, Math.floor(quota.remaining));
-  async function run() {
+  async function run(agree = false) {
+    setAsking(!!hosted?.ask && !agree);
+    if (hosted?.ask && !agree) return;
     setBusy(true);
     setResult(null);
     setFailure(null);
-    const r = await prepareBatch(BATCH);
+    const r = await prepareBatch(BATCH, agree);
     setBusy(false);
     if (r.ok) setResult(r.value);
     else setFailure(r);
@@ -62,15 +70,18 @@ export function HuntBar({ engine, keyRejected, quota, matches, main = true }: Hu
     <section aria-label="Hunt Agent" className="card space-y-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex-1 min-w-60 space-y-0.5">
-          <p className="flex flex-wrap items-center gap-2"><span className="tag tag-ok">Connected</span> <span className="font-medium">{engine}</span></p>
+          <p className="flex flex-wrap items-center gap-2"><span className="tag tag-ok">{hosted ? "Included" : "Connected"}</span> <span className="font-medium">{hosted ? "Job Hunter's AI drafts your CV wording and cover note" : engine}</span></p>
           <p className="hint">
-            <strong>{quota.remaining} of {quota.cap}</strong> runs left this month{quota.remaining === 0 ? `; they reset on ${quota.resets}` : ". Each job uses one, or a quarter when adapted from a similar package, billed by your AI provider, not by Job Hunter"}.
+            <strong>{quota.remaining} of {quota.cap}</strong> {hosted ? "free " : ""}runs left this month{quota.remaining === 0 || (hosted && quota.remaining < 1) ? `; they reset on ${quota.resets}` : `. Each job uses one, or a quarter when adapted from a similar package${hosted ? "" : ", billed by your AI provider, not by Job Hunter"}`}.
+            {hosted && quota.remaining < 1 && <> Until then you can prepare jobs below with your own AI app{canConnect && <>, or <Link href="/account#ai-engine" className="link">connect your own AI key</Link></>}.</>}
+            {keyRejected && <> Your own AI key was rejected last time, so it is not being used. <Link href="/account#ai-engine" className="link">Replace your key</Link></>}
           </p>
         </div>
-        <button type="button" onClick={run} disabled={busy || count === 0} className={main ? "btn btn-primary" : "btn"}>
+        <button type="button" onClick={() => run()} disabled={busy || count === 0} className={main && !asking ? "btn btn-primary" : "btn"}>
           {busy ? "Preparing…" : count > 1 ? `Run Hunt on top ${count} matches` : count === 1 ? "Run Hunt on top match" : "Run Hunt"}
         </button>
       </div>
+      {asking && <AgreeNotice onAgree={() => run(true)} onCancel={() => setAsking(false)} />}
       <div aria-live="polite">
         {busy && (
           <div className="space-y-1.5">
