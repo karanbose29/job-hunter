@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
 import { addSource, checkSource, dismissFound, followChannel, followFeed, removeSource, saveFound, sourcesEnabled, watchCompanies, type WatchResult } from "@/lib/services/sources";
 import { UserError } from "@/lib/services/types";
+import { record } from "@/lib/usage";
 
 async function ctx() {
   if (!sourcesEnabled()) notFound();
@@ -89,6 +90,7 @@ export async function saveFoundAction(fd: FormData) {
   await runAction(back(fd), () => msg, async () => {
     const r = await saveFound(c, id(fd, "found_id"));
     jobId = r.job.id;
+    if (r.created) await record(c.userId, "job_saved", { from: "match" });
     msg = r.created
       ? r.full ? "Saved to your board." : "Saved to your board. The full description could not be read, so add it from the posting."
       : "Already on your board.";

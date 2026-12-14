@@ -3,6 +3,7 @@ import { sameOriginOrExtension } from "@/lib/same-origin";
 import { markApplied } from "@/lib/services/hunt-page";
 import { UserError } from "@/lib/services/types";
 import { createClient } from "@/lib/supabase/server";
+import { record } from "@/lib/usage";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ export async function POST(req: Request) {
   if (!parsed.success) return json({ error: "Choose an application." }, 400);
   try {
     await markApplied({ supabase, userId: data.user.id }, parsed.data.jobId);
+    await record(data.user.id, "marked_applied", { from: "extension" });
     return json({ ok: true });
   } catch (e) {
     if (e instanceof UserError) return json({ error: e.message }, 409);

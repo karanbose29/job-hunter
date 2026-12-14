@@ -23,7 +23,7 @@ export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
   const isPublic = path === "/" || path.startsWith("/login") || path.startsWith("/auth") ||
     path.startsWith("/forgot-password") || path.startsWith("/privacy") || path.startsWith("/terms") || path === "/health" ||
-    path === "/unsubscribe" || path === "/unsubscribe/one-click" || path === "/api/cron/alerts" || path === "/api/cron/boards" || path === "/api/trial/preview" ||
+    path === "/unsubscribe" || path === "/unsubscribe/one-click" || path === "/api/cron/alerts" || path === "/api/cron/boards" || path === "/api/trial/preview" || path === "/api/seen" ||
     // The install manifest and its icons: phones fetch them without a session.
     path === "/manifest.webmanifest" || path.startsWith("/app-icon/");
   if (!data.user && !isPublic) {

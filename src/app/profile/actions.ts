@@ -8,6 +8,7 @@ import { splitSkills } from "@/lib/skills";
 import { approveDraft, saveDraft, startManualDraft, updatePreferences, updateSkills, uploadCv } from "@/lib/services/profile";
 import { recheckChannels, sourcesEnabled } from "@/lib/services/sources";
 import { UserError } from "@/lib/services/types";
+import { record } from "@/lib/usage";
 
 async function ctx() {
   const { supabase, user } = await requireUser();
@@ -20,6 +21,7 @@ export async function uploadCvAction(formData: FormData) {
     const file = formData.get("cv");
     if (!(file instanceof File)) throw new UserError("Choose a CV file to upload.");
     const outcome = await uploadCv(c, file);
+    await record(c.userId, "cv_uploaded", { result: outcome.status === "parsed" ? "read" : "unreadable" });
     if (outcome.status !== "parsed") throw new UserError(outcome.message);
   });
 }
@@ -103,7 +105,10 @@ export async function saveDraftAction(formData: FormData) {
     async () => {
       const { data, prefs } = readForm(formData);
       await saveDraft(c, data, prefs);
-      if (intent === "approve") await approveDraft(c);
+      if (intent === "approve") {
+        await approveDraft(c);
+        await record(c.userId, "profile_approved", {});
+      }
     },
     intent === "approve" ? (sourcesEnabled() ? "/sources" : "/track") : undefined,
   );

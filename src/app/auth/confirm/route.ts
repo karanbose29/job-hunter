@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { PROVIDERS, isProvider } from "@/lib/auth-providers";
+import { record } from "@/lib/usage";
 
 // Landing page for the links in Supabase's emails (sign-up confirmation and password reset),
 // and the return from Google or LinkedIn sign-in (`via=<provider>`, with a PKCE `code`).
@@ -27,6 +28,13 @@ export async function GET(request: NextRequest) {
     ok = !(await supabase.auth.exchangeCodeForSession(code)).error;
   } else if (tokenHash && type) {
     ok = !(await supabase.auth.verifyOtp({ token_hash: tokenHash, type })).error;
+  }
+
+  const signedInWith = params.get("via");
+  if (ok && isProvider(signedInWith)) {
+    const { data } = await supabase.auth.getUser();
+    // First sign-in: the account was made in the last few minutes.
+    if (data.user && Date.now() - Date.parse(data.user.created_at) < 5 * 60_000) await record(data.user.id, "account_created", { with: signedInWith === "google" ? "google" : "linkedin" });
   }
 
   if (ok) return NextResponse.redirect(here(request, isReset ? "/reset-password" : "/profile"));
