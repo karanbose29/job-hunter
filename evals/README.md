@@ -2,7 +2,7 @@
 
 Scores real drafts from Job Hunter's own AI against invented candidates and jobs, so a change to the instructions, checks or model can be judged before it goes live.
 
-**It costs money.** A full run is 12 calls to Gemini 3.5 Flash-Lite and stops before US$0.50. It is not part of `npm test` or CI. The founder approved up to US$2 in total on 14 Dec 2026; more, or another model, needs approval.
+**It costs money.** A full run is 13 calls to Gemini 3.5 Flash-Lite and stops before US$0.50. It is not part of `npm test` or CI. The founder approved up to US$2 in total on 14 Dec 2026; more, or another model, needs approval.
 
 ## Run it
 
@@ -29,7 +29,7 @@ Replies vary from run to run, so a difference of one or two problems means littl
 
 To score saved replies again after changing only the checks or the scorer, run `EVAL_RESCORE=1 npm run eval`. It is free.
 
-## Results so far (14 Dec 2026, 24 drafts each)
+## Results so far (14 Dec 2026, 24 drafts each unless noted)
 
 | Version | Problems | Cost a draft |
 |---|---|---|
@@ -37,6 +37,7 @@ To score saved replies again after changing only the checks or the scorer, run `
 | Medium thinking | 7 | US$0.0074 |
 | Medium thinking, more wording rules | 11 | US$0.0085 |
 | Medium thinking, "start with what I actually did" and the borrowed-phrase check | 4 | US$0.0073 |
+| Current and finished work listed, wrong openings corrected (13 cases, 26 drafts) | 3 | US$0.0074 |
 
 The instructions were tuned on these same cases, so expect real drafts to do somewhat worse. Add new cases before trusting a small gain.
 

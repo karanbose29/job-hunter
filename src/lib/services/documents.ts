@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { assessFit, type Assessment } from "@/lib/fit/assess";
-import { barelyReworded, buildHandoffPackage, checkAims, checkBorrowed, checkClaims, checkLetter, checkOriginal, checkTense, normText, PACKAGE_VERSION, parseImportedResult, withoutFactLabels, type ClaimCheck, type HandoffRequest, type ImportedResult } from "@/lib/ai/handoff";
+import { barelyReworded, buildHandoffPackage, checkAims, checkBorrowed, checkClaims, checkLetter, checkOriginal, checkTense, inFactTense, normText, PACKAGE_VERSION, parseImportedResult, withoutFactLabels, type ClaimCheck, type HandoffRequest, type ImportedResult } from "@/lib/ai/handoff";
 import { profileDataSchema } from "@/lib/profile";
 import { aiSource, HOSTED_SUFFIX, OWN_KEY_SUFFIX } from "@/lib/ai/provenance";
 import { getApprovedProfile } from "./profile";
@@ -101,7 +101,7 @@ export function factLabelCleaner(req: Pick<HandoffRequest, "facts" | "job_snapsh
 }
 
 /**
- * What a reply becomes before it is saved: our fact ids taken out, lines that change nothing left
+ * What a reply becomes before it is saved: our fact ids taken out, finished work put back in the past, lines that change nothing left
  * out, and every line and the letter checked. Pure, so the evals score exactly what candidates see.
  */
 export function draftsFromReply(value: ImportedResult, req: HandoffRequest, adaptedFrom?: AdaptedFrom) {
@@ -112,7 +112,7 @@ export function draftsFromReply(value: ImportedResult, req: HandoffRequest, adap
   const sourcesFor = (ids: string[]) => shared.filter((f) => ids.includes(f.id)).map((f) => ({ id: f.id, text: f.text }));
   const clean = factLabelCleaner(req);
   // A line that reads the same as the candidate's own is not a suggestion, so it is left out. Nor is one that only swaps a joining word.
-  const items: DocItem[] = value.suggestions.map((s) => ({ ...s, proposed: clean(s.proposed) })).filter((s) => s.proposed)
+  const items: DocItem[] = value.suggestions.map((s) => ({ ...s, proposed: inFactTense(s.original, clean(s.proposed)) })).filter((s) => s.proposed)
     .filter((s) => ![s.original, ...shared.filter((f) => s.fact_ids.includes(f.id)).map((f) => f.text)].some((t) => barelyReworded(t, s.proposed)))
     .map((s) => ({
       ...s,
@@ -122,7 +122,7 @@ export function draftsFromReply(value: ImportedResult, req: HandoffRequest, adap
   const cl = value.cover_letter;
   if (!cl) return { items, letter: null };
   const text = clean(cl.text);
-  const checks = [...checkClaims(text, cl.fact_ids, shared, skills, jobNames, { headline: req.profile_header.headline, years: req.profile_header.years_experience, employer: snap.company }), ...checkLetter(text, cl.fact_ids, shared, snap.company), ...earlierCompanyCheck(text, adaptedFrom, snap.company, shared)];
+  const checks = [...checkClaims(text, cl.fact_ids, shared, skills, jobNames, { headline: req.profile_header.headline, years: req.profile_header.years_experience, employer: snap.company, ad: snap.description }), ...checkLetter(text, cl.fact_ids, shared, snap.company), ...earlierCompanyCheck(text, adaptedFrom, snap.company, shared)];
   return { items, letter: { text, fact_ids: cl.fact_ids, checks, sources: sourcesFor(cl.fact_ids) } };
 }
 
@@ -204,7 +204,9 @@ async function recheckLetter(ctx: Ctx, doc: DocumentVersion, text: string, factI
   const sharedIds = doc.content.binding?.shared_fact_ids;
   const shared = sharedIds ? profile.facts.filter((f) => sharedIds.includes(f.id)) : profile.facts;
   const job = doc.content.job;
-  return [...checkClaims(text, factIds, shared, profile.skills, job ? [job.company, job.title, job.location ?? ""] : [], { headline: profile.headline, years: profile.years_experience, employer: job?.company ?? "" }), ...checkLetter(text, factIds, shared, job?.company), ...earlierCompanyCheck(text, doc.content.adapted_from, job?.company ?? "", shared)];
+  // The ad the letter answers, so this raises the same warnings the candidate has already seen.
+  const ad = doc.handoff_request_id ? (await getHandoffRequest(ctx, doc.handoff_request_id))?.job_snapshot.description : undefined;
+  return [...checkClaims(text, factIds, shared, profile.skills, job ? [job.company, job.title, job.location ?? ""] : [], { headline: profile.headline, years: profile.years_experience, employer: job?.company ?? "", ad }), ...checkLetter(text, factIds, shared, job?.company), ...earlierCompanyCheck(text, doc.content.adapted_from, job?.company ?? "", shared)];
 }
 
 export type ApproveOutcome = "approved" | "needs_review";

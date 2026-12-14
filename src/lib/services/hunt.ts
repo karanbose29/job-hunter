@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { buildHandoffPackage, normText, sameWording, type HandoffRequest, type ImportedResult } from "@/lib/ai/handoff";
+import { buildHandoffPackage, normText, sameWording, tenseRules, type HandoffRequest, type ImportedResult } from "@/lib/ai/handoff";
 import { ByokConfigurationError, ByokProviderError, runByokCompletion, runHostedCompletion } from "@/lib/ai/byok-router";
 import { HOSTED, hostedEnabled } from "@/lib/ai/hosted";
 import type { Provider } from "@/lib/ai/providers";
@@ -198,9 +198,10 @@ export function buildHuntPrompt(req: HandoffRequest, freshQuestions: string[]): 
     "- Never open with the job's phrase and then explain it with my work (\"Deliver omnichannel engagement by answering phones\"). Write \"Answer phones\". If my fact does not match anything the job asks for, leave it out.",
     "- Do not add words for how far my work reached (such as cross-functional, global, strategic or enterprise) because the job uses them. Use one only if the fact says it.",
     "- Open each line in the same tense as its fact. Present stays present (\"Lead\" may become \"Manage\", never \"Managed\") because I still do it. Past stays past (\"Reduced\" may become \"Cut\", never \"Reduce\") because it is finished.",
+    ...tenseRules(req.facts),
     "- Never return a line that reads the same as my fact or only swaps a word or two. If a line needs no real change, leave it out.",
     "- In each reason, name the requirement in the job description that the line answers.",
-    `- The cover_letter is a note of about 120 words to ${req.job_snapshot.company}. Open with what this job needs, then tie two or three of my facts to specific requirements in the job description. Do not list my career history or degrees unless the job asks for them.`,
+    `- The cover_letter is a note of about 120 words to ${req.job_snapshot.company}. Open with one sentence that names the role and ${req.job_snapshot.company} and says which work of mine fits it best; do not open by telling them what they need. Then tie two or three of my facts to specific requirements in the job description. Do not list my career history or degrees unless the job asks for them.`,
     "- In the cover_letter's fact_ids, include the fact that names each employer, title or degree you mention. The ids go only in fact_ids: never write one (like F4) in the letter, a suggestion or an answer.",
     "- The rules on tense and added purposes hold for the cover_letter too: finished work stays finished (\"I developed\", not \"I develop\"). Write plainly, and do not repeat the job description's phrases in sentences about me.",
     "- In the cover_letter, write job titles and company names in ordinary capitals (\"Team Leader\", not \"TEAM LEADER\") and spell every name exactly as my facts do. Say what I did and stop: do not add that it meets, addresses or aligns with their requirements.",
@@ -502,6 +503,7 @@ export function buildAdaptPrompt(req: HandoffRequest, from: AdaptedFrom, lines: 
     ...(h.headline ? [`Headline: ${h.headline}`] : []),
     ...(h.skills?.length ? [`Skills: ${h.skills.join(", ")}`] : []),
     ...req.facts.map((f) => `${f.id}: ${f.text}`),
+    ...tenseRules(req.facts),
     "",
     "MY CV LINES",
     ...lines.map((l, i) => `B${i + 1} (${l.fact_ids.join(", ")}): ${l.proposed}`),

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Fact } from "@/lib/profile";
+import { groupExperience } from "@/lib/profile-display";
 
 /**
  * Route A: "bring your own AI". We build a package the candidate copies into their
@@ -148,6 +149,7 @@ const SAME_DUTY: [RegExp, RegExp[]][] = [
   [/^(led|lead|leading)$/, [LEADS]],
   [/^(managed|manage|managing)$/, [/\bmanag(?:e|es|ed|ing)\b/i, LEADS]],
   [/^team of$/, [/\b\d+\+?[\s-]+(?:\p{L}+[\s-]+){0,2}team\b/iu]],
+  [/^directed$/, [LEADS, /\bdirect(?:s|ing)\b|(?:^|[\n.;•:]\s*)direct\b/i]],
   [/^spearheaded$/, [/\bspearhead(?:s|ing)?\b/i]],
   [/^supervised$/, [/\bsupervis(?:e|es|ing)\b/i]],
   [/^oversaw$/, [/\boversee(?:s|ing|n)?\b/i]],
@@ -165,6 +167,7 @@ const SAME_RESULT: [RegExp, RegExp][] = [
 ];
 const sameResult = (word: string, support: string) => SAME_RESULT.some(([w, f]) => w.test(word) && f.test(support));
 
+const SENIOR_OTHERS = /^senior\s+(?:leaders?|leadership|management|stakeholders?|executives?|clients?)$/i;
 const spaced = (s: string) => s.toLowerCase().replace(/[-‐‑–]/g, " ").replace(/\s+/g, " ");
 
 /**
@@ -236,15 +239,63 @@ export function checkOriginal(original: string, factIds: string[], facts: Fact[]
   return [{ severity: "warn", message: "The line this replaces is not one of your cited facts as written. Compare it with your facts before accepting." }];
 }
 
-const PRESENT = new Set("lead manage use drive own oversee build run develop design handle coordinate support work deliver create monitor analyze analyse track maintain improve plan conduct prepare partner collaborate implement train coach mentor supervise ensure resolve review report head direct identify facilitate execute organise organize optimize optimise reduce increase streamline enhance strengthen launch introduce implement establish automate transform deploy rewrite edit recover retrieve gather obtain secure dispatch compile draft produce verify examine investigate educate apply send share clean post answer visit collect open define perform provide resolve negotiate grow boost save achieve exceed write teach hold make oversee administer assess audit evaluate guide recruit hire onboard promote research schedule standardize standardise translate update upgrade".split(" "));
+const PRESENT = new Set("lead manage use drive own oversee build run develop design handle coordinate support work deliver create monitor analyze analyse track maintain improve plan conduct prepare partner collaborate implement train coach mentor supervise ensure resolve review report head direct identify facilitate execute organise organize optimize optimise reduce increase streamline enhance strengthen launch introduce implement establish automate transform deploy rewrite edit recover retrieve gather obtain secure dispatch compile draft produce verify examine investigate educate apply send share clean post answer visit collect open define perform provide resolve negotiate grow boost save achieve exceed write teach hold make oversee administer assess audit evaluate guide recruit hire onboard promote research schedule standardize standardise translate update upgrade advise act serve liaise counsel".split(" "));
 // Openings that end in "ed" but do not say when.
 const NOT_PAST = new Set("experienced skilled certified qualified dedicated seasoned advanced detailed based need speed".split(" "));
 const IRREGULAR_PAST = new Set("led rewrote spoke drove ran built oversaw grew won made wrote taught held kept sold began".split(" "));
 
+/** The first word of a line of work, past a label such as "Analytics: Design dashboards". */
+const openingWord = (s: string) => /^[^\p{L}]*(\p{L}+)/u.exec(s.replace(/^[^\p{L}]*\p{L}[\p{L}&/ -]{1,48}:\s+(?=\p{L})/u, ""))?.[1].toLowerCase() ?? "";
+const tenseOf = (w: string) => (PRESENT.has(w) || PRESENT.has(w.replace(/s$/, "")) ? "present" : IRREGULAR_PAST.has(w) || (/[a-z]{2}ed$/.test(w) && !NOT_PAST.has(w)) ? "past" : null);
+
+/**
+ * Which facts are work done now and which are finished, from how each is worded and whether its job
+ * has ended. Left out where neither says, or the two disagree.
+ */
+export function workTimes(facts: Pick<Fact, "id" | "kind" | "text">[]): { now: string[]; finished: string[] } {
+  const now: string[] = [], finished: string[] = [];
+  for (const g of groupExperience(facts)) {
+    const ended = g.role?.dates ? !/\bnow$/i.test(g.role.dates) : null;
+    for (const f of g.lines) {
+      const tense = tenseOf(openingWord(f.text));
+      if (tense === "past" || (tense === null && ended)) finished.push(f.id);
+      else if (tense === "present" && !ended) now.push(f.id);
+    }
+  }
+  return { now, finished };
+}
+
+/** Rules that tell the AI which facts are current and which are finished, rather than leaving it to judge. */
+export function tenseRules(facts: Pick<Fact, "id" | "kind" | "text">[]): string[] {
+  const { now, finished } = workTimes(facts);
+  const role = groupExperience(facts).find((g) => g.head.length && /\bnow$/i.test(g.role?.dates ?? ""));
+  return [
+    ...(finished.length ? [`- FINISHED WORK, always in the past tense ("Managed", never "Manage"): ${finished.join(", ")}.`] : []),
+    ...(now.length ? [`- CURRENT WORK, always in the present tense ("Manage", never "Managed"): ${now.join(", ")}.`] : []),
+    ...(role ? [`- I still hold the job in ${role.head.map((f) => f.id).join(" and ")}: in the cover_letter write "I work as" or "I am", never "I served as", "I worked as" or "I was".`] : []),
+  ];
+}
+
+// Also everyday nouns: "Support tickets" is not "support" the verb unless what follows shows it is.
+const ALSO_NOUN = new Set("lead drive run design support work monitor track plan partner train coach report review head direct increase reduce launch transform draft share post answer visit process boost hold schedule research audit update upgrade recruit hire counsel act purchase".split(" "));
+const AFTER_VERB = /^(?:an?|the|and|all|every|each|our|new|daily|weekly|monthly|quarterly|up|as|with|for|on|to|\d[\d,+]*)$/i;
+const IRREGULAR_OF: Record<string, string> = { lead: "led", drive: "drove", run: "ran", build: "built", write: "wrote", hold: "held", oversee: "oversaw", rewrite: "rewrote", teach: "taught", make: "made", grow: "grew", plan: "planned" };
+const toPast = (v: string) => IRREGULAR_OF[v] ?? (v.endsWith("e") ? `${v}d` : /[^aeiou]y$/.test(v) ? `${v.slice(0, -1)}ied` : `${v}ed`);
+
+/** A CV line whose fact is finished work, with a clearly present opening put back in the past: "Administer leave" for "Managed leave" becomes "Administered leave". */
+export function inFactTense(original: string, proposed: string): string {
+  if (tenseOf(openingWord(original)) !== "past") return proposed;
+  return proposed.replace(/^(\p{Lu}\p{Ll}+)(\s+and\s+(\p{Ll}+))?(?=\s+(\S+))/u, (all, first: string, _and: string | undefined, second: string | undefined, next: string) => {
+    const v = first.toLowerCase();
+    if (!PRESENT.has(v) || (second ? !PRESENT.has(second) : ALSO_NOUN.has(v) && !AFTER_VERB.test(next))) return all;
+    const past = toPast(v);
+    return past[0].toUpperCase() + past.slice(1) + (second ? ` and ${toPast(second)}` : "");
+  });
+}
+
 /** Current work put in the past, or past work put in the present, says something different about the job. */
 export function checkTense(original: string, proposed: string): ClaimCheck[] {
-  const first = (s: string) => /^[^\p{L}]*(\p{L}+)/u.exec(s)?.[1].toLowerCase() ?? "";
-  const tense = (w: string) => (PRESENT.has(w) || PRESENT.has(w.replace(/s$/, "")) ? "present" : IRREGULAR_PAST.has(w) || (/[a-z]{2}ed$/.test(w) && !NOT_PAST.has(w)) ? "past" : null);
+  const first = openingWord, tense = tenseOf;
   const was = tense(first(original));
   // The same verb in its present form is clear even when it is not a listed one ("Rewrite" for "Rewrote").
   const is = was === "past" && pastForms(first(proposed)).includes(first(original)) ? "present" : tense(first(proposed));
@@ -292,11 +343,26 @@ const LOOKING_AHEAD = /\b(?:would|will|can|could|look forward|eager|ready|excite
 const PAST_OF: Record<string, string> = { lead: "led", drive: "drove", run: "ran", build: "built", write: "wrote", hold: "held", oversee: "oversaw", rewrite: "rewrote", speak: "spoke", teach: "taught", make: "made", grow: "grew" };
 const pastForms = (v: string) => [PAST_OF[v], `${v}ed`, `${v}d`, v.replace(/y$/, "ied"), `${v}${v.slice(-1)}ed`].filter((x) => x && x !== v);
 
+const HELD = /\bI\s+(?:(?:also|previously|recently|most recently)\s+)?(served|worked|was|acted)\b/;
+/** The job the candidate still holds, told as if it were over: "At Acme, I served as a Coordinator". */
+function checkCurrentJob(sentences: string[], facts: Fact[]): ClaimCheck[] {
+  const roles = groupExperience(facts).filter((g) => g.role?.dates);
+  const names = (g: (typeof roles)[number]) => `${g.role!.title}, ${g.role!.where}`.split(/[,|]/)
+    .map((x) => x.trim().replace(/\s*\b(?:inc|ltd|llc|llp|pvt|corp|co|plc|limited)\b\.?/gi, "").trim().toLowerCase()).filter((x) => x.length >= 3);
+  const isNow = (g: (typeof roles)[number]) => /\bnow$/i.test(g.role!.dates);
+  const ended = roles.filter((g) => !isNow(g)).flatMap(names);
+  // Names only the current job has, so a city or title shared with an earlier job decides nothing.
+  const current = roles.filter(isNow).flatMap(names).filter((n) => !ended.includes(n));
+  const says = (s: string, list: string[]) => list.some((n) => ` ${normText(s)} `.includes(` ${normText(n)} `) && normText(n) !== "");
+  const hit = sentences.find((s) => HELD.test(s) && says(s, current) && !says(s, ended));
+  return hit ? [{ severity: "warn", message: `You still hold this job, but the letter reads as if it is over: "I ${HELD.exec(hit)![1]}".` }] : [];
+}
+
 /** A letter's own sentences: purposes its facts do not state, and finished work told as current ("I develop" for "Developed"). */
 export function checkLetter(text: string, factIds: string[], facts: Fact[], employer?: string): ClaimCheck[] {
   const mine = withoutEmployerNeeds(text, employer).split(/(?<=[.!?])\s+|\n+/).filter((s) => /\b(?:I|my)\b/i.test(s) && !LOOKING_AHEAD.test(s));
-  const checks = checkAims(mine.join("\n"), factIds, facts);
-  const opens = new Set(facts.filter((f) => factIds.includes(f.id)).flatMap((f) => /^[^\p{L}]*(\p{L}+)(?:\s+and\s+(\p{L}+))?/u.exec(f.text)?.slice(1).filter(Boolean).map((w) => w.toLowerCase()) ?? []));
+  const checks = [...checkAims(mine.join("\n"), factIds, facts), ...checkCurrentJob(mine, facts)];
+  const opens = new Set(facts.filter((f) => factIds.includes(f.id)).flatMap((f) => /^[^\p{L}]*(\p{L}+)(?:\s+and\s+(\p{L}+))?/u.exec(f.text.replace(/^[^\p{L}]*\p{L}[\p{L}&/ -]{1,48}:\s+(?=\p{L})/u, ""))?.slice(1).filter(Boolean).map((w) => w.toLowerCase()) ?? []));
   const current = mine.flatMap((s) => [...s.matchAll(/\bI\s+(?:(?:currently|also|now|regularly)\s+)?([a-z]+)(?:\s+and\s+([a-z]+))?/g)].flatMap((m) => [m[1], m[2]].filter(Boolean)));
   const wrong = [...new Set(current)].filter((v) => PRESENT.has(v) && !opens.has(v) && pastForms(v).some((p) => opens.has(p)));
   // And the other way: "I visited" where the fact says "Visit".
@@ -310,7 +376,7 @@ export function checkLetter(text: string, factIds: string[], facts: Fact[], empl
 /** A purpose or result added to a CV line ("to protect revenue"), usually from the job ad, that its own facts do not state. */
 export function checkAims(proposed: string, factIds: string[], facts: Fact[]): ClaimCheck[] {
   const own = facts.filter((f) => factIds.includes(f.id)).map((f) => f.text.toLowerCase()).join(" \n ");
-  const same: Record<string, RegExp> = { ident: /\b(?:find|found|spot)/, resol: /\b(?:settl|correct|fix)/, monit: /\b(?:track|check)/, track: /\bmonitor/ };
+  const same: Record<string, RegExp> = { ident: /\b(?:find|found|spot)/, resol: /\b(?:settl|correct|fix)/, monit: /\b(?:track|check)/, track: /\bmonitor/, maint: /\b(?:uph[eo]ld|keep|kept)/ };
   const root = (v: string) => v.toLowerCase().replace(/(ing|e|y)$/, "").slice(0, 5);
   const aims = [...proposed.matchAll(AIM)].filter((m) => !/^and/i.test(m[0]) || AIM_BEFORE.test(proposed.slice(0, m.index)));
   const stated = (v: string) => new RegExp(`\\b${root(v)}`).test(own) || !!same[root(v)]?.test(own);
@@ -333,9 +399,9 @@ export function checkClaims(
    * For text about the candidate as a whole (a cover letter): their approved headline and total
    * years, which no fact id names. Not for CV lines, where "Founder" in a headline says nothing
    * about the job a line describes. `employer` is who the letter is to: what it says they need is
-   * not taken as a claim about the candidate.
+   * not taken as a claim about the candidate, and `ad` is where a name in such a sentence may come from.
    */
-  about: { headline?: string | null; years?: number | null; employer?: string } = {},
+  about: { headline?: string | null; years?: number | null; employer?: string; ad?: string } = {},
 ): ClaimCheck[] {
   const checks: ClaimCheck[] = [];
   const byId = new Map(facts.map((f) => [f.id, f]));
@@ -361,10 +427,15 @@ export function checkClaims(
 
   // Numbers and names are still checked in the whole text, apart from who a letter greets and its closing words.
   const body = about.employer === undefined ? text : text.replace(/\bHiring (?:Manager|Team)\b|\b(?:Yours )?(?:Sincerely|Faithfully)\b|\b(?:Kind |Best |Warm )?Regards\b/g, " ");
-  const own = withoutEmployerNeeds(body, about.employer);
+  // "the Senior Accountant position" names the job applied for; "I was a Senior Accountant" is a claim.
+  const titles = about.employer === undefined ? [] : allowedNames.filter((n) => n.trim().length > 2).map((n) => esc(n.trim()));
+  const applied = titles.length ? body.replace(new RegExp(`\\b(?:the|your)\\s+(?:${titles.join("|")})\\s+(?:role|position|job|opening|vacancy)\\b|\\b(?:apply|applying|application|interest|interested)\\s+(?:for|in)\\s+(?:the\\s+|your\\s+)?(?:${titles.join("|")})`, "gi"), " ") : body;
+  const own = withoutEmployerNeeds(applied, about.employer);
   const inflation = [...new Set((own.match(INFLATION) ?? []).map((w) => w.toLowerCase()))]
     .filter((w) => !// "HR manager" in a fact does not say the candidate manages anything.
-      new RegExp(`\\b${w.replace(/[&]/g, "\\&")}${w === "manage" ? "(?!r)" : ""}`, "i").test(supportLower) && !sameDuty(w, support) && !inHeadline(w));
+      new RegExp(`\\b${w.replace(/[&]/g, "\\&")}${w === "manage" ? "(?!r)" : ""}`, "i").test(supportLower) && !sameDuty(w, support) && !inHeadline(w))
+    // In a letter, "senior leaders" is who the candidate worked with, if any of their facts says so.
+    .filter((w) => !(w === "senior" && about.employer !== undefined && (own.match(/\bsenior\s+[\p{L}-]+/giu) ?? []).every((x) => SENIOR_OTHERS.test(x) && facts.some((f) => spaced(f.text).includes(spaced(x))))));
   if (inflation.length) checks.push({ severity: "warn", message: `Responsibility words not in the cited facts: ${inflation.join(", ")}. Check it does not overstate your role.` });
 
   const outcomes = [...new Set((own.match(OUTCOME) ?? []).map((w) => w.toLowerCase()))]
@@ -389,12 +460,14 @@ export function checkClaims(
 
   // Capitalised names (employers, tools) that the cited facts never mention.
   const allowed = allowedNames.join(" ").toLowerCase();
+  // Named only where the letter says what the employer needs, in the ad's own words: not about the candidate.
+  const theirs = (n: string) => !!about.ad?.includes(n) && !own.includes(n);
   const names = [...new Set(
     (body.match(/(?<![.!?]\s|^)\b[A-Z](?:[a-zA-Z0-9&+#-]|\.(?=[a-zA-Z0-9])){2,}(?:\s+[A-Z](?:[a-zA-Z0-9&+#-]|\.(?=[a-zA-Z0-9])){2,})*/g) ?? [])
       .map((n) => n.replace(/[.,;:]+$/, ""))
       // "KPIs" is the "KPI" in a fact.
       .filter((n) => !(/^[A-Z]{2,}s$/.test(n) && supportLower.includes(n.slice(0, -1).toLowerCase())))
-      .filter((n) => !supportLower.includes(n.toLowerCase()) && !inHeadline(n) && !allowed.includes(n.toLowerCase())),
+      .filter((n) => !supportLower.includes(n.toLowerCase()) && !inHeadline(n) && !allowed.includes(n.toLowerCase().replace(/ team$/, "")) && !theirs(n)),
   )];
   if (names.length) checks.push({ severity: "warn", message: `Names not in the cited facts: ${names.slice(0, 8).join(", ")}. Make sure these are true for you.` });
   return checks;
