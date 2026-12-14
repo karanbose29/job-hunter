@@ -18,7 +18,7 @@ export default function PrivacyPage() {
         <li>Your profile and preferences, including each version you approve.</li>
         <li>Jobs you add or save, job boards and feeds you follow, the jobs we matched to your profile, and your application stages, notes, tasks and their history.</li>
         <li>Fit checks, the requests and documents you prepare and approve, your saved answers and message drafts, with a note of which AI app or provider was used.</li>
-        <li>People you add as contacts, such as a recruiter&apos;s name and email. Only you see them, and we never contact them.</li>
+        <li>People you add as contacts, such as a recruiter&apos;s name and email. Only you see them, and we never contact them. If you import a contacts file from LinkedIn, Google or your phone, it is read in your browser, and we keep only the names, companies, job titles, email addresses and LinkedIn links of the people you choose. You can remove an import at any time.</li>
         <li>If you connect your own AI key: the key itself, stored encrypted, and its last four characters so you can recognise it.</li>
         <li>Your alert settings, and a log of CV upload attempts that we use to limit abuse.</li>
       </ul>

@@ -49,7 +49,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
     app ? listTimeline(ctx, app.id, { events: sp.ev, eventsDir: sp.ev_dir, notes: sp.notes, notesDir: sp.notes_dir }) : Promise.resolve({ events: empty, notes: empty }),
   ]);
   const [drafts, people, options, tasks] = app
-    ? await Promise.all([listDrafts(ctx, id), listPeople(ctx, app.id), contactOptions(ctx), openTasks(ctx, { applicationId: app.id })])
+    ? await Promise.all([listDrafts(ctx, id), listPeople(ctx, app.id), contactOptions(ctx, job.company), openTasks(ctx, { applicationId: app.id })])
     : [null, [], [], []];
   // For each approved CV wording on this page, how many accepted lines could not be placed in the complete CV.
   const unplacedBy = new Map(await Promise.all(docs.rows.filter((d) => d.kind === "cv_wording" && d.status === "approved")

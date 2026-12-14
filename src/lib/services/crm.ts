@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { getJobWithApplication } from "./applications";
 import { keysetPage } from "./paging";
+import { companyKey, employerKey, employerSpellings, type ContactSource, type Strength } from "@/lib/referrals";
 import { isUuid, maybe, must, UserError, type Ctx, type Stage } from "./types";
 
 /**
  * B1: the candidate's contacts, the people on each application, and follow-up tasks.
- * All entered by the candidate. Job Hunter never contacts anyone.
+ * Entered by the candidate, or imported from files they export (referrals.ts). Job Hunter never contacts anyone.
  */
 
 export const CONTACT_ROLES = ["recruiter", "hiring_manager", "referrer", "interviewer", "other"] as const;
@@ -15,12 +16,15 @@ export const REFERRAL_STATUSES = ["not_asked", "asked", "agreed", "referred", "d
 export type ReferralStatus = (typeof REFERRAL_STATUSES)[number];
 export const REFERRAL_LABEL: Record<ReferralStatus, string> = { not_asked: "Not asked yet", asked: "Asked", agreed: "Agreed to refer", referred: "Referred me", declined: "Declined" };
 
+/** Enforced by the database (limit_contacts_import). */
+export const CONTACTS_MAX = 5000;
 export const CONTACTS_PAGE = 50;
 export const DONE_PAGE = 50;
 
 export type Contact = {
   id: string; name: string; company: string; title: string; email: string; phone: string; profile_url: string;
   how_we_know: string; notes: string; created_at: string; updated_at: string;
+  source: ContactSource; relationship_strength: Strength;
 };
 export type Person = {
   id: string; role: ContactRole; referral_status: ReferralStatus | null; last_contacted_on: string | null;
@@ -34,7 +38,7 @@ export type Task = {
 };
 
 function dbError(what: string, message: string): never {
-  if (message.includes("contact limit reached")) throw new UserError("You can keep up to 1,000 contacts. Delete one to add another.");
+  if (message.includes("contact limit reached")) throw new UserError(`You can keep up to ${CONTACTS_MAX.toLocaleString("en-IN")} contacts. Delete one to add another.`);
   if (message.includes("open task limit reached")) throw new UserError("You have 500 open tasks. Finish or delete some to add more.");
   if (message.includes("task limit reached")) throw new UserError("You have 5,000 tasks. Delete some finished ones to add more.");
   if (message.includes("application_contacts_application_id_contact_id_key")) throw new UserError("That person is already on this job.");
@@ -52,6 +56,8 @@ const contactInput = z.object({
   profile_url: blankable(500).refine((v) => v === "" || /^https:\/\/[^\s]+$/.test(v), "Profile links must start with https://"),
   how_we_know: blankable(500),
   notes: blankable(5000, "Keep notes under 5,000 characters."),
+  // Left out by forms that do not ask, so an edit there keeps what was chosen.
+  relationship_strength: z.coerce.number().int().min(1).max(3).optional(),
 });
 export type ContactInput = z.input<typeof contactInput>;
 
@@ -65,21 +71,30 @@ const cleanTerm = (q: unknown) => (typeof q === "string" ? q : "").replace(/[^\p
 
 // ---------- contacts ----------
 
-/** Contacts, most recently added first, 50 a page. Search matches name, company, title or email. */
-export async function listContacts(ctx: Ctx, q?: string, cursor?: string, dir?: string) {
+/** Contacts, most recently added first, 50 a page. Search matches name, company, title or email. `noCompany` keeps only those still without one. */
+export async function listContacts(ctx: Ctx, q?: string, cursor?: string, dir?: string, noCompany = false) {
   const term = cleanTerm(q);
   const search = term ? ["name", "company", "title", "email"].map((c) => `${c}.ilike.${JSON.stringify(`%${term}%`)}`).join(",") : null;
   return keysetPage<Contact>("created_at", CONTACTS_PAGE, cursor, dir, ({ or, ascending, limit }) => {
     let query = ctx.supabase.from("contacts").select("*").eq("user_id", ctx.userId);
+    if (noCompany) query = query.eq("company", "");
     if (or && search) query = query.or(`and(or(${or}),or(${search}))`);
     else if (or || search) query = query.or((or ?? search)!);
     return query.order("created_at", { ascending }).order("id", { ascending }).limit(limit);
   }, "list contacts");
 }
 
-/** Names for the "add someone you know" picker on a job page. At most 1,000 by the database limit. */
-export async function contactOptions(ctx: Ctx) {
-  return must(await ctx.supabase.from("contacts").select("id, name, company").eq("user_id", ctx.userId).order("name").order("id").limit(1000), "contact options") as Pick<Contact, "id" | "name" | "company">[];
+/** The most names a picker offers. */
+export const OPTIONS_MAX = 1000;
+
+/** Names for the "add someone you know" picker on a job page: people at that company first, then the rest by name, at most OPTIONS_MAX. */
+export async function contactOptions(ctx: Ctx, company = "") {
+  const names = () => ctx.supabase.from("contacts").select("id, name, company").eq("user_id", ctx.userId).order("name").order("id").limit(OPTIONS_MAX);
+  const key = employerKey(companyKey(company));
+  const [there, all] = await Promise.all([key ? names().in("company_normalized", employerSpellings(key)) : { data: [], error: null }, names()]);
+  type Option = Pick<Contact, "id" | "name" | "company">;
+  const rows = [...must(there, "contact options"), ...must(all, "contact options")] as Option[];
+  return [...new Map(rows.map((r) => [r.id, r])).values()].slice(0, OPTIONS_MAX);
 }
 
 export async function getContact(ctx: Ctx, id: string) {

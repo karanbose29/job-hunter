@@ -1,3 +1,4 @@
+import { STRENGTH_LABEL, STRENGTHS } from "@/lib/referrals";
 import type { Contact } from "@/lib/services/crm";
 
 /** The fields of a contact form. `idPrefix` keeps ids unique when two forms share a page. */
@@ -17,6 +18,14 @@ export function ContactFields({ c, idPrefix, compact = false }: { c?: Partial<Co
       {!compact && f("phone", "Phone", { type: "tel", maxLength: 50, autoComplete: "off" })}
       {!compact && f("profile_url", "Profile link", { type: "url", maxLength: 500, placeholder: "https://" })}
       {!compact && <div className="sm:col-span-2">{f("how_we_know", "How you know them", { maxLength: 500, placeholder: "e.g. Worked together at Lumen" })}</div>}
+      {!compact && (
+        <div className="sm:col-span-2">
+          <label htmlFor={`${idPrefix}-strength`} className="label">How well you know them</label>
+          <select id={`${idPrefix}-strength`} name="relationship_strength" defaultValue={c?.relationship_strength ?? 2} className="select">
+            {STRENGTHS.map((s) => <option key={s} value={s}>{STRENGTH_LABEL[s]}</option>)}
+          </select>
+        </div>
+      )}
       {!compact && (
         <div className="sm:col-span-2">
           <label htmlFor={`${idPrefix}-notes`} className="label">Notes</label>

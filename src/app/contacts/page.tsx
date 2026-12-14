@@ -1,65 +1,118 @@
 import Link from "next/link";
 import { ContactFields } from "@/components/ContactFields";
+import { ContactsTable } from "@/components/contacts/ContactsTable";
+import { ImportContacts } from "@/components/contacts/ImportContacts";
+import { ReferralGraph } from "@/components/contacts/ReferralGraph";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { SubmitButton } from "@/components/SubmitButton";
 import { TrackHeader } from "@/components/track/TrackHeader";
 import { requireUser } from "@/lib/auth";
+import { pickFacts } from "@/lib/prep/drafts";
 import { countOpenTasks, listContacts } from "@/lib/services/crm";
-import { saveContactAction } from "./actions";
+import { getApprovedProfile } from "@/lib/services/profile";
+import { companyParam, contactCounts, referralPaths, SOURCE_LABEL, targetCompanies, type AskProfile, type ImportSource } from "@/lib/services/referrals";
+import { removeImportedAction, saveContactAction } from "./actions";
 
 export const metadata = { title: "Contacts · Job Hunter" };
+
+const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : "");
 
 export default async function ContactsPage({ searchParams }: PageProps<"/contacts">) {
   const sp = await searchParams;
   const { supabase, user } = await requireUser();
-  const q = typeof sp.q === "string" ? sp.q : "";
   const ctx = { supabase, userId: user.id };
-  const [page, tasks] = await Promise.all([listContacts(ctx, q, sp.c as string | undefined, sp.c_dir as string | undefined), countOpenTasks(ctx)]);
-  const adding = sp.add === "1" || (page.rows.length === 0 && !q);
+  const q = one(sp.q);
+  const noCompany = sp.company === "none";
+  const [profile, counts, tasks] = await Promise.all([getApprovedProfile(ctx), contactCounts(ctx), countOpenTasks(ctx)]);
+  const targets = await targetCompanies(ctx, profile?.id ?? null);
+  const paths = await referralPaths(ctx, targets);
+
+  const empty = counts.total === 0;
+  const adding = sp.add === "1";
+  const importing = sp.import === "1" || (empty && !adding);
+  // The graph opens first once it has something to show; a search or a page of the list is the table.
+  const asked = sp.view === "graph" || sp.view === "table" ? sp.view : null;
+  const view = asked ?? (q || noCompany || sp.c || !paths.some((p) => p.best !== null) ? "table" : "graph");
+  const page = view === "table" ? await listContacts(ctx, q, sp.c as string | undefined, sp.c_dir as string | undefined, noCompany) : null;
+  const ask: AskProfile | null = profile && { full_name: profile.data.full_name, phone: profile.data.phone, facts: pickFacts(profile.data) };
+  const imported = (Object.entries(counts.imported) as [ImportSource, number][]).filter(([, n]) => n > 0);
+  const here = `/contacts?${new URLSearchParams({ view: "table", ...(q && { q }), ...(noCompany && { company: "none" }), ...(one(sp.c) && { c: one(sp.c) }), ...(one(sp.c_dir) && { c_dir: one(sp.c_dir) }) })}`;
+
   return (
     <section className="track-page">
       <TrackHeader tab="contacts" tasks={tasks}>
-        {!adding && <Link href="/contacts?add=1" className="btn btn-primary">Add a contact</Link>}
+        {!importing && <Link href="/contacts?import=1" className="btn">Import contacts</Link>}
+        {!adding && <Link href="/contacts?add=1" className="btn">Add a contact</Link>}
       </TrackHeader>
-      <div className="max-w-4xl space-y-6">
-        <p className="hint">People who can help with your search: recruiters, hiring managers, referrers. You add them yourself; Job Hunter never imports contacts or messages anyone.</p>
-      <Flash ok={sp.ok} err={sp.err} />
-      {adding && (
-        <section aria-labelledby="add-h" className="card">
-          <h2 id="add-h">Add a contact</h2>
-          <form action={saveContactAction} className="space-y-3 mt-3">
-            <input type="hidden" name="back" value="/contacts?add=1" />
-            <ContactFields idPrefix="new" />
-            <div className="flex gap-2">
-              <SubmitButton className="btn btn-primary">Add contact</SubmitButton>
-              {page.rows.length > 0 && <Link href="/contacts" className="btn">Cancel</Link>}
-            </div>
-          </form>
-        </section>
-      )}
-      <form className="flex flex-wrap items-end gap-2" role="search">
-        <div className="flex-1 min-w-48">
-          <label htmlFor="q" className="label">Search</label>
-          <input id="q" name="q" type="search" defaultValue={q} maxLength={80} className="input w-full" placeholder="Name, company, role or email" />
-        </div>
-        <button className="btn">Search</button>
-        {q && <Link href="/contacts" className="btn">Clear</Link>}
-      </form>
-      {page.rows.length === 0 ? (
-        <p className="hint">{q ? "No contacts match." : "No contacts yet. Add one here, or from the People card on a job."}</p>
-      ) : (
-        <ul className="card divide-y divide-border !p-0">
-          {page.rows.map((c) => (
-            <li key={c.id} className="px-4 py-3">
-              <Link href={`/contacts/${c.id}`} className="link font-medium">{c.name}</Link>
-              {(c.title || c.company) && <span className="hint"> · {[c.title, c.company].filter(Boolean).join(", ")}</span>}
-              {c.how_we_know && <p className="hint text-sm">{c.how_we_know}</p>}
-            </li>
-          ))}
-        </ul>
-      )}
-      <Pager path="/contacts" param="c" older={page.older} newer={page.newer} current={sp} label="Contacts" />
+      <div className="space-y-5">
+        <p className="hint max-w-3xl">People who can help with your search: recruiters, hiring managers, and people who could refer you. Only you see them, and Job Hunter never messages anyone.</p>
+        <Flash ok={sp.ok} err={sp.err} />
+        {importing && (
+          <div className="max-w-3xl space-y-3">
+            <ImportContacts targets={targets.map(({ key, name }) => ({ key, name }))} />
+            {imported.map(([source, n]) => (
+              <details key={source} className="text-sm">
+                <summary className="cursor-pointer">Remove contacts imported from {SOURCE_LABEL[source]} ({n.toLocaleString("en-IN")})</summary>
+                <form action={removeImportedAction} className="card mt-2 space-y-3">
+                  <input type="hidden" name="source" value={source} />
+                  <input type="hidden" name="back" value="/contacts?import=1" />
+                  <p className="hint">People you put on a job, gave a task, or wrote notes about are kept.</p>
+                  <label className="flex items-start gap-2"><input type="checkbox" name="confirm" value="yes" required className="mt-1" /><span>Yes, remove them.</span></label>
+                  <SubmitButton className="btn btn-danger">Remove</SubmitButton>
+                </form>
+              </details>
+            ))}
+            {!empty && <Link href="/contacts" className="btn">Close</Link>}
+          </div>
+        )}
+        {adding && (
+          <section aria-labelledby="add-h" className="card max-w-3xl">
+            <h2 id="add-h">Add a contact</h2>
+            <form action={saveContactAction} className="space-y-3 mt-3">
+              <input type="hidden" name="back" value="/contacts?add=1" />
+              <ContactFields idPrefix="new" />
+              <div className="flex gap-2">
+                <SubmitButton className="btn btn-primary">Add contact</SubmitButton>
+                <Link href="/contacts" className="btn">Cancel</Link>
+              </div>
+            </form>
+          </section>
+        )}
+        {!empty && !importing && !adding && (
+          <>
+            <nav aria-label="Show contacts as" className="seg">
+              <Link href="/contacts?view=graph" aria-current={view === "graph" ? "page" : undefined}>Graph</Link>
+              <Link href="/contacts?view=table" aria-current={view === "table" ? "page" : undefined}>Table<span className="seg-count"> {counts.total.toLocaleString("en-IN")}</span></Link>
+            </nav>
+            {counts.noCompany > 0 && !noCompany && (
+              <p className="text-sm">{counts.noCompany.toLocaleString("en-IN")} {counts.noCompany === 1 ? "person has" : "people have"} no company, so they cannot be matched to a job. <Link href="/contacts?view=table&company=none" className="link">Set companies</Link></p>
+            )}
+            {view === "graph" && (paths.length === 0 ? (
+              <div className="card max-w-3xl space-y-3">
+                <p>There are no companies to show yet. They come from jobs you save and jobs matched to your profile.</p>
+                <Link href={profile ? "/hunt" : "/profile"} className="btn btn-primary">{profile ? "Find jobs" : "Set up your profile"}</Link>
+              </div>
+            ) : <ReferralGraph key={companyParam(sp.company)} paths={paths} profile={ask} initial={companyParam(sp.company)} />)}
+            {page && (
+              <>
+                <form className="flex flex-wrap items-end gap-2 max-w-3xl" role="search">
+                  <input type="hidden" name="view" value="table" />
+                  {noCompany && <input type="hidden" name="company" value="none" />}
+                  <div className="flex-1 min-w-48">
+                    <label htmlFor="q" className="label">Search{noCompany && " people with no company"}</label>
+                    <input id="q" name="q" type="search" defaultValue={q} maxLength={80} className="input w-full" placeholder="Name, company, role or email" />
+                  </div>
+                  <button className="btn">Search</button>
+                  {(q || noCompany) && <Link href="/contacts?view=table" className="btn">Show everyone</Link>}
+                </form>
+                {page.rows.length === 0 ? <p className="hint">{q ? "No contacts match." : noCompany ? "Everyone has a company." : "No contacts here."}</p>
+                  : <ContactsTable key={here} rows={page.rows} targets={targets} back={here} />}
+                <Pager path="/contacts" param="c" older={page.older} newer={page.newer} current={sp} label="Contacts" />
+              </>
+            )}
+          </>
+        )}
       </div>
     </section>
   );
