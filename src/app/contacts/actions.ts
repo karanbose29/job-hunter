@@ -5,6 +5,7 @@ import { UserError } from "@/lib/services/types";
 import {
   addPerson, addTask, deleteContact, deleteTask, removePerson, saveContact, setTaskDone, updatePerson, updateTask, type ContactInput,
 } from "@/lib/services/crm";
+import { importContacts, removeImported, tagContacts, type ImportResult } from "@/lib/services/referrals";
 
 async function ctx() {
   const { supabase, user } = await requireUser();
@@ -19,6 +20,7 @@ const back = (fd: FormData, fallback: string) => {
 const contactFields = (fd: FormData): Partial<ContactInput> => ({
   name: get(fd, "name"), company: get(fd, "company"), title: get(fd, "title"), email: get(fd, "email"),
   phone: get(fd, "phone"), profile_url: get(fd, "profile_url"), how_we_know: get(fd, "how_we_know"), notes: get(fd, "notes"),
+  relationship_strength: get(fd, "relationship_strength") || undefined,
 });
 
 // ---------- contacts ----------
@@ -38,6 +40,35 @@ export async function deleteContactAction(fd: FormData) {
     if (get(fd, "confirm") !== "yes") throw new UserError("Tick the box to confirm.");
     await deleteContact(c, get(fd, "id"));
   }, "/contacts");
+}
+
+/** One part of a file the candidate chose. The browser read it and sends only the rows they asked to import. */
+export async function importContactsAction(source: string, rows: unknown): Promise<{ ok: true; result: ImportResult } | { ok: false; error: string }> {
+  const c = await ctx();
+  try {
+    return { ok: true, result: await importContacts(c, source, rows) };
+  } catch (e) {
+    if (e instanceof UserError) return { ok: false, error: e.message };
+    console.error("[import contacts]", e instanceof Error ? e.message.slice(0, 200) : "unknown");
+    return { ok: false, error: "Something went wrong. Please try again; people already imported are not added twice." };
+  }
+}
+
+export async function removeImportedAction(fd: FormData) {
+  const c = await ctx();
+  let n = 0;
+  await runAction(back(fd, "/contacts"), () => `${n} imported ${n === 1 ? "contact" : "contacts"} removed.`, async () => {
+    if (get(fd, "confirm") !== "yes") throw new UserError("Tick the box to confirm.");
+    n = await removeImported(c, get(fd, "source"));
+  }, "/contacts?view=table");
+}
+
+export async function tagContactsAction(fd: FormData) {
+  const c = await ctx();
+  let n = 0;
+  await runAction(back(fd, "/contacts?view=table"), () => `${n} ${n === 1 ? "contact" : "contacts"} updated.`, async () => {
+    n = await tagContacts(c, fd.getAll("id").map(String), { company: get(fd, "company"), strength: get(fd, "strength") });
+  });
 }
 
 // ---------- people on a job ----------

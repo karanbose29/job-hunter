@@ -26,7 +26,7 @@ const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + 
  * The facts to mention: those the fit check found as evidence for this job, if any, otherwise
  * the first achievements. At most two, so messages stay short.
  */
-export function pickFacts(profile: ProfileData, evidenceIds: string[] = []): Fact[] {
+export function pickFacts(profile: Pick<ProfileData, "facts">, evidenceIds: string[] = []): Fact[] {
   const byId = new Map(profile.facts.map((f) => [f.id, f]));
   const fromCheck = [...new Set(evidenceIds)].map((id) => byId.get(id)).filter((f): f is Fact => !!f && f.kind !== "education");
   const pool = fromCheck.length ? fromCheck : profile.facts.filter((f) => f.kind === "achievement");

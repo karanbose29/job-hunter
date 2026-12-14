@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ContactFields } from "@/components/ContactFields";
 import { SubmitButton } from "@/components/SubmitButton";
 import { shortDate, todayInIndia } from "@/lib/dates";
-import { CONTACT_ROLES, REFERRAL_LABEL, REFERRAL_STATUSES, ROLE_LABEL, type Contact, type ContactRole, type Person, type ReferralStatus } from "@/lib/services/crm";
+import { CONTACT_ROLES, OPTIONS_MAX, REFERRAL_LABEL, REFERRAL_STATUSES, ROLE_LABEL, type Contact, type ContactRole, type Person, type ReferralStatus } from "@/lib/services/crm";
 import { addPersonAction, removePersonAction, updatePersonAction } from "@/app/contacts/actions";
 
 export function RoleSelect({ id, value }: { id: string; value?: ContactRole }) {
@@ -80,6 +80,7 @@ export function PeopleCard({ jobId, people, options, back }: {
               </div>
               <div><label htmlFor="pick-role" className="label">Role</label><RoleSelect id="pick-role" /></div>
               <SubmitButton className="btn text-sm">Add</SubmitButton>
+              {options.length >= OPTIONS_MAX && <p className="hint text-sm basis-full">People at this company come first. You have more contacts than fit here; the rest are on <Link href="/contacts?view=table" className="link">Contacts</Link>.</p>}
             </form>
           )}
           <form action={addPersonAction} className="space-y-2">

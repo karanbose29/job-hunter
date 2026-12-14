@@ -306,3 +306,50 @@ body:has(.checks-bar) .install-bar { display: none; } /* a draft profile has its
 
 /* iPhones zoom the page when a field's text is under 16px. */
 @media (pointer: coarse) { .input, .select, .textarea { font-size: 1rem; } }
+
+/* Contacts: the referral graph. Company = square, person = dot; closeness is also written beside every name in the panel. */
+.graph-page { display: grid; gap: 16px; align-items: start; }
+@media (min-width: 1000px) { .graph-page { grid-template-columns: minmax(0, 1fr) 380px; } .graph-panel { max-height: calc(min(72vh, 680px) + 32px); overflow-y: auto; } }
+.graph { position: relative; height: min(72vh, 680px); border: 1px solid var(--border); border-radius: 10px; background: var(--sheet); overflow: hidden; }
+.graph svg { display: block; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.graph svg:active { cursor: grabbing; }
+.graph text { font-size: 12px; text-anchor: middle; fill: var(--foreground); pointer-events: none; }
+.graph .graph-label { paint-order: stroke; stroke: var(--sheet); stroke-width: 3px; stroke-linejoin: round; }
+.graph-lines line { stroke: currentColor; stroke-opacity: 0.55; }
+.graph-s3 { color: var(--ok); }
+.graph-s2 { color: var(--warn); }
+.graph-s1 { color: var(--border-strong); }
+.graph-lines .graph-s1 line { stroke-dasharray: 4 4; }
+.graph-node { cursor: pointer; }
+.graph-contact circle + circle { fill: currentColor; stroke: var(--sheet); stroke-width: 2; }
+.graph-contact.graph-s1 circle + circle { fill: var(--surface); stroke: currentColor; }
+.graph-company rect { fill: var(--surface); stroke: var(--foreground); stroke-width: 1.5; }
+.graph-company.graph-unknown rect { stroke: var(--border-strong); }
+.graph-company > text { font-weight: 600; }
+.graph-you { cursor: grab; }
+.graph-you circle + circle { fill: var(--foreground); }
+.graph-you text { fill: var(--background); font-weight: 600; }
+.graph-picked rect, .graph-picked circle + circle { stroke: var(--accent) !important; stroke-width: 3; }
+.graph-zoom { position: absolute; top: 8px; right: 8px; display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.graph-zoom button { min-width: 36px; height: 36px; padding: 0 10px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.graph-zoom button:hover { background: var(--soft); }
+.graph-zoom button:focus-visible { outline-offset: -2px; }
+.graph-note { position: absolute; left: 10px; bottom: 8px; margin: 0; padding: 0 4px; font-size: 12px; color: var(--muted); background: var(--sheet); pointer-events: none; }
+.graph-key { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--secondary); }
+.graph-key li { display: flex; align-items: center; gap: 6px; }
+.graph-dot { width: 12px; height: 12px; border-radius: 999px; background: currentColor; }
+.graph-dot.graph-s1 { background: var(--surface); border: 1px solid currentColor; }
+.graph-square { width: 14px; height: 14px; border-radius: 3px; border: 1.5px solid var(--foreground); background: var(--surface); }
+.graph-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; width: 100%; min-height: 44px; padding: 8px 6px; text-align: left; border-radius: 6px; cursor: pointer; }
+.graph-row:hover { background: var(--soft); }
+.graph-row .hint { grid-column: 1 / -1; }
+.graph-panel h2:focus { outline: none; } /* focus is moved here for screen readers; it is not a control */
+@media (max-width: 999px) { .graph { height: min(58vh, 460px); } }
+@media (pointer: coarse) { .graph-zoom button { min-width: 44px; height: 44px; } }
+.contacts-tick { width: 1%; }
+.contacts-tick label { display: inline-flex; padding: 2px; }
+@media (max-width: 719px) {
+  .contacts-table tr { position: relative; padding-left: 40px; }
+  .contacts-table .contacts-tick { position: absolute; left: 0; top: 0; width: auto; padding: 0; }
+  .contacts-tick label { padding: 13px 14px; }
+}
