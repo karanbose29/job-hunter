@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { buildHandoffPackage, checkClaims, PACKAGE_VERSION, parseImportedResult, readFactIds, type HandoffRequest } from "@/lib/ai/handoff";
+import { buildHandoffPackage, checkClaims, PACKAGE_VERSION, parseImportedResult, readFactIds, sameWording, type HandoffRequest } from "@/lib/ai/handoff";
 import { draftProfileFromText } from "@/lib/cv/parse";
 
 const profile = draftProfileFromText(readFileSync("fixtures/synthetic-cv.txt", "utf8"), new Date("2026-12-10")).data;
@@ -115,6 +115,27 @@ describe("claim checks", () => {
   it("flags changed dates", () => {
     const checks = checkClaims("Product Analyst at Northwind Retail from 2015", [f("F7")?.id ?? "F7"], facts);
     expect(checks.some((c) => c.message.includes("2015"))).toBe(true);
+  });
+
+  it("takes the headline and total years as evidence for a cover letter, and for nothing more", () => {
+    const own = [{ id: "F1", kind: "experience" as const, text: "Ran monthly budgeting" }];
+    const about = { headline: "Founder & Managing Director | Product Manager", years: 17 };
+    const msgs = (text: string, a?: typeof about) => checkClaims(text, ["F1"], own, [], [], a).map((c) => c.message).join(" | ");
+    const letter = "I am a Founder and Managing Director with over 17 years of experience. I ran monthly budgeting.";
+    expect(msgs(letter)).toMatch(/17[^]*founder[^]*Managing Director/);
+    expect(msgs(letter, about)).toBe("");
+    // The same number for something else, another length, and a verb the title does not prove.
+    expect(msgs("I ran budgeting for 17 people.", about)).toMatch(/17/);
+    expect(msgs("I have 27 years of experience.", about)).toMatch(/27/);
+    expect(msgs("I manage budgeting.", about)).toMatch(/manage/);
+    expect(msgs("I ran budgeting at Globex with one improvement.", about)).toMatch(/improvement[^]*Globex/);
+  });
+
+  it("knows a line that was not reworded, in any script", () => {
+    expect(sameWording("Cut costs, by 10%.", "cut costs by 10%")).toBe(true);
+    expect(sameWording("Cut costs by 10%", "Cut costs by 12%")).toBe(false);
+    expect(sameWording("बिक्री बढ़ाई", "लागत घटाई")).toBe(false);
+    expect(sameWording("", "")).toBe(false);
   });
 
   it("blocks claims with no cited facts or facts that were not shared", () => {

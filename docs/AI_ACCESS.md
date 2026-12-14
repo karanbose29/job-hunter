@@ -8,7 +8,8 @@
 4. They paste the reply back. It must carry the `request_id` of a request in their own account for this job, and that request's profile version and job wording must still be current; otherwise they are asked to create a new request. Nothing from the page is trusted for this. Claims are checked only against the facts that request shared. Pasting the same reply twice creates no duplicates. A matching id shows which request a reply answers; it does not prove the AI used only those facts, so the checks below and the candidate's review still apply.
    We check each claim against the cited facts:
    - **Blocked**: cites no facts or facts that were not shared.
-   - **Check**: numbers, dates, responsibility words (led, managed, team of…), qualifications or names not in the cited facts.
+   - **Check**: numbers, dates, responsibility words (led, managed, team of…), qualifications or names not in the cited facts. In a cover letter, the approved headline and total years of experience also count as evidence ("17 years" only as a length of experience); CV lines must rest on their cited facts alone.
+   - Lines that read the same as the candidate's own fact are left out. If nothing else is in the reply, it is refused.
 5. The candidate accepts individual suggestions (blocked ones cannot be accepted) or edits the cover letter, then approves. Output is labelled as externally generated with the provider the candidate reported, never as verified.
 
 ## Route B: connector (MCP) — not built

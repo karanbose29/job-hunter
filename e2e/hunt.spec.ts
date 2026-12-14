@@ -132,7 +132,7 @@ test("with a connected key: runs left, batch results and clear failures", async 
   // One job whose provider call fails: it is saved, stays in the queue and can be prepared by hand.
   reply = { status: 422, json: { error: "Your AI provider rejected the key.", kind: "auth" } };
   await page.getByRole("button", { name: "Prepare Product Lead" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "rejected the key" })).toContainText("Check your AI key");
+  await expect(page.getByRole("alert").filter({ hasText: "rejected the key" })).toContainText("check your AI key");
   const saved = await client.from("jobs").select("id").eq("title", "Product Lead").single();
   expect(sent.at(-1)).toEqual({ jobId: saved.data!.id });
   await page.getByRole("link", { name: "Prepare it with your own AI app instead" }).click();

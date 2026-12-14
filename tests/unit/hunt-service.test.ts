@@ -153,6 +153,8 @@ describe("memory first", () => {
     expect(prompt).toContain("Q1: Do you have SQL experience?");
     expect(prompt).not.toContain("notice period?");
     expect(buildHuntPrompt(request, [])).not.toContain("SCREENING QUESTIONS");
+    expect(buildHuntPrompt(request, [])).toContain("Never return a line that reads the same as my fact");
+    expect(buildHuntPrompt(request, [])).toContain("a note of about 120 words to Acme Pay");
   });
 
   it("keeps drafted answers as inferred and never replaces a verified one", async () => {
@@ -409,6 +411,8 @@ describe("adapting a package", () => {
     const draft = { wording: { status: "draft" as const, content: { items: [line("F1", "Blocked", "block"), line("F1", "Warned", "warn")] } } };
     expect(reusableLines(draft, facts).map((l) => l.proposed)).toEqual(["Warned"]);
     expect(reusableLines(draft, [{ ...facts[0], text: "Cut onboarding time from 9 days to 6 days" }])).toEqual([]);
+    // A line an older package repeated word for word was never tailored, so it carries nothing over.
+    expect(reusableLines({ wording: { status: "draft", content: { items: [line("F1", facts[0].text)] } } }, facts)).toEqual([]);
     const { d } = adapt({}, donorOf({ wording: null }));
     await expect(adaptApplicationPackage(ctx, input, d)).rejects.toThrow(/Generate a fresh package/);
     expect(d.claimRun).not.toHaveBeenCalled();
