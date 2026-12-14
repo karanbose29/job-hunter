@@ -7,6 +7,7 @@ import {
   type ConfirmationAnswer,
 } from "@/lib/services/applications";
 import { UserError } from "@/lib/services/types";
+import { record } from "@/lib/usage";
 
 async function ctx() {
   const { supabase, user } = await requireUser();
@@ -28,13 +29,17 @@ export async function addJobAction(formData: FormData) {
       compensation: get("compensation"), description: get("description"),
     }, get("request_id"));
     jobId = job.id;
+    await record(c.userId, "job_saved", { from: "by_hand" });
   }, undefined, () => `/jobs/${jobId}`);
 }
 
 export async function moveStageAction(formData: FormData) {
   const c = await ctx();
-  await runAction(back(formData, "/track"), "Card moved.", () =>
-    moveStage(c, String(formData.get("application_id")), String(formData.get("stage")), String(formData.get("outcome") ?? ""), String(formData.get("note") ?? "")));
+  await runAction(back(formData, "/track"), "Card moved.", async () => {
+    const stage = String(formData.get("stage"));
+    await moveStage(c, String(formData.get("application_id")), stage, String(formData.get("outcome") ?? ""), String(formData.get("note") ?? ""));
+    if (stage === "applied") await record(c.userId, "marked_applied", { from: "track" });
+  });
 }
 
 export async function followedUpAction(formData: FormData) {
@@ -65,7 +70,9 @@ const fail = (e: unknown): Result => {
 /** The board's drag-and-drop and move menu call these directly, then refresh the page. */
 export async function moveCard(applicationId: string, stage: string, outcome?: string, note?: string): Promise<Result> {
   try {
-    await moveStage(await ctx(), applicationId, stage, outcome, note);
+    const c = await ctx();
+    await moveStage(c, applicationId, stage, outcome, note);
+    if (stage === "applied") await record(c.userId, "marked_applied", { from: "track" });
     revalidatePath("/track");
     return { ok: true };
   } catch (e) { return fail(e); }
@@ -116,6 +123,7 @@ export async function recordExternalOpenAction(applicationId: string, url: strin
   const c = await ctx();
   try {
     const safe = await recordExternalOpen(c, applicationId, url);
+    await record(c.userId, "employer_site_opened", {});
     revalidatePath("/track");
     return { ok: true, url: safe };
   } catch (e) {

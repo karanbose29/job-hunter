@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { sameOrigin } from "@/lib/same-origin";
 import { createClient } from "@/lib/supabase/server";
+import { failedAs, record } from "@/lib/usage";
 import { PROVIDERS } from "@/lib/ai/providers";
 import { adaptApplicationPackage, huntFailure, prepareApplicationPackage, runBatchHunt, setHostedAgreed, BATCH_MAX } from "@/lib/services/hunt";
 
@@ -44,17 +45,24 @@ export async function POST(req: Request) {
   }
 
   const ctx = { supabase, userId: data.user.id };
+  const how = !input.jobId ? "batch" : input.donorApplicationId ? "adapted" : "new";
+  // A single job either gives drafts or opens the copy-and-paste panel instead.
+  const recorded = async <T extends object>(r: T) => {
+    await record(ctx.userId, "draft_prepared", { how, result: "status" in r && r.status === "handoff" ? "by_hand" : "prepared" });
+    return json(r);
+  };
   try {
     if (input.agree) await setHostedAgreed(ctx, true);
     if (input.jobId && input.donorApplicationId) {
-      return json(await adaptApplicationPackage(ctx, { targetJobId: input.jobId, donorApplicationId: input.donorApplicationId, providerOverride: input.providerOverride, questions: input.questions }));
+      return recorded(await adaptApplicationPackage(ctx, { targetJobId: input.jobId, donorApplicationId: input.donorApplicationId, providerOverride: input.providerOverride, questions: input.questions }));
     }
     if (input.jobId) {
-      return json(await prepareApplicationPackage(ctx, { jobId: input.jobId, providerOverride: input.providerOverride, questions: input.questions }));
+      return recorded(await prepareApplicationPackage(ctx, { jobId: input.jobId, providerOverride: input.providerOverride, questions: input.questions }));
     }
-    return json(await runBatchHunt(ctx, { limit: input.batchLimit }));
+    return recorded(await runBatchHunt(ctx, { limit: input.batchLimit }));
   } catch (e) {
     const f = huntFailure(e);
+    await record(ctx.userId, "draft_prepared", { how, result: failedAs(f.status) });
     return json({ error: f.message, ...(f.extra ?? {}) }, f.status);
   }
 }

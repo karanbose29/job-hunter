@@ -1,14 +1,16 @@
 import Link from "next/link";
 import { hostedEnabled } from "@/lib/ai/hosted";
+import { usageEnabled } from "@/lib/usage";
 
 export const metadata = { title: "Privacy · Job Hunter" };
 
 export default function PrivacyPage() {
   const hosted = hostedEnabled();
+  const usage = usageEnabled();
   return (
     <article className="max-w-3xl space-y-4 text-sm leading-relaxed">
       <h1>Privacy notice</h1>
-      <p className="hint">Last updated {hosted ? "14" : "13"} December 2026</p>
+      <p className="hint">Last updated {hosted || usage ? "14" : "13"} December 2026</p>
 
       <h2>What we keep</h2>
       <ul className="list-disc pl-5 space-y-1">
@@ -72,6 +74,20 @@ export default function PrivacyPage() {
         IP address in memory for about an hour.
       </p>
 
+      {usage && (
+        <>
+          <h2 id="usage">How we see what works</h2>
+          <p>To learn which steps help and where people get stuck, we record a few steps in PostHog, a measurement service, on its servers in the EU (Frankfurt).</p>
+          <ul className="list-disc pl-5 space-y-1">
+            <li>What we record: which kind of page was opened (such as &ldquo;Hunt&rdquo;), and that a step happened: an account was created (and whether by email, Google or LinkedIn), a CV was read, a profile was approved, a job was saved or skipped, a draft was prepared or approved, an employer&apos;s site was opened, or an application was marked as applied, with whether it worked and when.</li>
+            <li>What we never put in it: your name, email address, CV, profile, drafts, answers, contacts, or the jobs and companies you look at.</li>
+            <li>Steps from one account are joined by a code, not your name or email address. The code still belongs to your account, but PostHog cannot tell whose it is. Visits without an account are counted, not followed.</li>
+            <li>It uses no cookies and runs no PostHog code in your browser. Our server sends the steps, so PostHog does not receive your IP address. To stop misuse, our server keeps your IP address in memory for about an hour. We do not record your screen.</li>
+            <li>PostHog keeps the steps for up to a year. If your browser sends a &ldquo;Do Not Track&rdquo; or &ldquo;Global Privacy Control&rdquo; signal, we record nothing.</li>
+          </ul>
+        </>
+      )}
+
       <h2>What we do not do</h2>
       <ul className="list-disc pl-5 space-y-1">
         <li>We do not sell your data, show ads, or share your data with employers or recruiters.</li>
@@ -85,6 +101,7 @@ export default function PrivacyPage() {
         <li><strong>Supabase</strong> stores the database, your CV files, sign-in and any AI key you connect, in Mumbai, India.</li>
         <li><strong>Vercel</strong> runs the website. Your requests pass through its servers, which may be outside India, and it keeps short-lived request logs. These can include the address of a page you open, which for a job you share or send carries its link, title and selected text.</li>
         {hosted && <li><strong>Google</strong> runs the AI that writes your drafts, only if you agree to use it, as described above.</li>}
+        {usage && <li><strong>PostHog</strong> receives the steps described under <a href="#usage" className="link">How we see what works</a>, in the EU.</li>}
         <li><strong>Your AI provider</strong>, only if you connect your own key, as described above.</li>
         <li><strong>Google</strong> and <strong>LinkedIn</strong>, only if you choose to sign in with them. They learn that you signed in to Job Hunter.</li>
         <li><strong>Resend</strong> sends account emails such as sign-up confirmation and password reset, and alert emails if you turn them on. It receives your email address and the email it sends, which for alerts includes the titles of your tasks and jobs.</li>

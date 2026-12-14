@@ -5,6 +5,7 @@ import { deleteJob, getJobWithApplication, moveStage, updateJob } from "@/lib/se
 import { approveDocument, createHandoffRequest, importExternalResult, runAssessment, setDocumentUsed } from "@/lib/services/documents";
 import { resetDraftMessage, saveDraftMessage } from "@/lib/services/prep";
 import { UserError } from "@/lib/services/types";
+import { record } from "@/lib/usage";
 
 async function ctx() {
   const { supabase, user } = await requireUser();
@@ -28,6 +29,7 @@ export async function createRequestAction(jobId: string, factIds: string[], incl
   const c = await ctx();
   try {
     const { request, text } = await createHandoffRequest(c, jobId, factIds, includeContact);
+    await record(c.userId, "request_copied", {});
     return { ok: true, id: request.id, text };
   } catch (e) {
     if (!(e instanceof UserError)) console.error(e);
@@ -42,6 +44,7 @@ export async function importAction(formData: FormData) {
   await runAction(backTo(formData, jobId), () => message, async () => {
     const outcome = await importExternalResult(c, jobId, String(formData.get("result") ?? ""), String(formData.get("provider") ?? ""));
     if (outcome === "already_imported") message = "This reply was already imported. Its drafts are below.";
+    else await record(c.userId, "reply_imported", {});
     // As after a Hunt Agent run: a Saved job with drafts to review is Ready. Cards further along stay where they are.
     const app = (await getJobWithApplication(c, jobId))?.application;
     if (app?.stage === "saved") await moveStage(c, app.id, "preparing");
@@ -57,6 +60,7 @@ export async function approveDocAction(formData: FormData) {
   await runAction(backTo(formData, jobId), () => message, async () => {
     const outcome = await approveDocument(c, String(formData.get("doc_id")), accepted, typeof edited === "string" ? edited : undefined);
     if (outcome === "needs_review") message = "Your edit was saved but raised new checks. Review them below, then approve again.";
+    else await record(c.userId, "draft_approved", { kind: typeof edited === "string" ? "letter" : "cv" });
   });
 }
 

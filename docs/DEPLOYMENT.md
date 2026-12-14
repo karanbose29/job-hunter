@@ -41,6 +41,8 @@ Email forwarding was removed on 13 Dec 2026, so `INBOUND_EMAIL_ENABLED` and `INB
 
 The landing page's match preview needs no new variables either: it is on with `JOB_SOURCES_ENABLED=1`, uses `CRON_SECRET` to read the company list, and needs migration `20261219100000_landing_preview.sql` first (without it, visitors get "We couldn't reach the job list"). The page's bring-your-own-key and Hunt Agent wording appears only when `BYOK_ENABLED=1`.
 
+`POSTHOG_PROJECT_KEY` turns on usage measurement in PostHog (docs/USAGE.md). Without it nothing is recorded and the privacy notice does not mention it. Set it for **Production** only, so previews and local runs are not counted.
+
 `CRON_SECRET` (Secret, Production) authorises Vercel's daily calls to `/api/cron/boards` and `/api/cron/alerts`; its SHA-256 hash is in `public.alert_cron_keys`. **Set since 12 Dec 2026.** It unlocks only the scheduled functions, never the whole database.
 
 ### Chrome extension

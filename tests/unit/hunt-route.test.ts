@@ -5,6 +5,8 @@ const getUser = vi.hoisted(() => vi.fn());
 const prepare = vi.hoisted(() => vi.fn());
 const adapt = vi.hoisted(() => vi.fn());
 const batch = vi.hoisted(() => vi.fn());
+const record = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/usage", async (original) => ({ ...(await original<typeof import("@/lib/usage")>()), record }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser } }) }));
 vi.mock("@/lib/services/hunt", async (original) => ({
   ...(await original<typeof import("@/lib/services/hunt")>()), prepareApplicationPackage: prepare, adaptApplicationPackage: adapt, runBatchHunt: batch,
@@ -47,6 +49,17 @@ describe("POST /api/hunt/prepare", () => {
     expect(adapt).toHaveBeenCalledTimes(1);
     expect(prepare).not.toHaveBeenCalled();
     expect(batch).not.toHaveBeenCalled();
+  });
+
+  it("counts how each preparation went, in fixed words only", async () => {
+    const donorApplicationId = "33333333-3333-4333-8333-333333333333";
+    prepare.mockResolvedValueOnce({ status: "prepared" }).mockResolvedValueOnce({ status: "handoff" }).mockRejectedValueOnce(new QuotaExceededError(5, 5, "2027-01-01")).mockRejectedValueOnce(new UserError("Job text that must stay here"));
+    adapt.mockResolvedValue({ status: "prepared" });
+    batch.mockResolvedValue({ processed: 2 });
+    for (let i = 0; i < 4; i++) await post({ jobId: JOB });
+    await post({ jobId: JOB, donorApplicationId });
+    await post({ batchLimit: 2 });
+    expect(record.mock.calls).toEqual([["new", "prepared"], ["new", "by_hand"], ["new", "limit"], ["new", "refused"], ["adapted", "prepared"], ["batch", "prepared"]].map(([how, result]) => [USER, "draft_prepared", { how, result }]));
   });
 
   it("refuses signed-out, cross-site and malformed calls before doing anything", async () => {

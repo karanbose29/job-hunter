@@ -5,6 +5,7 @@ import { clientIp, rateLimiter } from "@/lib/rate-limit";
 import { sameOrigin } from "@/lib/same-origin";
 import { previewMatches } from "@/lib/services/match-preview";
 import { sourcesEnabled } from "@/lib/services/sources";
+import { record } from "@/lib/usage";
 
 export const maxDuration = 30;
 
@@ -45,6 +46,7 @@ export async function POST(req: Request) {
   const unsafe = inspectCv(bytes, mime);
   if (unsafe) return json({ error: unsafe }, 415);
   const cv = await extractCvText(bytes, mime);
+  await record(null, "preview_tried", { result: cv.status === "parsed" ? "read" : "unreadable" });
   if (cv.status !== "parsed") {
     return json({ error: cv.status === "no_text" ? "There is no text in this file. It may be a scan: export your CV as a PDF from Word or Google Docs." : "We couldn't read this file. Try another format, such as PDF or .docx." }, 422);
   }

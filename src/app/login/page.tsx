@@ -7,6 +7,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { createClient } from "@/lib/supabase/server";
 import { PROVIDERS, enabledProviders, isProvider } from "@/lib/auth-providers";
 import { afterSignIn } from "@/lib/share";
+import { record } from "@/lib/usage";
 
 const creds = z.object({
   email: z.string().trim().email("Enter a valid email address."),
@@ -44,6 +45,8 @@ async function signUp(formData: FormData) {
     redirect(`/login?err=${encodeURIComponent("We just sent you an email. Please wait a minute before trying again.")}`);
   }
   if (error) redirect(`/login?err=${encodeURIComponent(error.message)}`);
+  // An address that already has an account comes back with no identities.
+  if (data.user?.identities?.length) await record(data.user.id, "account_created", { with: "email" });
   if (!data.session) redirect(`/login?ok=${encodeURIComponent("Check your email to confirm your account, then sign in.")}`);
   redirect("/profile");
 }

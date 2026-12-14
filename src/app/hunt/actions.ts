@@ -8,6 +8,7 @@ import { huntFailure, prepareApplicationPackage, resolveQuestions, runBatchHunt,
 import { cardIn, markApplied } from "@/lib/services/hunt-page";
 import { confirmInferredAnswer as confirmAnswer, listAnswers } from "@/lib/services/prep";
 import { dismissFound, saveFound } from "@/lib/services/sources";
+import { record } from "@/lib/usage";
 
 /**
  * Server actions for the Hunt page. Those its buttons call return results instead of redirecting,
@@ -94,8 +95,9 @@ export async function skipMatchAction(fd: FormData) {
   const c = await ctx();
   const jobId = id(fd, "job_id");
   await runAction(MATCHES, jobId ? "Archived. You can reopen it from Archive on Track." : "Skipped. You can show it again from Hidden on Jobs.", async () => {
-    if (!jobId) return dismissFound(c, id(fd, "found_id"), true);
-    await moveStage(c, await cardIn(c, jobId, "saved"), "closed", "withdrawn", "Skipped on the Hunt page");
+    if (!jobId) await dismissFound(c, id(fd, "found_id"), true);
+    else await moveStage(c, await cardIn(c, jobId, "saved"), "closed", "withdrawn", "Skipped on the Hunt page");
+    await record(c.userId, "match_skipped", {});
   });
 }
 
@@ -104,5 +106,6 @@ export async function markAppliedAction(fd: FormData) {
   const c = await ctx();
   await runAction("/hunt?view=ready", "Marked as applied. Find it in Applied on Track.", async () => {
     await markApplied(c, id(fd, "job_id"));
+    await record(c.userId, "marked_applied", { from: "hunt" });
   });
 }

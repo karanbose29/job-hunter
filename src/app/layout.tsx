@@ -5,10 +5,12 @@ import { AccountMenu } from "@/components/AccountMenu";
 import { InstallBar } from "@/components/InstallBar";
 import { Logo } from "@/components/Logo";
 import { MainNav } from "@/components/MainNav";
+import { PageSeen } from "@/components/PageSeen";
 import { INSTALL_SCRIPT } from "@/lib/install-script";
 import { sourcesEnabled } from "@/lib/services/sources";
 import { createClient } from "@/lib/supabase/server";
 import { THEME_SCRIPT } from "@/lib/theme";
+import { usageEnabled } from "@/lib/usage";
 import { signOutAction } from "./session-actions";
 import "./globals.css";
 
@@ -76,6 +78,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           </div>
         </footer>
         <InstallBar />
+        {usageEnabled() && <PageSeen />}
       </body>
     </html>
   );
