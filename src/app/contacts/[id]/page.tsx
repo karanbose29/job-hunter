@@ -23,7 +23,7 @@ export default async function ContactPage({ params, searchParams }: PageProps<"/
   return (
     <section className="space-y-6">
       <div>
-        <Link href="/contacts" className="link text-sm">← Contacts</Link>
+        <Link href="/contacts" className="link text-sm">← Referrals</Link>
         <h1>{c.name}</h1>
         {(c.title || c.company) && <p className="hint">{[c.title, c.company].filter(Boolean).join(", ")}</p>}
         <p className="flex flex-wrap gap-3 text-sm mt-1">

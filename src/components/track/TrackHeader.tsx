@@ -1,10 +1,10 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-type Tab = "board" | "list" | "tasks" | "contacts" | "archive";
-const TABS: [Tab, string][] = [["board", "Board"], ["list", "List"], ["tasks", "Tasks"], ["contacts", "Contacts"], ["archive", "Archive"]];
+type Tab = "board" | "list" | "tasks" | "archive";
+const TABS: [Tab, string][] = [["board", "Board"], ["list", "List"], ["tasks", "Tasks"], ["archive", "Archive"]];
 
-/** The bar at the top of Track. Tasks and Contacts keep their own addresses; the rest are views of /track. */
+/** The bar at the top of Track. Tasks keeps its own address; the rest are views of /track. */
 export function TrackHeader({ tab, tasks, sort = "", children }: {
   tab: Tab;
   /** Open tasks, shown beside the tab. */
@@ -13,7 +13,7 @@ export function TrackHeader({ tab, tasks, sort = "", children }: {
   sort?: string;
   children?: ReactNode;
 }) {
-  const href = (t: Tab) => (t === "tasks" || t === "contacts" ? `/${t}` : `/track?view=${t}${sort && `&sort=${sort}`}`);
+  const href = (t: Tab) => (t === "tasks" ? "/tasks" : `/track?view=${t}${sort && `&sort=${sort}`}`);
   return (
     <div className="track-bar">
       <h1>Track<span className="sr-only">: {TABS.find(([t]) => t === tab)![1]}</span></h1>

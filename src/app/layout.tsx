@@ -51,7 +51,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         <header className={signedIn ? "border-b border-border" : ""}>
           <nav aria-label="Main" className={`flex items-center min-h-[60px] px-4 ${signedIn ? "gap-3.5 sm:gap-8 sm:px-6" : `mx-auto ${width} py-2.5`}`}>
-            <Link href={signedIn ? "/hunt" : "/"} aria-label="Job Hunter, home" className="rounded-md"><Logo compact={signedIn} /></Link>
+            <Link href={signedIn ? "/hunt" : "/"} aria-label="Job Hunter, home" className={`rounded-md ${signedIn ? "max-[340px]:hidden" : ""}`}><Logo compact={signedIn} /></Link>
             {signedIn && <MainNav jobs={sourcesEnabled()} />}
             {signedIn && <AccountMenu initials={initials} name={name} email={email} signOut={signOutAction} />}
             {!signedIn && <Link href="/login" className="btn ml-auto">Sign in</Link>}

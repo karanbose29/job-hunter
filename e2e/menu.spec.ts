@@ -100,7 +100,7 @@ test("on a phone the top bar fits on one line and the menu stays on screen", asy
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 
-// Three places in the top bar; everything else is in the account menu, at every width.
+// The main places are in the top bar; everything else is in the account menu, at every width.
 test("the menus link every page, on wide screens and on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await signIn(page, await newUser());
@@ -110,9 +110,9 @@ test("the menus link every page, on wide screens and on a phone", async ({ page 
   const button = nav.getByRole("button", { name: "Your profile and account" });
   // Jobs is linked only while job discovery is on (JOB_SOURCES_ENABLED=1; off in CI).
   const discoveryOn = (await page.request.get("/sources", { maxRedirects: 0 })).status() === 200;
-  const places = ["Hunt", ...(discoveryOn ? ["Jobs"] : []), "Track"];
+  const places = ["Hunt", ...(discoveryOn ? ["Jobs"] : []), "Track", "Referrals"];
 
-  for (const width of [1280, 375]) {
+  for (const width of [1280, 375, 360]) {
     await test.step(`top bar at ${width}px`, async () => {
       await page.setViewportSize({ width, height: 812 });
       await expect(nav.getByRole("link")).toHaveText(["", ...places]); // the logo comes first
@@ -121,6 +121,15 @@ test("the menus link every page, on wide screens and on a phone", async ({ page 
       expect((await nav.boundingBox())!.height).toBeLessThan(70);
     });
   }
+
+  await test.step("the account button stays on screen on the narrowest phones", async () => {
+    for (const width of [360, 320]) {
+      await page.setViewportSize({ width, height: 812 });
+      await expect(button).toBeInViewport({ ratio: 1 });
+      await expect(nav.getByRole("link", { name: "Referrals", exact: true })).toBeInViewport({ ratio: 1 });
+    }
+    await page.setViewportSize({ width: 375, height: 812 });
+  });
 
   await test.step("the current place is marked", async () => {
     // Adding a job is part of Track. (Track itself sends a new user on to their profile.)

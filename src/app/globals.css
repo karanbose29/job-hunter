@@ -286,6 +286,8 @@ body:has(.checks-bar) .install-bar { display: none; } /* a draft profile has its
 /* Header */
 .logo-word { fill: light-dark(#0E0E10, #FFFFFF); } /* the two versions in the brand kit, nothing in between */
 .top-link { display: inline-flex; align-items: center; padding: 0 2px; border-block: 2px solid transparent; color: var(--secondary); font-weight: 500; white-space: nowrap; }
+/* Four places, the logo and the account button fit a 360px phone; below 340px the logo gives way, as Hunt is home. */
+@media (max-width: 400px) { .top-link { font-size: 14px; } }
 .top-link:hover { color: var(--foreground); }
 .top-link[aria-current] { color: var(--foreground); font-weight: 600; border-bottom-color: var(--foreground); }
 .theme-switch { display: flex; gap: 4px; margin: 4px; padding: 3px; border-radius: 8px; background: var(--soft); }
