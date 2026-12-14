@@ -61,14 +61,14 @@ export function addSkills(skills: string[], typed: string): string[] {
 }
 
 // Too common as ordinary words or initials to suggest just because the CV contains them.
-const NOT_FROM_CV = new Set(["R", "Go", "Excel", "Swift", "Spark", "Lean", "Events", "Policy", "Growth", "Investment", "React"]);
+export const AMBIGUOUS_SKILLS = new Set(["R", "Go", "Excel", "Swift", "Spark", "Lean", "Events", "Policy", "Growth", "Investment", "React"]);
 
 /** The words of a profile to look for skills in. */
 export const cvTextOf = (p: { headline: string; facts: { text: string }[] }) => [p.headline, ...p.facts.map((f) => f.text)].join("\n");
 
 /** Built-in tags the candidate's own CV text mentions and their list does not have yet. */
 export function skillsInCv(cvText: string): string[] {
-  return skillsIn(cvText, BUILT_IN_SKILLS.filter((s) => !NOT_FROM_CV.has(s)));
+  return skillsIn(cvText, BUILT_IN_SKILLS.filter((s) => !AMBIGUOUS_SKILLS.has(s)));
 }
 
 /** Built-in tags for the kind of work the candidate does or wants, closest area first. */

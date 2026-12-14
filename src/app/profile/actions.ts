@@ -8,6 +8,8 @@ import { splitSkills } from "@/lib/skills";
 import { approveDraft, saveDraft, startManualDraft, updatePreferences, updateSkills, uploadCv } from "@/lib/services/profile";
 import { recheckChannels, sourcesEnabled } from "@/lib/services/sources";
 import { UserError } from "@/lib/services/types";
+import { applyImprovement, previewImprovement, type ImprovePreview } from "@/lib/services/cv-improve";
+import { huntFailure, setHostedAgreed } from "@/lib/services/hunt";
 
 async function ctx() {
   const { supabase, user } = await requireUser();
@@ -90,6 +92,24 @@ export async function updateSkillsAction(skills: string[]): Promise<{ error?: st
   const c = await ctx();
   if (!Array.isArray(skills) || !skills.every((s) => typeof s === "string")) return { error: "Those skills could not be read." };
   return changeInPlace(() => updateSkills(c, skills));
+}
+
+/** Show what Improve CV would change. Saves nothing. `agree`: the candidate just agreed to use Job Hunter's AI. */
+export async function previewImprovementAction(input: unknown, opts: { useAi: boolean; agree?: boolean }): Promise<{ ok: true; preview: ImprovePreview } | { ok: false; status: number; message: string }> {
+  const c = await ctx();
+  try {
+    if (opts?.agree === true) await setHostedAgreed(c, true);
+    return { ok: true, preview: await previewImprovement(c, input, opts?.useAi === true) };
+  } catch (e) {
+    const { status, message } = huntFailure(e);
+    return { ok: false, status, message };
+  }
+}
+
+/** Save the changes the candidate chose in Improve CV as a new approved version. */
+export async function applyImprovementAction(input: unknown, choice: unknown): Promise<{ error?: string }> {
+  const c = await ctx();
+  return changeInPlace(() => applyImprovement(c, input, choice));
 }
 
 export async function saveDraftAction(formData: FormData) {

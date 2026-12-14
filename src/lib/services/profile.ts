@@ -232,6 +232,19 @@ export async function updateSkills(ctx: Ctx, skills: string[]): Promise<{ change
   return { changed };
 }
 
+/**
+ * Replace the CV part of the approved profile with one the candidate has just reviewed. Refused if
+ * the profile changed since `baseId`, the version they reviewed it against.
+ */
+export async function updateCvData(ctx: Ctx, baseId: string, change: (current: ProfileData) => ProfileData): Promise<{ changed: boolean }> {
+  const changed = await approveChange(ctx, (approved) => {
+    if (approved.id !== baseId) throw new UserError("Your profile changed since you looked at these changes. Reload this page and try again.");
+    const data = change(approved.data);
+    return JSON.stringify(data) === JSON.stringify(approved.data) ? null : { data };
+  });
+  return { changed };
+}
+
 export async function getAccount(ctx: Ctx) {
   const data = maybe(await ctx.supabase.from("accounts").select("trial_started_at, created_at").eq("user_id", ctx.userId).maybeSingle(), "load account");
   return data as { trial_started_at: string | null; created_at: string } | null;

@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildHandoffPackage, normText, sameWording, tenseRules, type HandoffRequest, type ImportedResult } from "@/lib/ai/handoff";
-import { ByokConfigurationError, ByokProviderError, runByokCompletion, runHostedCompletion } from "@/lib/ai/byok-router";
+import { ByokConfigurationError, ByokProviderError, runByokCompletion, runHostedCompletion, type ByokCompletion } from "@/lib/ai/byok-router";
 import { HOSTED, hostedEnabled } from "@/lib/ai/hosted";
 import type { Provider } from "@/lib/ai/providers";
 import { extractRequirements } from "@/lib/fit/assess";
@@ -243,6 +243,9 @@ export function pickEngine(connections: AiConnection[], hosted: boolean, overrid
   return hosted && !override ? { kind: "hosted", ...HOSTED } : null;
 }
 
+/** The AI this candidate's drafts use now, or null when there is none. */
+export const currentEngine = (ctx: Ctx, deps: HuntDeps = {}) => engineFor(ctx, withDefaults(deps));
+
 const engineFor = async (ctx: Ctx, d: Deps, override?: Provider) =>
   pickEngine(d.enabled() ? await d.listAiConnections(ctx) : [], d.hosted(), override);
 
@@ -349,9 +352,14 @@ type Run = {
 
 const HOSTED_BUSY = "Job Hunter's AI is busy right now. Try again in a few minutes.";
 
-/** Count the run, call the provider, save its drafts for review. The run is handed back if any of that fails. */
-async function draft(ctx: Ctx, d: Deps, deps: HuntDeps, run: Run): Promise<PackageResult> {
-  const { jobId, engine, asked, factIds, cost, adaptedFrom } = run;
+type Prompts = { systemPrompt: string; userPrompt: string; maxTokens?: number; noThinking?: boolean };
+
+/**
+ * Count a run, then do `work` with the provider. The run is handed back if any of it fails, and a
+ * provider failure becomes a HuntUpstreamError that is safe to show.
+ */
+export async function countedRun<T>(ctx: Ctx, engine: Engine, cost: number, deps: HuntDeps, work: (complete: (p: Prompts) => Promise<ByokCompletion>) => Promise<T>): Promise<{ claim: HostedClaim; value: T }> {
+  const d = withDefaults(deps);
   const hosted = engine.kind === "hosted";
   const claim: HostedClaim = hosted ? await d.claimHosted(ctx.userId, cost) : await d.claimRun(ctx.userId, cost);
   if (!claim.ok && claim.reason === "consent") throw new ConsentNeededError();
@@ -362,23 +370,10 @@ async function draft(ctx: Ctx, d: Deps, deps: HuntDeps, run: Run): Promise<Packa
   // On Job Hunter's key the month can also end on its limit of calls, with part of the allowance left.
   if (!claim.ok) throw new QuotaExceededError(hosted && claim.runs + cost <= claim.cap ? claim.cap : claim.runs, claim.cap, quotaState({ monthly_agent_runs: claim.runs, quota_period_start: claim.period_start }).resetsAt, cost);
 
-  let documents: ImportOutcome;
-  let drafted: { question: string; answer: string; fact_ids: string[] }[];
-  let model: string;
   try {
-    const { request } = await d.createHandoffRequest(ctx, jobId, factIds, false);
-    const prompts = { systemPrompt: HUNT_SYSTEM_PROMPT, userPrompt: run.prompt(request) };
-    const reply = hosted ? await d.completeHosted(prompts)
-      : await d.complete({ userId: ctx.userId, provider: engine.provider, model: engine.model, ...prompts }, { anon: deps.anon, cronSecret: deps.cronSecret });
-    if (!reply.parsed.ok) throw new HuntUpstreamError(`${hosted ? "The AI" : "Your AI provider"}'s reply could not be used: ${reply.parsed.error}`, "bad_response", hosted);
-    model = reply.model;
-    // The reply is tied to the request made for it, whatever request_id the model copied.
-    const value = { ...run.result(reply.parsed.value), request_id: request.id };
-    documents = await d.importExternalResult(ctx, jobId, JSON.stringify(value), engine.provider, { ...(hosted ? { hosted: true } : { ownKey: true }), ...(adaptedFrom ? { adaptedFrom } : {}) });
-    const clean = factLabelCleaner(request);
-    const wanted = new Map(asked.fresh.map((q) => [questionKey(q), q]));
-    drafted = value.answers.filter((a) => wanted.has(questionKey(a.question)))
-      .map((a) => ({ question: wanted.get(questionKey(a.question))!, answer: clean(a.answer), fact_ids: a.fact_ids.filter((id) => factIds.includes(id)) }));
+    const value = await work((prompts) => (hosted ? d.completeHosted(prompts)
+      : d.complete({ userId: ctx.userId, provider: engine.provider, model: engine.model, ...prompts }, { anon: deps.anon, cronSecret: deps.cronSecret })));
+    return { claim, value };
   } catch (e) {
     await (hosted ? d.releaseHosted : d.releaseRun)(ctx.userId, claim.period_start, cost);
     if (hosted && (e instanceof ByokProviderError || e instanceof ByokConfigurationError)) {
@@ -392,6 +387,25 @@ async function draft(ctx: Ctx, d: Deps, deps: HuntDeps, run: Run): Promise<Packa
     if (e instanceof ByokConfigurationError) throw new HuntUpstreamError(e.message, "configuration");
     throw e;
   }
+}
+
+/** Count the run, call the provider, save its drafts for review. */
+async function draft(ctx: Ctx, d: Deps, deps: HuntDeps, run: Run): Promise<PackageResult> {
+  const { jobId, engine, asked, factIds, cost, adaptedFrom } = run;
+  const hosted = engine.kind === "hosted";
+  const { claim, value: { documents, drafted, model } } = await countedRun(ctx, engine, cost, deps, async (complete) => {
+    const { request } = await d.createHandoffRequest(ctx, jobId, factIds, false);
+    const reply = await complete({ systemPrompt: HUNT_SYSTEM_PROMPT, userPrompt: run.prompt(request) });
+    if (!reply.parsed.ok) throw new HuntUpstreamError(`${hosted ? "The AI" : "Your AI provider"}'s reply could not be used: ${reply.parsed.error}`, "bad_response", hosted);
+    // The reply is tied to the request made for it, whatever request_id the model copied.
+    const value = { ...run.result(reply.parsed.value), request_id: request.id };
+    const documents = await d.importExternalResult(ctx, jobId, JSON.stringify(value), engine.provider, { ...(hosted ? { hosted: true } : { ownKey: true }), ...(adaptedFrom ? { adaptedFrom } : {}) });
+    const clean = factLabelCleaner(request);
+    const wanted = new Map(asked.fresh.map((q) => [questionKey(q), q]));
+    const drafted = value.answers.filter((a) => wanted.has(questionKey(a.question)))
+      .map((a) => ({ question: wanted.get(questionKey(a.question))!, answer: clean(a.answer), fact_ids: a.fact_ids.filter((id) => factIds.includes(id)) }));
+    return { documents, drafted, model: reply.model };
+  });
 
   // Drafted answers never replace a saved one; the candidate confirms each before it counts as theirs.
   let added = 0;
