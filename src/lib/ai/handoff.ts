@@ -156,6 +156,13 @@ const sameDuty = (word: string, support: string) => SAME_DUTY.some(([w, forms]) 
 
 // How far work reached. A job ad is full of these, so they slip into rewordings easily.
 const SCOPE = /\b(cross[- ]functional\w*|cross[- ]team|global\w*|international\w*|multi[- ](?:site|country|region\w*|national)|regional\w*|enterprise(?:[- ](?:wide|level|grade|scale))?|(?:company|organi[sz]ation)[- ]wide|large[- ]scale|high[- ]volume|end[- ]to[- ]end|executive[- ]level|c[- ](?:level|suite)|board[- ]level|strategic\w*|(?:client|customer)[- ]facing)\b/gi;
+/** Other ways a fact may state the same result: "Reduced delays" supports "Cut delays". */
+const SAME_RESULT: [RegExp, RegExp][] = [
+  [/^(?:cut|cutting|reduc\w*)$/, /\b(?:cut|cutting(?!-edge)|reduc\w*|lowered|decreas\w*)\b/i],
+  [/^(?:increas\w*|boost\w*|grew|grow\w*)$/, /\b(?:increas\w*|boost\w*|grew|grow\w*|raised)\b/i],
+];
+const sameResult = (word: string, support: string) => SAME_RESULT.some(([w, f]) => w.test(word) && f.test(support));
+
 const spaced = (s: string) => s.toLowerCase().replace(/[-‐‑–]/g, " ").replace(/\s+/g, " ");
 
 /**
@@ -165,7 +172,7 @@ const spaced = (s: string) => s.toLowerCase().replace(/[-‐‑–]/g, " ").repl
  */
 function withoutEmployerNeeds(text: string, employer?: string): string {
   if (!employer?.trim()) return text;
-  const name = employer.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const name = `(?:${employer.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}|(?:this|the|your) (?:role|position|job|team))`;
   const need = "(?:['’]s)?\\s+(?:is\\s+|clearly\\s+)?(?:needs?|needing|requires?|requirements?|looking|seeks?|seeking|wants?|search|focus|goals?|hiring)\\b";
   return text.replace(new RegExp(`\\b${name}${need}[^.!?\\n]*?(?=\\b(?:I|my|me)\\b|[.!?\\n]|$)`, "giu"), " ");
 }
@@ -209,6 +216,12 @@ export function sameWording(a: string, b: string): boolean {
   return words(a) !== "" && words(a) === words(b);
 }
 
+const JOINING = /\b(?:using|utili[sz]ing|through|by|via|with|and|a|an|the)\b/g;
+/** Whether a rewording changes nothing but capitals, punctuation and joining words ("through" for "using"). */
+export function barelyReworded(a: string, b: string): boolean {
+  return sameWording(a, b) || sameWording(a.toLowerCase().replace(JOINING, " "), b.toLowerCase().replace(JOINING, " "));
+}
+
 /**
  * The AI app says which line of the candidate's it is rewording. Check that the line
  * really is (part of) one of the facts it cites, so the "replaces" text can be trusted.
@@ -240,10 +253,26 @@ export function checkTense(original: string, proposed: string): ClaimCheck[] {
 
 const AIMS = "protect|improve|detect|ensure|drive|track|increase|reduce|boost|enhance|strengthen|support|enable|maximi[sz]e|minimi[sz]e|accelerate|prevent|mitigate|deliver|achieve|optimi[sz]e|grow|retain|maintain|secure|safeguard|streamline|identify|monitor|meet|exceed|resolve|eliminate|save|expand|scale|transform|inform|influence|foster|promote|uncover|anticipate|predict";
 // "to protect revenue", and what follows on from it: "to find issues and detect risks".
-const AIM = new RegExp(`\\b(?:to|and)\\s+(?:(?:help|better|proactively|further)\\s+)?(${AIMS})\\s+[^,.;]+?(?=\\s+(?:and|to)\\s+(?:${AIMS})\\b|[,.;]|$)`, "gi");
+const AIM = new RegExp(`\\b(?:to|and)\\s+(?:(?:help|better|proactively|further)\\s+)?(${AIMS})\\s+[^,.;\\n]+?(?=\\s+(?:and|to)\\s+(?:${AIMS})\\b|[,.;\\n]|$)`, "gi");
 // "and" goes on from a purpose only after one: "ran billing and delivered training" is work, not an aim.
-const AIM_BEFORE = new RegExp(`\\bto\\s+(?:${AIMS})\\b[^.;]*$`, "i");
+const AIM_BEFORE = new RegExp(`\\bto\\s+(?:${AIMS})\\b[^.;\\n]*$`, "i");
 const AIMING = /,\s*(?:and\s+|thereby\s+|thus\s+)?((?:protect|improv|detect|ensur|driv|increas|reduc|boost|enhanc|strengthen|enabl|maximi[sz]|minimi[sz]|accelerat|prevent|mitigat|achiev|optimi[sz]|retain|safeguard|streamlin|eliminat)ing)\s+[^,.;]+/gi;
+
+/** Sentences that look ahead ("I would welcome the chance to support your team") claim nothing yet. */
+const LOOKING_AHEAD = /\b(?:would|will|can|could|look forward|eager|ready|excited|keen|hope|happy|glad|welcome|opportunity|chance|want|aim)\b/i;
+const PAST_OF: Record<string, string> = { lead: "led", drive: "drove", run: "ran", build: "built", write: "wrote", hold: "held", oversee: "oversaw", teach: "taught", make: "made", grow: "grew" };
+const pastForms = (v: string) => [PAST_OF[v], `${v}ed`, `${v}d`, v.replace(/y$/, "ied"), `${v}${v.slice(-1)}ed`].filter((x) => x && x !== v);
+
+/** A letter's own sentences: purposes its facts do not state, and finished work told as current ("I develop" for "Developed"). */
+export function checkLetter(text: string, factIds: string[], facts: Fact[], employer?: string): ClaimCheck[] {
+  const mine = withoutEmployerNeeds(text, employer).split(/(?<=[.!?])\s+|\n+/).filter((s) => /\b(?:I|my)\b/i.test(s) && !LOOKING_AHEAD.test(s));
+  const checks = checkAims(mine.join("\n"), factIds, facts);
+  const opens = new Set(facts.filter((f) => factIds.includes(f.id)).flatMap((f) => /^[^\p{L}]*(\p{L}+)(?:\s+and\s+(\p{L}+))?/u.exec(f.text)?.slice(1).filter(Boolean).map((w) => w.toLowerCase()) ?? []));
+  const current = mine.flatMap((s) => [...s.matchAll(/\bI\s+(?:(?:currently|also|now|regularly)\s+)?([a-z]+)(?:\s+and\s+([a-z]+))?/g)].flatMap((m) => [m[1], m[2]].filter(Boolean)));
+  const wrong = [...new Set(current)].filter((v) => PRESENT.has(v) && !opens.has(v) && pastForms(v).some((p) => opens.has(p)));
+  if (wrong.length) checks.push({ severity: "warn", message: `Your facts describe this as past work, but the letter reads as if you still do it: ${wrong.map((v) => `"I ${v}"`).join(", ")}.` });
+  return checks;
+}
 
 /** A purpose or result added to a CV line ("to protect revenue"), usually from the job ad, that its own facts do not state. */
 export function checkAims(proposed: string, factIds: string[], facts: Fact[]): ClaimCheck[] {
@@ -302,7 +331,7 @@ export function checkClaims(
   if (inflation.length) checks.push({ severity: "warn", message: `Responsibility words not in the cited facts: ${inflation.join(", ")}. Check it does not overstate your role.` });
 
   const outcomes = [...new Set((own.match(OUTCOME) ?? []).map((w) => w.toLowerCase()))]
-    .filter((w) => !supportLower.includes(stem(w)));
+    .filter((w) => !supportLower.includes(stem(w)) && !sameResult(w, support));
   if (outcomes.length) checks.push({ severity: "warn", message: `Results not in the cited facts: ${outcomes.join(", ")}. Only keep them if you can back them up.` });
 
   // A CV line describes one piece of work, so its own facts must say how far it reached: a skill tag or
@@ -326,6 +355,8 @@ export function checkClaims(
   const names = [...new Set(
     (text.match(/(?<![.!?]\s|^)\b[A-Z](?:[a-zA-Z0-9&+#-]|\.(?=[a-zA-Z0-9])){2,}(?:\s+[A-Z](?:[a-zA-Z0-9&+#-]|\.(?=[a-zA-Z0-9])){2,})*/g) ?? [])
       .map((n) => n.replace(/[.,;:]+$/, ""))
+      // "KPIs" is the "KPI" in a fact.
+      .filter((n) => !(/^[A-Z]{2,}s$/.test(n) && supportLower.includes(n.slice(0, -1).toLowerCase())))
       .filter((n) => !supportLower.includes(n.toLowerCase()) && !inHeadline(n) && !allowed.includes(n.toLowerCase())),
   )];
   if (names.length) checks.push({ severity: "warn", message: `Names not in the cited facts: ${names.slice(0, 8).join(", ")}. Make sure these are true for you.` });

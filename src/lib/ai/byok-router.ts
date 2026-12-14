@@ -65,7 +65,7 @@ function failureFor(status: number, body: string): ByokFailure {
 }
 
 type Built = { url: string; init: RequestInit };
-type Prompt = { systemPrompt: string; userPrompt: string; jsonSchema?: Record<string, unknown>; maxTokens: number; json: boolean };
+type Prompt = { systemPrompt: string; userPrompt: string; jsonSchema?: Record<string, unknown>; maxTokens: number; json: boolean; thinkingLevel?: string };
 
 /** The HTTP request for one provider. Keys go in headers only, never in the URL. */
 export function buildRequest(provider: Provider, model: string, apiKey: string, p: Prompt): Built {
@@ -82,6 +82,7 @@ export function buildRequest(provider: Provider, model: string, apiKey: string, 
             contents: [{ role: "user", parts: [{ text: p.userPrompt }] }],
             generationConfig: {
               maxOutputTokens: p.maxTokens,
+              ...(p.thinkingLevel ? { thinkingConfig: { thinkingLevel: p.thinkingLevel } } : {}),
               ...(p.json ? { responseMimeType: "application/json" } : {}),
               ...(p.json && p.jsonSchema ? { responseJsonSchema: p.jsonSchema } : {}),
             },
@@ -239,6 +240,8 @@ type CompletionInput = {
   jsonSchema?: Record<string, unknown>;
   timeoutMs?: number;
   maxTokens?: number;
+  /** Gemini only: how much the model reasons first. Left to the model when not set. */
+  thinkingLevel?: string;
 };
 
 /**
@@ -255,13 +258,13 @@ export async function runByokCompletion(input: CompletionInput & { userId: strin
 export async function runHostedCompletion(input: Pick<CompletionInput, "systemPrompt" | "userPrompt">, deps: Pick<ByokDeps, "fetcher"> = {}): Promise<ByokCompletion> {
   const key = hostedEnabled() ? hostedKey() : null;
   if (!key) throw new ByokConfigurationError("Job Hunter's AI is not set up.");
-  return complete({ ...input, provider: HOSTED.provider }, HOSTED.model, key, deps);
+  return complete({ ...input, provider: HOSTED.provider, thinkingLevel: HOSTED.thinkingLevel, maxTokens: HOSTED.maxTokens, timeoutMs: HOSTED.timeoutMs }, HOSTED.model, key, deps);
 }
 
 async function complete(input: CompletionInput, model: string, apiKey: string, deps: ByokDeps): Promise<ByokCompletion> {
   const built = buildRequest(input.provider, model, apiKey, {
     systemPrompt: input.systemPrompt, userPrompt: input.userPrompt, jsonSchema: input.jsonSchema,
-    maxTokens: input.maxTokens ?? 8000, json: true,
+    maxTokens: input.maxTokens ?? 8000, json: true, thinkingLevel: input.thinkingLevel,
   });
   const reply = await sendWithRetry(input.provider, built, apiKey, input.timeoutMs ?? 25_000, deps.fetcher ?? fetch);
   if (!reply.text.trim()) throw new ByokProviderError("bad_response", 200, "empty reply");

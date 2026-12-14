@@ -1,6 +1,6 @@
 /** Claim checks on wording as a model really writes it: no false alarms, and nothing borrowed from the job ad. Synthetic data only. */
 import { describe, expect, it } from "vitest";
-import { checkAims, checkClaims, checkTense, withoutFactLabels, type HandoffRequest } from "@/lib/ai/handoff";
+import { barelyReworded, checkAims, checkClaims, checkLetter, checkTense, withoutFactLabels, type HandoffRequest } from "@/lib/ai/handoff";
 import type { Fact } from "@/lib/profile";
 import { buildHuntPrompt } from "@/lib/services/hunt";
 
@@ -122,5 +122,38 @@ describe("purposes and results added to a CV line", () => {
     expect(aims("Ran training", "Ran training and support for new starters to the team")).toBe("");
     expect(aims("Reduced delays through coaching", "Change rotas and deliver coaching to reduce delays")).toBe("");
     expect(aims("Reported to clients", "Reported to clients every week")).toBe("");
+  });
+});
+
+describe("true wording that used to be flagged", () => {
+  it("accepts another word for the same result, and a plural of the same initials", () => {
+    expect(said("Reduced refund delays by 8%", "Cut refund delays by 8%")).toBe("");
+    expect(said("Grew sign-ups by 8%", "Increased sign-ups by 8%")).toBe("");
+    expect(said("Own KPI reviews", "Run reviews of KPIs")).toBe("");
+    expect(said("Built cutting-edge tools", "Reduced costs with tools")).toMatch(/Results.*reduced/);
+    expect(said("Reduced refund delays by 8%", "Increased refunds by 8%")).toMatch(/Results.*increased/);
+  });
+  it("leaves the role's needs out of the candidate's claims", () => {
+    expect(said("Ran sprint planning", "This role requires a person to lead global programs and improve margins. I ran sprint planning.", { employer: "Acme Pay" })).toBe("");
+  });
+});
+
+it("a joining word is not a rewording", () => {
+  expect(barelyReworded("Drive sign-ups through reviews and coaching.", "Drive sign-ups using reviews, coaching")).toBe(true);
+  expect(barelyReworded("Drive sign-ups through reviews", "Raise sign-ups through reviews")).toBe(false);
+  expect(barelyReworded("Built with and by", "Built")).toBe(true);
+});
+
+describe("a letter's own sentences", () => {
+  const facts = [{ id: "F1", kind: "achievement", text: "Developed and implemented rota templates" }, { id: "F2", kind: "achievement", text: "Run weekly reviews" }] as Fact[];
+  const letter = (t: string) => checkLetter(t, ["F1", "F2"], facts, "Acme Pay").map((c) => c.message).join(" | ");
+  it("flag finished work told as current, and purposes from the job ad", () => {
+    expect(letter("I develop and implement rota templates.")).toMatch(/still do it: "I develop", "I implement"/);
+    expect(letter("I run weekly reviews to ensure data-driven growth and track tight targets.")).toMatch(/"to ensure data-driven growth", "track tight targets"/);
+  });
+  it("are left alone when true, about the employer, or looking ahead", () => {
+    expect(letter("I developed rota templates and I run weekly reviews.")).toBe("");
+    expect(letter("Acme Pay needs someone to improve margins. This role exists to protect revenue.")).toBe("");
+    expect(letter("I would welcome the chance to support your team and improve reviews.")).toBe("");
   });
 });

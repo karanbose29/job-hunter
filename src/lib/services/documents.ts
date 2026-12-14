@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { assessFit, type Assessment } from "@/lib/fit/assess";
-import { buildHandoffPackage, checkAims, checkClaims, checkOriginal, checkTense, normText, PACKAGE_VERSION, parseImportedResult, sameWording, withoutFactLabels, type ClaimCheck, type HandoffRequest } from "@/lib/ai/handoff";
+import { barelyReworded, buildHandoffPackage, checkAims, checkClaims, checkLetter, checkOriginal, checkTense, normText, PACKAGE_VERSION, parseImportedResult, withoutFactLabels, type ClaimCheck, type HandoffRequest } from "@/lib/ai/handoff";
 import { profileDataSchema } from "@/lib/profile";
 import { aiSource, HOSTED_SUFFIX, OWN_KEY_SUFFIX } from "@/lib/ai/provenance";
 import { getApprovedProfile } from "./profile";
@@ -150,10 +150,10 @@ export async function importExternalResult(ctx: Ctx, jobId: string, raw: string,
     reported_provider: reportedProvider, handoff_request_id: req.id,
   };
   const rows = [];
-  // A line that reads the same as the candidate's own is not a suggestion, so it is left out.
+  // A line that reads the same as the candidate's own is not a suggestion, so it is left out. Nor is one that only swaps a joining word.
   const clean = factLabelCleaner(req);
   const suggestions = parsed.value.suggestions.map((s) => ({ ...s, proposed: clean(s.proposed) })).filter((s) => s.proposed);
-  const changed = suggestions.filter((s) => ![s.original, ...shared.filter((f) => s.fact_ids.includes(f.id)).map((f) => f.text)].some((t) => sameWording(t, s.proposed)));
+  const changed = suggestions.filter((s) => ![s.original, ...shared.filter((f) => s.fact_ids.includes(f.id)).map((f) => f.text)].some((t) => barelyReworded(t, s.proposed)));
   if (!changed.length && !parsed.value.cover_letter) throw new UserError("This reply leaves your wording as it is, so there is nothing to review. Ask your AI app to reword the lines for this job.");
   if (changed.length) {
     const items: DocItem[] = changed.map((s) => ({
@@ -165,7 +165,7 @@ export async function importExternalResult(ctx: Ctx, jobId: string, raw: string,
   }
   const cl = parsed.value.cover_letter && { ...parsed.value.cover_letter, text: clean(parsed.value.cover_letter.text) };
   if (cl) {
-    const checks = [...checkClaims(cl.text, cl.fact_ids, shared, skills, jobNames, { headline: req.profile_header.headline, years: req.profile_header.years_experience, employer: snap.company }), ...earlierCompanyCheck(cl.text, opts.adaptedFrom, snap.company, shared)];
+    const checks = [...checkClaims(cl.text, cl.fact_ids, shared, skills, jobNames, { headline: req.profile_header.headline, years: req.profile_header.years_experience, employer: snap.company }), ...checkLetter(cl.text, cl.fact_ids, shared, snap.company), ...earlierCompanyCheck(cl.text, opts.adaptedFrom, snap.company, shared)];
     rows.push({ ...base, kind: "cover_letter", content: { ...common, text: cl.text, fact_ids: cl.fact_ids, checks, sources: sourcesFor(cl.fact_ids) }, claim_checks: checks });
   }
   // One insert for all drafts: either all are saved or none. A replay hits the one-per-request rule.
@@ -195,7 +195,7 @@ async function recheckLetter(ctx: Ctx, doc: DocumentVersion, text: string, factI
   const sharedIds = doc.content.binding?.shared_fact_ids;
   const shared = sharedIds ? profile.facts.filter((f) => sharedIds.includes(f.id)) : profile.facts;
   const job = doc.content.job;
-  return [...checkClaims(text, factIds, shared, profile.skills, job ? [job.company, job.title] : [], { headline: profile.headline, years: profile.years_experience, employer: job?.company ?? "" }), ...earlierCompanyCheck(text, doc.content.adapted_from, job?.company ?? "", shared)];
+  return [...checkClaims(text, factIds, shared, profile.skills, job ? [job.company, job.title] : [], { headline: profile.headline, years: profile.years_experience, employer: job?.company ?? "" }), ...checkLetter(text, factIds, shared, job?.company), ...earlierCompanyCheck(text, doc.content.adapted_from, job?.company ?? "", shared)];
 }
 
 export type ApproveOutcome = "approved" | "needs_review";

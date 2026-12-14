@@ -197,10 +197,11 @@ export function buildHuntPrompt(req: HandoffRequest, freshQuestions: string[]): 
     "- Do not add a purpose, benefit or result (such as \"to protect revenue\" or \"to improve visibility\") that the fact does not state, even if the job asks for it.",
     "- Do not add words for how far my work reached (such as cross-functional, global, strategic or enterprise) because the job uses them. Use one only if the fact says it.",
     "- Open each line in the same tense as its fact. Present stays present (\"Lead\" may become \"Manage\", never \"Managed\") because I still do it. Past stays past (\"Reduced\" may become \"Cut\", never \"Reduce\") because it is finished.",
-    "- Never return a line that reads the same as my fact. If a line needs no change, leave it out.",
+    "- Never return a line that reads the same as my fact or only swaps a word or two. If a line needs no real change, leave it out.",
     "- In each reason, name the requirement in the job description that the line answers.",
     `- The cover_letter is a note of about 120 words to ${req.job_snapshot.company}. Open with what this job needs, then tie two or three of my facts to specific requirements in the job description. Do not list my career history or degrees unless the job asks for them.`,
     "- In the cover_letter's fact_ids, include the fact that names each employer, title or degree you mention. The ids go only in fact_ids: never write one (like F4) in the letter, a suggestion or an answer.",
+    "- The rules on tense and added purposes hold for the cover_letter too: finished work stays finished (\"I developed\", not \"I develop\"). Write plainly, and do not repeat the job description's phrases in sentences about me.",
     "- In the cover_letter, write job titles and company names in ordinary capitals (\"Team Leader\", not \"TEAM LEADER\").",
     "- fact_ids may contain only ids from MY APPROVED FACTS, one per entry, like [\"F1\", \"F3\"]. Never put Skills, Headline or any other text there.",
   ];
