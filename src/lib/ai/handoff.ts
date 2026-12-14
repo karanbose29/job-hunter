@@ -134,9 +134,9 @@ export function parseImportedResult(raw: string): { ok: true; value: ImportedRes
 
 export type ClaimCheck = { severity: "block" | "warn"; message: string };
 
-const INFLATION = /\b(led|lead|leading|managed|manage|managing|manager|headed|head of|owned|directed|director|supervised|spearheaded|oversaw|team of|reports?|direct reports|p&l|budget of|senior|principal|chief|vice president|vp|founder|co-founder|cofounder)\b/gi;
+const INFLATION = /\b(led|lead|leading|managed|manage|managing|manager|headed|head of|owned|directed|director|supervised|spearheaded|oversaw|team of|\d+ reports|direct reports?|p&l|budget of|senior|principal|chief|vice president|vp|founder|co-founder|cofounder)\b/gi;
 // Outcome claims: results that need their own evidence ("increased revenue"), checked by word stem.
-const OUTCOME = /\b(increas\w*|grew|grow\w*|revenue|profit\w*|reduc\w*|cut|cutting|sav(?:ed|ing|ings)|improv\w*|boost\w*|doubl\w*|tripl\w*|accelerat\w*|optimi[sz]\w*|award\w*|promot\w*|won|exceed\w*|surpass\w*|record)\b/gi;
+const OUTCOME = /\b(increas\w*|grew|grow\w*|revenue|profit\w*|reduc\w*|cut|cutting|sav(?:ed|ing|ings)|improv\w*|boost\w*|doubl\w*|tripl\w*|accelerat\w*|optimi[sz]\w*|award\w*|promot\w*|won|exceed\w*|surpass\w*|record(?=\s+(?:sales|growth|revenues?|highs?|profits?|results?|year|quarter)))\b/gi;
 const NEGATION = /\b(not|never|no|without|unable|did ?n[o']t|was ?n[o']t)\b/i;
 const CREDENTIAL = /\b(certified|certification|certificate|degree|mba|phd|ph\.d|b\.?tech|m\.?tech|bachelor'?s?|master'?s?|pmp|cfa|ca|cpa|csm|six sigma|scrum master)\b/gi;
 const NUMBER = /(?:₹|\$|rs\.?\s?)?\d[\d,.]*\s?(?:%|x|k|m|mn|cr|crore|lakh|lakhs|million|billion|bn|\+)?/gi;
@@ -147,6 +147,7 @@ const LEADS = /(?:^|[\n.;:,•]\s*|\b(?:currently|and|who|also|successfully|i)\s
 const SAME_DUTY: [RegExp, RegExp[]][] = [
   [/^(led|lead|leading)$/, [LEADS]],
   [/^(managed|manage|managing)$/, [/\bmanag(?:e|es|ed|ing)\b/i, LEADS]],
+  [/^team of$/, [/\b\d+\+?[\s-]+(?:\p{L}+[\s-]+){0,2}team\b/iu]],
   [/^spearheaded$/, [/\bspearhead(?:s|ing)?\b/i]],
   [/^supervised$/, [/\bsupervis(?:e|es|ing)\b/i]],
   [/^oversaw$/, [/\boversee(?:s|ing|n)?\b/i]],
@@ -158,7 +159,8 @@ const sameDuty = (word: string, support: string) => SAME_DUTY.some(([w, forms]) 
 const SCOPE = /\b(cross[- ]functional\w*|cross[- ]team|global\w*|international\w*|multi[- ](?:site|country|region\w*|national)|regional\w*|enterprise(?:[- ](?:wide|level|grade|scale))?|(?:company|organi[sz]ation)[- ]wide|large[- ]scale|high[- ]volume|end[- ]to[- ]end|executive[- ]level|c[- ](?:level|suite)|board[- ]level|strategic\w*|(?:client|customer)[- ]facing)\b/gi;
 /** Other ways a fact may state the same result: "Reduced delays" supports "Cut delays". */
 const SAME_RESULT: [RegExp, RegExp][] = [
-  [/^(?:cut|cutting|reduc\w*)$/, /\b(?:cut|cutting(?!-edge)|reduc\w*|lowered|decreas\w*)\b/i],
+  [/^(?:cut|cutting|reduc\w*)$/, /\b(?:cut|cutting(?!-edge)|reduc\w*|lowered|decreas\w*|shorten\w*)\b/i],
+  [/^improv\w*$/, /\b(?:improv\w*|increas\w*|grew|raised)\b/i],
   [/^(?:increas\w*|boost\w*|grew|grow\w*)$/, /\b(?:increas\w*|boost\w*|grew|grow\w*|raised)\b/i],
 ];
 const sameResult = (word: string, support: string) => SAME_RESULT.some(([w, f]) => w.test(word) && f.test(support));
@@ -234,17 +236,18 @@ export function checkOriginal(original: string, factIds: string[], facts: Fact[]
   return [{ severity: "warn", message: "The line this replaces is not one of your cited facts as written. Compare it with your facts before accepting." }];
 }
 
-const PRESENT = new Set("lead manage use drive own oversee build run develop design handle coordinate support work deliver create monitor analyze analyse track maintain improve plan conduct prepare partner collaborate implement train coach mentor supervise ensure resolve review report head direct identify facilitate execute organise organize optimize optimise reduce increase streamline enhance strengthen launch introduce implement establish automate transform deploy define perform provide resolve negotiate grow boost save achieve exceed write teach hold make oversee administer assess audit evaluate guide recruit hire onboard promote research schedule standardize standardise translate update upgrade".split(" "));
+const PRESENT = new Set("lead manage use drive own oversee build run develop design handle coordinate support work deliver create monitor analyze analyse track maintain improve plan conduct prepare partner collaborate implement train coach mentor supervise ensure resolve review report head direct identify facilitate execute organise organize optimize optimise reduce increase streamline enhance strengthen launch introduce implement establish automate transform deploy rewrite edit recover retrieve gather obtain secure dispatch compile draft produce verify examine investigate educate apply send share clean post answer visit collect open define perform provide resolve negotiate grow boost save achieve exceed write teach hold make oversee administer assess audit evaluate guide recruit hire onboard promote research schedule standardize standardise translate update upgrade".split(" "));
 // Openings that end in "ed" but do not say when.
 const NOT_PAST = new Set("experienced skilled certified qualified dedicated seasoned advanced detailed based need speed".split(" "));
-const IRREGULAR_PAST = new Set("led drove ran built oversaw grew won made wrote taught held kept sold began".split(" "));
+const IRREGULAR_PAST = new Set("led rewrote spoke drove ran built oversaw grew won made wrote taught held kept sold began".split(" "));
 
 /** Current work put in the past, or past work put in the present, says something different about the job. */
 export function checkTense(original: string, proposed: string): ClaimCheck[] {
   const first = (s: string) => /^[^\p{L}]*(\p{L}+)/u.exec(s)?.[1].toLowerCase() ?? "";
   const tense = (w: string) => (PRESENT.has(w) || PRESENT.has(w.replace(/s$/, "")) ? "present" : IRREGULAR_PAST.has(w) || (/[a-z]{2}ed$/.test(w) && !NOT_PAST.has(w)) ? "past" : null);
   const was = tense(first(original));
-  const is = tense(first(proposed));
+  // The same verb in its present form is clear even when it is not a listed one ("Rewrite" for "Rewrote").
+  const is = was === "past" && pastForms(first(proposed)).includes(first(original)) ? "present" : tense(first(proposed));
   if (!was || !is || was === is) return [];
   return [{ severity: "warn", message: was === "present"
     ? "Your fact describes work you do now, but this line is in the past tense. Accept it only if you no longer do this."
@@ -258,9 +261,35 @@ const AIM = new RegExp(`\\b(?:to|and)\\s+(?:(?:help|better|proactively|further)\
 const AIM_BEFORE = new RegExp(`\\bto\\s+(?:${AIMS})\\b[^.;\\n]*$`, "i");
 const AIMING = /,\s*(?:and\s+|thereby\s+|thus\s+)?((?:protect|improv|detect|ensur|driv|increas|reduc|boost|enhanc|strengthen|enabl|maximi[sz]|minimi[sz]|accelerat|prevent|mitigat|achiev|optimi[sz]|retain|safeguard|streamlin|eliminat)ing)\s+[^,.;]+/gi;
 
+const PLAIN = new Set("a an and as at by for from in into of on or the to with my i our your their its per across through using via new all each every other more than that which who".split(" "));
+const contentWords = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}&/+#]+(?:-[\p{L}\p{N}]+)*/gu) ?? [];
+
+/**
+ * Phrases a CV line takes from the job ad though its own facts do not use them: "Run loyalty programs
+ * by launching a loyalty card". Often fair as another name for the same work, so it asks, not blocks.
+ */
+export function checkBorrowed(proposed: string, factIds: string[], facts: Fact[], skills: string[], ad: string): ClaimCheck[] {
+  const own = new Set(contentWords([...facts.filter((f) => factIds.includes(f.id)).map((f) => f.text), ...skills].join(" ")).map(stem));
+  const adText = ` ${contentWords(ad).join(" ")} `;
+  const w = contentWords(proposed);
+  const phrases: string[] = [];
+  for (let i = 0; i < w.length; i++) {
+    if (PLAIN.has(w[i])) continue;
+    // The longest run starting here that the ad also has, ending on a word that carries meaning.
+    let end = i;
+    for (let j = i + 1; j < w.length && adText.includes(` ${w.slice(i, j + 1).join(" ")} `); j++) if (!PLAIN.has(w[j])) end = j;
+    if (end === i) continue;
+    const run = w.slice(i, end + 1);
+    if (run.some((x) => !PLAIN.has(x) && !own.has(stem(x)))) phrases.push(`"${run.join(" ")}"`);
+    i = end;
+  }
+  if (!phrases.length) return [];
+  return [{ severity: "warn", message: `The job ad's words, not in the cited facts: ${[...new Set(phrases)].join(", ")}. Keep them only if they describe what you did.` }];
+}
+
 /** Sentences that look ahead ("I would welcome the chance to support your team") claim nothing yet. */
 const LOOKING_AHEAD = /\b(?:would|will|can|could|look forward|eager|ready|excited|keen|hope|happy|glad|welcome|opportunity|chance|want|aim)\b/i;
-const PAST_OF: Record<string, string> = { lead: "led", drive: "drove", run: "ran", build: "built", write: "wrote", hold: "held", oversee: "oversaw", teach: "taught", make: "made", grow: "grew" };
+const PAST_OF: Record<string, string> = { lead: "led", drive: "drove", run: "ran", build: "built", write: "wrote", hold: "held", oversee: "oversaw", rewrite: "rewrote", speak: "spoke", teach: "taught", make: "made", grow: "grew" };
 const pastForms = (v: string) => [PAST_OF[v], `${v}ed`, `${v}d`, v.replace(/y$/, "ied"), `${v}${v.slice(-1)}ed`].filter((x) => x && x !== v);
 
 /** A letter's own sentences: purposes its facts do not state, and finished work told as current ("I develop" for "Developed"). */
@@ -270,6 +299,10 @@ export function checkLetter(text: string, factIds: string[], facts: Fact[], empl
   const opens = new Set(facts.filter((f) => factIds.includes(f.id)).flatMap((f) => /^[^\p{L}]*(\p{L}+)(?:\s+and\s+(\p{L}+))?/u.exec(f.text)?.slice(1).filter(Boolean).map((w) => w.toLowerCase()) ?? []));
   const current = mine.flatMap((s) => [...s.matchAll(/\bI\s+(?:(?:currently|also|now|regularly)\s+)?([a-z]+)(?:\s+and\s+([a-z]+))?/g)].flatMap((m) => [m[1], m[2]].filter(Boolean)));
   const wrong = [...new Set(current)].filter((v) => PRESENT.has(v) && !opens.has(v) && pastForms(v).some((p) => opens.has(p)));
+  // And the other way: "I visited" where the fact says "Visit".
+  const past = [...new Set(mine.flatMap((s) => [...s.matchAll(/\bI\s+(?:(?:also|regularly|successfully)\s+)?([a-z]+)/g)].map((m) => m[1])))]
+    .filter((v) => !opens.has(v) && [...opens].some((o) => PRESENT.has(o) && pastForms(o).includes(v)));
+  if (past.length) checks.push({ severity: "warn", message: `Your facts describe this as work you do now, but the letter reads as if it is over: ${past.map((v) => `"I ${v}"`).join(", ")}.` });
   if (wrong.length) checks.push({ severity: "warn", message: `Your facts describe this as past work, but the letter reads as if you still do it: ${wrong.map((v) => `"I ${v}"`).join(", ")}.` });
   return checks;
 }
@@ -277,10 +310,12 @@ export function checkLetter(text: string, factIds: string[], facts: Fact[], empl
 /** A purpose or result added to a CV line ("to protect revenue"), usually from the job ad, that its own facts do not state. */
 export function checkAims(proposed: string, factIds: string[], facts: Fact[]): ClaimCheck[] {
   const own = facts.filter((f) => factIds.includes(f.id)).map((f) => f.text.toLowerCase()).join(" \n ");
+  const same: Record<string, RegExp> = { ident: /\b(?:find|found|spot)/, resol: /\b(?:settl|correct|fix)/, monit: /\b(?:track|check)/, track: /\bmonitor/ };
   const root = (v: string) => v.toLowerCase().replace(/(ing|e|y)$/, "").slice(0, 5);
   const aims = [...proposed.matchAll(AIM)].filter((m) => !/^and/i.test(m[0]) || AIM_BEFORE.test(proposed.slice(0, m.index)));
+  const stated = (v: string) => new RegExp(`\\b${root(v)}`).test(own) || !!same[root(v)]?.test(own);
   const added = [...aims, ...proposed.matchAll(AIMING)]
-    .filter((m) => !new RegExp(`\\b${root(m[1])}`).test(own))
+    .filter((m) => !stated(m[1]))
     .map((m) => `"${m[0].replace(/^[,\s]+|\s+$/g, "").replace(/^and\s+/i, "")}"`);
   if (!added.length) return [];
   return [{ severity: "warn", message: `Purpose or result not in the cited facts: ${[...new Set(added)].join(", ")}. It may come from the job ad, so keep it only if it is true for you.` }];
@@ -324,10 +359,12 @@ export function checkClaims(
     .filter((n) => !supportNorm.includes(norm(n).replace(/\+$/, "")));
   if (newNumbers.length) checks.push({ severity: "warn", message: `Numbers not in the cited facts: ${newNumbers.join(", ")}. Possible invented metric or date.` });
 
-  // Numbers and names are still checked in the whole text.
-  const own = withoutEmployerNeeds(text, about.employer);
+  // Numbers and names are still checked in the whole text, apart from who a letter greets and its closing words.
+  const body = about.employer === undefined ? text : text.replace(/\bHiring (?:Manager|Team)\b|\b(?:Yours )?(?:Sincerely|Faithfully)\b|\b(?:Kind |Best |Warm )?Regards\b/g, " ");
+  const own = withoutEmployerNeeds(body, about.employer);
   const inflation = [...new Set((own.match(INFLATION) ?? []).map((w) => w.toLowerCase()))]
-    .filter((w) => !new RegExp(`\\b${w.replace(/[&]/g, "\\&")}`, "i").test(supportLower) && !sameDuty(w, support) && !inHeadline(w));
+    .filter((w) => !// "HR manager" in a fact does not say the candidate manages anything.
+      new RegExp(`\\b${w.replace(/[&]/g, "\\&")}${w === "manage" ? "(?!r)" : ""}`, "i").test(supportLower) && !sameDuty(w, support) && !inHeadline(w));
   if (inflation.length) checks.push({ severity: "warn", message: `Responsibility words not in the cited facts: ${inflation.join(", ")}. Check it does not overstate your role.` });
 
   const outcomes = [...new Set((own.match(OUTCOME) ?? []).map((w) => w.toLowerCase()))]
@@ -353,7 +390,7 @@ export function checkClaims(
   // Capitalised names (employers, tools) that the cited facts never mention.
   const allowed = allowedNames.join(" ").toLowerCase();
   const names = [...new Set(
-    (text.match(/(?<![.!?]\s|^)\b[A-Z](?:[a-zA-Z0-9&+#-]|\.(?=[a-zA-Z0-9])){2,}(?:\s+[A-Z](?:[a-zA-Z0-9&+#-]|\.(?=[a-zA-Z0-9])){2,})*/g) ?? [])
+    (body.match(/(?<![.!?]\s|^)\b[A-Z](?:[a-zA-Z0-9&+#-]|\.(?=[a-zA-Z0-9])){2,}(?:\s+[A-Z](?:[a-zA-Z0-9&+#-]|\.(?=[a-zA-Z0-9])){2,})*/g) ?? [])
       .map((n) => n.replace(/[.,;:]+$/, ""))
       // "KPIs" is the "KPI" in a fact.
       .filter((n) => !(/^[A-Z]{2,}s$/.test(n) && supportLower.includes(n.slice(0, -1).toLowerCase())))

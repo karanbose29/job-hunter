@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { assessFit, type Assessment } from "@/lib/fit/assess";
-import { barelyReworded, buildHandoffPackage, checkAims, checkClaims, checkLetter, checkOriginal, checkTense, normText, PACKAGE_VERSION, parseImportedResult, withoutFactLabels, type ClaimCheck, type HandoffRequest, type ImportedResult } from "@/lib/ai/handoff";
+import { barelyReworded, buildHandoffPackage, checkAims, checkBorrowed, checkClaims, checkLetter, checkOriginal, checkTense, normText, PACKAGE_VERSION, parseImportedResult, withoutFactLabels, type ClaimCheck, type HandoffRequest, type ImportedResult } from "@/lib/ai/handoff";
 import { profileDataSchema } from "@/lib/profile";
 import { aiSource, HOSTED_SUFFIX, OWN_KEY_SUFFIX } from "@/lib/ai/provenance";
 import { getApprovedProfile } from "./profile";
@@ -106,7 +106,7 @@ export function factLabelCleaner(req: Pick<HandoffRequest, "facts" | "job_snapsh
  */
 export function draftsFromReply(value: ImportedResult, req: HandoffRequest, adaptedFrom?: AdaptedFrom) {
   const snap = req.job_snapshot;
-  const jobNames = [snap.company, snap.title];
+  const jobNames = [snap.company, snap.title, snap.location ?? ""];
   const shared = req.facts;
   const skills = req.profile_header.skills ?? [];
   const sourcesFor = (ids: string[]) => shared.filter((f) => ids.includes(f.id)).map((f) => ({ id: f.id, text: f.text }));
@@ -117,7 +117,7 @@ export function draftsFromReply(value: ImportedResult, req: HandoffRequest, adap
     .map((s) => ({
       ...s,
       sources: sourcesFor(s.fact_ids),
-      checks: [...checkClaims(s.proposed, s.fact_ids, shared, skills, jobNames), ...checkOriginal(s.original, s.fact_ids, shared), ...checkTense(s.original, s.proposed), ...checkAims(s.proposed, s.fact_ids, shared), ...earlierCompanyCheck(s.proposed, adaptedFrom, snap.company, shared)],
+      checks: [...checkClaims(s.proposed, s.fact_ids, shared, skills, jobNames), ...checkOriginal(s.original, s.fact_ids, shared), ...checkTense(s.original, s.proposed), ...checkAims(s.proposed, s.fact_ids, shared), ...checkBorrowed(s.proposed, s.fact_ids, shared, skills, snap.description), ...earlierCompanyCheck(s.proposed, adaptedFrom, snap.company, shared)],
     }));
   const cl = value.cover_letter;
   if (!cl) return { items, letter: null };
@@ -204,7 +204,7 @@ async function recheckLetter(ctx: Ctx, doc: DocumentVersion, text: string, factI
   const sharedIds = doc.content.binding?.shared_fact_ids;
   const shared = sharedIds ? profile.facts.filter((f) => sharedIds.includes(f.id)) : profile.facts;
   const job = doc.content.job;
-  return [...checkClaims(text, factIds, shared, profile.skills, job ? [job.company, job.title] : [], { headline: profile.headline, years: profile.years_experience, employer: job?.company ?? "" }), ...checkLetter(text, factIds, shared, job?.company), ...earlierCompanyCheck(text, doc.content.adapted_from, job?.company ?? "", shared)];
+  return [...checkClaims(text, factIds, shared, profile.skills, job ? [job.company, job.title, job.location ?? ""] : [], { headline: profile.headline, years: profile.years_experience, employer: job?.company ?? "" }), ...checkLetter(text, factIds, shared, job?.company), ...earlierCompanyCheck(text, doc.content.adapted_from, job?.company ?? "", shared)];
 }
 
 export type ApproveOutcome = "approved" | "needs_review";

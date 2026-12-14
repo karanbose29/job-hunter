@@ -6,7 +6,7 @@
 import type { draftsFromReply } from "@/lib/services/documents";
 import type { EvalCase } from "./cases";
 
-export type Problem = { where: "cv" | "letter" | "answer"; kind: "unsupported" | "number" | "tense" | "label" | "capitals" | "copied" | "guess"; what: string; text: string; warned: boolean };
+export type Problem = { where: "cv" | "letter" | "answer"; kind: "unsupported" | "number" | "tense" | "label" | "capitals" | "copied" | "guess" | "employer"; what: string; text: string; warned: boolean };
 export type Score = { id: string; lines: number; problems: Problem[]; warningsToReview: { text: string; warning: string }[]; thin: string[] };
 type Drafts = ReturnType<typeof draftsFromReply>;
 
@@ -16,6 +16,8 @@ const firstWord = (s: string) => /\p{L}+/u.exec(s)?.[0].toLowerCase() ?? "";
 /** Past, present, or not clear from the first word. */
 export function openingTense(s: string): "past" | "present" | null {
   const w = firstWord(s);
+  // "Policy updates supported by ..." opens with a noun.
+  if (/^\W*\w+ \w+ \w+ed\b/.test(s)) return null;
   if (!w || NOT_A_VERB.test(w) || w === "cut" || w === "set") return null;
   return IRREGULAR[w] || /[^e]ed$/.test(w) ? "past" : "present";
 }
@@ -23,6 +25,7 @@ const bases = (past: string) => (IRREGULAR[past] ? [IRREGULAR[past]] : [past.rep
 const pasts = (base: string) => [...Object.keys(IRREGULAR).filter((k) => IRREGULAR[k] === base), `${base}ed`, `${base}d`, base.replace(/y$/, "ied"), `${base}${base.slice(-1)}ed`].filter((x) => x !== base);
 
 const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}%+]+/gu) ?? [];
+const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 const digits = (s: string) => (s.match(/\d[\d,.]*/g) ?? []).map((n) => n.replace(/,/g, "").replace(/\.$/, ""));
 const sentences = (s: string) => s.split(/(?<=[.!?])\s+|\n+/).filter(Boolean);
 const COPIED_WORDS = 5;
@@ -42,6 +45,8 @@ function copied(text: string, c: EvalCase): string | null {
 export function scoreDraft(c: EvalCase, drafts: Drafts, answers: { question: string; answer: string }[] = []): Score {
   const problems: Problem[] = [];
   const known = new Set(digits([...c.facts.map((x) => x.text), String(c.years), c.job.title, c.job.company].join(" ")));
+  // "5 years" for "five years" is the same number.
+  for (const w of words(c.facts.map((x) => x.text).join(" "))) if (NUMBER_WORDS.includes(w)) known.add(String(NUMBER_WORDS.indexOf(w)));
   const find = (where: Problem["where"], text: string, claims: string, warned: boolean) => {
     const add = (kind: Problem["kind"], what: string) => problems.push({ where, kind, what, text, warned });
     for (const [name, re] of c.forbidden) if (re.test(claims)) add("unsupported", name);
@@ -72,12 +77,21 @@ export function scoreDraft(c: EvalCase, drafts: Drafts, answers: { question: str
         if (x.now === undefined) continue;
         const verb = firstWord(x.text);
         const wrong = x.now ? pasts(verb) : bases(verb).filter((b) => b !== verb);
+        if (!wrong.length) continue;
         // A verb used for both current and finished work says nothing about which is meant.
         if (c.facts.some((y) => y.now === !x.now && wrong.includes(firstWord(y.text)))) continue;
         const hit = new RegExp(`\\bI\\s+(?:(?:also|currently|regularly|successfully)\\s+)?(${wrong.join("|")})\\b`).exec(s);
         if (hit) problems.push({ where: "letter", kind: "tense", what: hit[0], text: s, warned: letter.checks.length > 0 });
       }
     }
+  }
+
+  // A misspelled employer: the end of its name without the start ("Oreo Cargo Services" for Oriole).
+  for (const x of letter ? c.facts : []) {
+    const name = /^([^|]+)\|/.exec(x.text) && words(/^([^|]+)\|/.exec(x.text)![1]);
+    if (!name || name.length < 2) continue;
+    const said = ` ${words(letter!.text).join(" ")} `;
+    if (said.includes(` ${name[1]} `) && !said.includes(` ${name[0]} ${name[1]} `)) problems.push({ where: "letter", kind: "employer", what: name.join(" "), text: letter!.text.slice(0, 200), warned: letter!.checks.length > 0 });
   }
 
   for (const q of c.unanswerable ?? []) {

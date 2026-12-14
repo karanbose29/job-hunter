@@ -14,7 +14,7 @@ Scores real drafts from Job Hunter's own AI against invented candidates and jobs
 | `EVAL_ONLY=numbers,scope` | Only these cases |
 | `EVAL_THINKING=minimal` | Another amount of thinking, on the same model |
 | `EVAL_MAX_USD=0.10` | A lower limit (never above 0.50) |
-| `EVAL_SAVE_BASELINE=1` | Accept this run as the score to beat (`baseline.json`) |
+| `EVAL_SAVE_BASELINE=1` | Accept this run as the score to beat (`baseline.json`). Adding two runs together, as now, is steadier |
 
 A run fails if it has more problems for each draft than `baseline.json`. Replies are kept in `evals/runs/` (ignored by git).
 
@@ -26,6 +26,19 @@ A run fails if it has more problems for each draft than `baseline.json`. Replies
 - **thin:** too few lines, or a letter that is too short or does not name the employer.
 
 Replies vary from run to run, so a difference of one or two problems means little. The scorer uses plain rules and cannot see mistakes nobody has written down; a person still has to read drafts.
+
+To score saved replies again after changing only the checks or the scorer, run `EVAL_RESCORE=1 npm run eval`. It is free.
+
+## Results so far (14 Dec 2026, 24 drafts each)
+
+| Version | Problems | Cost a draft |
+|---|---|---|
+| Thinking left to the model (minimal) | 17 | US$0.0016 |
+| Medium thinking | 7 | US$0.0074 |
+| Medium thinking, more wording rules | 11 | US$0.0085 |
+| Medium thinking, "start with what I actually did" and the borrowed-phrase check | 4 | US$0.0073 |
+
+The instructions were tuned on these same cases, so expect real drafts to do somewhat worse. Add new cases before trusting a small gain.
 
 ## When a real draft goes wrong
 

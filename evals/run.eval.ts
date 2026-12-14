@@ -17,7 +17,7 @@ const dir = import.meta.dirname;
 const ENV = path.join(dir, "..", ".env.eval.local");
 if (existsSync(ENV)) process.loadEnvFile(ENV);
 
-it("drafts the invented cases and scores them", async () => {
+it.skipIf(process.env.EVAL_RESCORE === "1")("drafts the invented cases and scores them", async () => {
   const key = process.env.EVAL_GEMINI_API_KEY?.trim();
   if (!key) throw new Error("Add EVAL_GEMINI_API_KEY to .env.eval.local first. See evals/README.md.");
   // "before" is the model as it was left until 14 Dec 2026; the model itself is never changed here.

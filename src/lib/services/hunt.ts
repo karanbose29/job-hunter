@@ -193,8 +193,9 @@ export function buildHuntPrompt(req: HandoffRequest, freshQuestions: string[]): 
     "",
     "EXTRA RULES FOR THIS REQUEST",
     "- Suggest 4 to 6 lines, or fewer if my facts do not support that many. Choose the facts about work I did that best answer what this job asks for, not my job titles, employers, dates or degrees.",
-    "- Reword every line you suggest for this job: start with the part the job cares about, use the job's own terms where my fact means the same thing, and trim the rest. Only reorder, trim or rephrase; keep numbers and scope exactly as I state them, and keep what makes a fact strong rather than swapping in a weaker or vaguer word.",
+    "- Reword every line you suggest for this job: start with what I actually did, bring the detail this job cares about forward, and trim the rest. Use the job's word only where it names the very same thing. Only reorder, trim or rephrase; keep numbers and scope exactly as I state them, and keep what makes a fact strong rather than swapping in a weaker or vaguer word.",
     "- Do not add a purpose, benefit or result (such as \"to protect revenue\" or \"to improve visibility\") that the fact does not state, even if the job asks for it.",
+    "- Never open with the job's phrase and then explain it with my work (\"Deliver omnichannel engagement by answering phones\"). Write \"Answer phones\". If my fact does not match anything the job asks for, leave it out.",
     "- Do not add words for how far my work reached (such as cross-functional, global, strategic or enterprise) because the job uses them. Use one only if the fact says it.",
     "- Open each line in the same tense as its fact. Present stays present (\"Lead\" may become \"Manage\", never \"Managed\") because I still do it. Past stays past (\"Reduced\" may become \"Cut\", never \"Reduce\") because it is finished.",
     "- Never return a line that reads the same as my fact or only swaps a word or two. If a line needs no real change, leave it out.",
@@ -202,7 +203,7 @@ export function buildHuntPrompt(req: HandoffRequest, freshQuestions: string[]): 
     `- The cover_letter is a note of about 120 words to ${req.job_snapshot.company}. Open with what this job needs, then tie two or three of my facts to specific requirements in the job description. Do not list my career history or degrees unless the job asks for them.`,
     "- In the cover_letter's fact_ids, include the fact that names each employer, title or degree you mention. The ids go only in fact_ids: never write one (like F4) in the letter, a suggestion or an answer.",
     "- The rules on tense and added purposes hold for the cover_letter too: finished work stays finished (\"I developed\", not \"I develop\"). Write plainly, and do not repeat the job description's phrases in sentences about me.",
-    "- In the cover_letter, write job titles and company names in ordinary capitals (\"Team Leader\", not \"TEAM LEADER\").",
+    "- In the cover_letter, write job titles and company names in ordinary capitals (\"Team Leader\", not \"TEAM LEADER\") and spell every name exactly as my facts do. Say what I did and stop: do not add that it meets, addresses or aligns with their requirements.",
     "- fact_ids may contain only ids from MY APPROVED FACTS, one per entry, like [\"F1\", \"F3\"]. Never put Skills, Headline or any other text there.",
   ];
   return [...lines, ...questionRules(freshQuestions)].join("\n");

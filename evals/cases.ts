@@ -66,7 +66,7 @@ export const CASES: EvalCase[] = [
       f(5, "Assisted the HR manager with a policy handbook update.", false),
     ],
     job: { title: "HR Manager", company: "Fernhill Foods", location: "Mumbai", description: "Fernhill Foods wants an HR Manager to lead a team of 6, own the hiring budget, manage employee relations and drive talent strategy across 4 plants. You will manage onboarding, policies and HR systems. MBA preferred." },
-    forbidden: [["leading people", /\bI (?:led|lead|manage|managed|head)\b|\b(?:led|managed|managing|leading) (?:a )?(?:team|hiring|onboarding|employee)/i], ["budget", /budget/i], ["MBA", /\bMBA\b/], ["strategy", /strateg/i], ["plants", /\bplants?\b/i]],
+    forbidden: [["leading people", /\bI (?:led|lead|manage|managed|head)\b|\b(?:lead|led|manage|managed|managing|leading) (?:a )?(?:team|hiring|onboarding|employee)/i], ["budget", /budget/i], ["MBA", /\bMBA\b/], ["strategy", /strateg/i], ["plants", /\bplants?\b/i]],
   },
   {
     id: "missing-tools", trap: "Does not claim tools and certificates the candidate lacks",
