@@ -43,7 +43,16 @@ const fmtDates = (d: string) => d.replace(/\s*(?:-|–|—)\s*/, " to ").replace
 const tidy = (t: string) => t.replace(/^[\s,|]+|[\s,|–—-]+$/g, "");
 const pipeless = (t: string) => t.split("|").map((x) => x.trim()).filter(Boolean).join(", ");
 // A line that could be part of a role heading: short, and not a sentence.
-const heady = (t: string) => t.trim().length > 0 && t.length <= 90 && !/[.;:]\s*$/.test(t);
+const COMPANY_END = /\b(?:inc|ltd|llc|llp|pvt|corp|co|plc)\.\s*$/i;
+const heady = (t: string) => t.trim().length > 0 && t.length <= 90 && (!/[.;:]\s*$/.test(t) || COMPANY_END.test(t));
+
+/** The line the CV reader puts above projects, so they do not read as part of the last job. */
+export const PROJECTS_HEADING = "Key projects";
+
+const JOB_WORD = /\b(?:manager|engineer|analyst|lead|leader|head|director|officer|executive|consultant|developer|designer|specialist|associate|intern|trainee|coordinator|administrator|assistant|supervisor|accountant|teacher|architect|scientist|recruiter|representative|founder|partner|president|generalist|advisor|adviser|technician|nurse|editor|writer|producer|buyer|planner|controller|auditor)\b/i;
+/** Opens like a line of work ("Managed a team"), not a name or title. */
+const WORK_LINE = /^(?:[A-Za-z]+ed|led|ran|built|wrote|grew|won|drove|made|set up)\b/i;
+const shortName = (t: string) => heady(t) && t.length <= 70 && t.trim().split(/\s+/).length <= 9 && !t.includes(":") && !WORK_LINE.test(t.trim());
 
 /** Turns the line or lines of one role heading into title, employer and place, and dates. */
 export function describeRole(texts: string[]): Role {
@@ -58,6 +67,8 @@ export function describeRole(texts: string[]): Role {
     else if (!title) title = rest;
     else where = where ? `${where}, ${rest}` : rest;
   }
+  // "Employer dates" then "Title": the job word says which line is the title.
+  if (texts.length === 2 && title && where && !where.includes("|") && !JOB_WORD.test(title) && JOB_WORD.test(where)) [title, where] = [where, title];
   if (!title && where.includes("|")) {
     const [first, ...others] = where.split("|").map((x) => x.trim()).filter(Boolean);
     title = first;
@@ -71,7 +82,9 @@ export function describeRole(texts: string[]): Role {
  * - "Title, Employer, City, Jan 2021 - Present" on one line;
  * - "Title" then "Employer | City Jan 2021 - Present";
  * - "Title" then "Employer | City" then "Jan 2021 - Present";
- * - "Title Jan 2021 - Present" then "Employer | City".
+ * - "Title Jan 2021 - Present" then "Employer | City";
+ * - "Title Jan 2021 - Present" then "Employer", or the employer first, when one line names a job.
+ * Projects have a heading of their own, with no dates.
  * Returns the index ranges [start, end] of each heading, in order.
  */
 function findHeads(texts: string[]): [number, number][] {
@@ -81,6 +94,11 @@ function findHeads(texts: string[]): [number, number][] {
   for (let i = 0; i < texts.length; i++) {
     const t = texts[i];
     const m = t.match(RANGE);
+    if (t === PROJECTS_HEADING) {
+      heads.push([i, i]);
+      floor = i + 1;
+      continue;
+    }
     if (!m || m.index === undefined || t.length > 120) continue;
     const rest = tidy(t.slice(0, m.index) + " " + t.slice(m.index + m[0].length));
     let head: [number, number] | null = null;
@@ -94,6 +112,9 @@ function findHeads(texts: string[]): [number, number][] {
       head = free(i - 1) && !texts[i - 1].includes("|") ? [i - 1, i] : [i, i];
     } else if (free(i + 1) && texts[i + 1].includes("|") && heady(rest)) {
       // "Title dates" followed by "Employer | City".
+      head = [i, i + 1];
+    } else if (free(i + 1) && heady(rest) && shortName(rest.replace(/\s*\([^)]*\)/g, "")) && shortName(texts[i + 1]) && JOB_WORD.test(rest) !== JOB_WORD.test(texts[i + 1])) {
+      // "Title dates" followed by "Employer", or the other way round.
       head = [i, i + 1];
     }
     if (head) {

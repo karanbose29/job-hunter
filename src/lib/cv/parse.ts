@@ -2,6 +2,7 @@ import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { unzipSync } from "fflate";
 import { emptyProfile, renumberFacts, type Fact, type ProfileData } from "@/lib/profile";
+import { PROJECTS_HEADING } from "@/lib/profile-display";
 
 import { CV_FORMATS, DOC_MIME, DOCX_MIME, ODT_MIME, PDF_MIME, RTF_MIME, TEXT_MIME, type CvMime } from "./formats";
 export * from "./formats";
@@ -171,7 +172,7 @@ const HEADINGS: [Section, RegExp][] = [
   ["skills", /^(key\s+|core\s+|technical\s+)?(skills|competencies|expertise|skills (and|&) tools)$/i],
   ["certifications", /^(certifications?|licen[cs]es( (and|&) certifications)?|courses)$/i],
   ["achievements", /^(achievements|awards|honou?rs|awards (and|&) recognition)$/i],
-  ["projects", /^(projects|key projects)$/i],
+  ["projects", /^((key|selected|major)\s+)?projects(\s+(and|&)\s+initiatives)?$/i],
   ["other", /^(interests|hobbies|languages|references|personal details|volunteering)$/i],
 ];
 
@@ -202,7 +203,7 @@ const WORDED: { section: Section; names: Set<string>; with: Set<string>; insideE
     with: set("professional work relevant career industry leadership corporate additional previous prior other history details") },
   { section: "education", insideExperience: true,
     names: set("education educational academic academics"),
-    with: set("qualification qualifications background credentials details record history training certifications professional") },
+    with: set("qualification qualifications background credentials details record history training certification certifications certificates courses professional") },
   { section: "certifications", insideExperience: true,
     names: set("certification certifications certificates licenses licences"),
     with: set("professional training trainings courses technical additional relevant other") },
@@ -327,6 +328,27 @@ function joinWrappedLists(lines: string[], widest: number): string[] {
   return out;
 }
 
+const FACT_MAX = 600;
+/** A long paragraph as pieces that each fit one fact, cut where a sentence ends so nothing is lost. */
+function inPieces(text: string): string[] {
+  const out: string[] = [];
+  let rest = text;
+  while (rest.length > FACT_MAX) {
+    const part = rest.slice(0, FACT_MAX + 1);
+    const ends = [...part.matchAll(/[.!?](?=\s+[A-Z])/g)].map((m) => m.index + 1);
+    const at = ends.at(-1) ?? (part.lastIndexOf(" ") > 0 ? part.lastIndexOf(" ") : FACT_MAX);
+    out.push(rest.slice(0, at).trim());
+    rest = rest.slice(at).trim();
+  }
+  return rest ? [...out, rest] : out;
+}
+
+/** The total the CV itself gives near the top ("9.8 years of experience"), or null. */
+function yearsStated(text: string): number | null {
+  const m = /\b(\d{1,2}(?:\.\d)?)\s*\+?\s*(?:years?|yrs?)\b(?=[^.\n]{0,60}\bexperience\b)/i.exec(text);
+  return m ? Number(m[1]) : null;
+}
+
 export type DraftResult = { data: ProfileData; warnings: string[] };
 
 /**
@@ -410,7 +432,7 @@ export function draftProfileFromText(text: string, now = new Date()): DraftResul
     let buf = "";
     const flush = () => {
       const t = buf.trim();
-      if (t.length >= 3) facts.push({ kind, text: t.slice(0, 600) });
+      if (t.length >= 3) for (const piece of inPieces(t)) facts.push({ kind, text: piece });
       buf = "";
     };
     for (const l of src) {
@@ -428,16 +450,26 @@ export function draftProfileFromText(text: string, now = new Date()): DraftResul
   };
   pushLines(sections.summary, "summary");
   pushLines(sections.experience, "experience");
-  pushLines(sections.projects, "experience");
   pushLines(sections.achievements, "achievement");
+  // Last, and under a heading of their own: without one they would read as work done in the last job listed.
+  if (sections.projects.length) facts.push({ kind: "experience", text: PROJECTS_HEADING });
+  pushLines(sections.projects, "experience");
   pushLines(sections.education, "education");
   pushLines(sections.certifications, "certification");
   data.facts = renumberFacts(facts.slice(0, 200));
   if (sections.experience.length === 0) warnings.push("No experience section found. Add your roles manually.");
 
-  data.years_experience = yearsFromRanges(sections.experience.join("\n"), now);
+  const summed = yearsFromRanges(sections.experience.join("\n"), now);
+  const stated = yearsStated([...sections.header, ...sections.summary].join("\n"));
+  // The CV's own figure, when its dates bear it out.
+  const agrees = stated !== null && summed !== null && Math.abs(stated - summed) <= 1;
+  data.years_experience = agrees ? stated : summed;
   if (data.years_experience === null) {
     warnings.push("Could not work out your years of experience from dates. Leave it blank or enter it yourself.");
+  } else if (agrees) {
+    // Nothing to check: the CV says it and its dates agree.
+  } else if (stated !== null) {
+    warnings.push(`Your CV says ${stated} years of experience, but its dates add up to ${summed}. Please check it.`);
   } else {
     warnings.push(`Years of experience (${data.years_experience}) was added up from date ranges. Please check it.`);
   }
