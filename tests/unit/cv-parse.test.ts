@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
+import { groupExperience } from "@/lib/profile-display";
 import { DOC_MIME, DOCX_MIME, ODT_MIME, PDF_MIME, RTF_MIME, TEXT_MIME, draftProfileFromText, extractCvText, inspectCv, inspectDoc, inspectOdt, pdfPageText, rtfText, sniffCvType, yearsFromRanges } from "@/lib/cv/parse";
 
 const text = readFileSync("fixtures/synthetic-cv.txt", "utf8");
@@ -103,6 +104,45 @@ describe("CV drafting", () => {
 
   it("keeps short skill lines apart", () => {
     expect(read("Skills", "SQL, Python", "Excel, Tableau", "Root cause analysis").data.skills).toEqual(["SQL", "Python", "Excel", "Tableau", "Root cause analysis"]);
+  });
+
+  /** Invented, in a common Word layout: "Title <tab> dates" with only the employer's name below, then projects. */
+  const longSummary = `Facilities coordinator with 6.4 years of experience in office services. ${"Plans moves and keeps suppliers on schedule across several sites. ".repeat(9)}Careful with budgets and calm with visitors.`;
+  const ROLE_FIRST = [
+    "NILA VARGHESE", "Facilities Coordinator", "India | nila@example.com | +91 90000 00000",
+    "PROFESSIONAL SUMMARY", longSummary,
+    "PROFESSIONAL EXPERIENCE",
+    "Senior Facilities Coordinator (Site Services Associate / Workplace Support Lead)\tAug 2022 – Present", "Pebble Lane Inc.",
+    "Suppliers: Run weekly reviews with cleaning and security suppliers.",
+    "Office Assistant / Team Leader\tJul 2020 – Jul 2022", "Quillfern",
+    "Managed front desk rotas for two floors.",
+    "KEY PROJECTS & INITIATIVES", "Desk Move: Planned a move of 80 desks over one weekend.",
+    "EDUCATION & CERTIFICATION", "BBA, Example College of Commerce\t2017 – 2020", "Fire Safety Officer Course\t2021",
+  ].join("\n");
+
+  it("reads roles with only the employer's name on the next line, and keeps projects and education apart", () => {
+    const { data, warnings } = draftProfileFromText(ROLE_FIRST, now);
+    expect(groupExperience(data.facts).map((g) => [g.role?.title, g.role?.where, g.role?.dates, g.lines.length])).toEqual([
+      ["Senior Facilities Coordinator (Site Services Associate / Workplace Support Lead)", "Pebble Lane Inc.", "Aug 2022 to now", 1],
+      ["Office Assistant / Team Leader", "Quillfern", "Jul 2020 to Jul 2022", 1],
+      ["Key projects", "", "", 1],
+    ]);
+    expect(data.facts.filter((f) => f.kind === "education")).toHaveLength(2);
+    expect(data.years_experience).toBe(6.4);
+    expect(warnings.some((w) => /years/i.test(w))).toBe(false);
+  });
+
+  it("keeps all of a long summary, cut only between sentences", () => {
+    const parts = draftProfileFromText(ROLE_FIRST, now).data.facts.filter((f) => f.kind === "summary").map((f) => f.text);
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.every((p) => p.length <= 600 && p.endsWith("."))).toBe(true);
+    expect(parts.join(" ")).toBe(longSummary);
+  });
+
+  it("points out when the CV's stated years and its dates disagree", () => {
+    const { data, warnings } = draftProfileFromText(ROLE_FIRST.replace("6.4 years", "12 years"), now);
+    expect(data.years_experience).toBe(6.5);
+    expect(warnings.join(" ")).toContain("Your CV says 12 years");
   });
 
   it("leaves unknowns empty and warns instead of guessing", () => {

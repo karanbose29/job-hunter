@@ -94,6 +94,13 @@ describe("profile display grouping", () => {
     expect(g[0].role).toBeNull();
   });
 
+  it("reads an employer-first heading, and does not take a line of work for an employer", () => {
+    const g = groupExperience(["Quillfern 2019 - 2021", "Office Manager", "Ran the front desk"].map((t) => f("experience", t)));
+    expect(g.map((x) => [x.role?.title, x.role?.where, x.lines.length])).toEqual([["Office Manager", "Quillfern", 1]]);
+    const none = groupExperience(["Office Manager 2019 - 2021", "Managed rotas for two floors"].map((t) => f("experience", t)));
+    expect(none[0].lines).toHaveLength(2);
+  });
+
   it("pairs education lines with dates listed separately", () => {
     expect(groupEducation(["Coastal Institute of Management", "MBA, Operations", "State Engineering College", "B.E., Mechanical", "2012 - 2014", "2008 - 2012"])).toEqual([
       { text: "Coastal Institute of Management", sub: "MBA, Operations", dates: "2012 to 2014" },

@@ -298,7 +298,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
                   ))}
                   <div>
                     <label htmlFor="pf-years" className="label">Years of experience</label>
-                    <input id="pf-years" className="input" type="number" min={0} max={60} step={0.5} inputMode="decimal" aria-describedby="pf-years-hint"
+                    <input id="pf-years" className="input" type="number" min={0} max={60} step={0.1} inputMode="decimal" aria-describedby="pf-years-hint"
                       value={about.years} onChange={(e) => { setAbout({ ...about, years: e.target.value }); touch(); }} />
                     <p id="pf-years-hint" className={`hint mt-1 ${yearsFlag ? "profile-warn" : ""}`}>
                       {yearsFlag ? "Added up from the dates in your CV. Check it, or leave it blank if unsure." : "Leave blank if you are not sure."}
