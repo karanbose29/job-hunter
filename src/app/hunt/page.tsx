@@ -183,7 +183,7 @@ function QueueCard({ i, known, automatic, ask, canPrepare, main }: { i: QueueIte
         {canPrepare && !automatic && (
           <form action={startHandoffAction}>{ids}<SubmitButton className={main && !i.donorPackage ? "btn btn-primary" : "btn"}>Prepare<span className="sr-only"> {i.title}</span></SubmitButton></form>
         )}
-        <form action={skipMatchAction}>{ids}<SubmitButton>{i.jobId ? "Archive" : "Skip"}<span className="sr-only"> {i.title}</span></SubmitButton></form>
+        <form action={skipMatchAction}>{ids}<SubmitButton>{i.jobId ? "Close job" : "Skip"}<span className="sr-only"> {i.title}</span></SubmitButton></form>
         {url && <a href={url} target="_blank" rel="noopener noreferrer" className="link text-sm">View posting<span className="sr-only"> for {i.title} (opens in a new tab)</span></a>}
       </div>
     </li>

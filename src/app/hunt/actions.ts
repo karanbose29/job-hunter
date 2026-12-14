@@ -89,11 +89,11 @@ export async function startHandoffAction(fd: FormData) {
   }, undefined, () => `${MATCHES}&job=${encodeURIComponent(jobId)}`);
 }
 
-/** Take a job out of the queue: an unsaved match is hidden, a saved job is archived. Both can be undone where the message says. */
+/** Take a job out of the queue: an unsaved match is hidden, a saved job is closed. Both can be undone where the message says. */
 export async function skipMatchAction(fd: FormData) {
   const c = await ctx();
   const jobId = id(fd, "job_id");
-  await runAction(MATCHES, jobId ? "Archived. You can reopen it from Archive on Track." : "Skipped. You can show it again from Hidden on Jobs.", async () => {
+  await runAction(MATCHES, jobId ? "Closed. You can reopen it from Closed jobs in your account menu." : "Skipped. You can show it again from Hidden on Jobs.", async () => {
     if (!jobId) return dismissFound(c, id(fd, "found_id"), true);
     await moveStage(c, await cardIn(c, jobId, "saved"), "closed", "withdrawn", "Skipped on the Hunt page");
   });

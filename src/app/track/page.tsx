@@ -4,18 +4,15 @@ import { ConfirmBanner } from "@/components/ConfirmBanner";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { SortSelect } from "@/components/track/SortSelect";
-import { TrackHeader } from "@/components/track/TrackHeader";
 import { TrackBoard, type CardData, type ColumnData } from "@/components/track/TrackBoard";
 import { requireUser } from "@/lib/auth";
 import {
-  bannerDue, columnOf, COLUMN_LABEL, COLUMNS, isQuiet, listActive, listAwaitingConfirmation, listBoard, listStage, needsConfirmation,
+  bannerDue, columnOf, COLUMN_LABEL, COLUMNS, isQuiet, listAwaitingConfirmation, listBoard, listStage, needsConfirmation,
   SORTS, type BoardCard, type Column, type Sort,
 } from "@/lib/services/applications";
 import { countOpenTasks } from "@/lib/services/crm";
 import { getAccount, getProfileState, trialEndsAt } from "@/lib/services/profile";
 import { sourcesEnabled } from "@/lib/services/sources";
-import { OUTCOME_LABEL } from "@/lib/services/types";
-import { reopenAction } from "./actions";
 
 const EMPTY: Record<Column, string> = {
   saved: "No saved jobs.",
@@ -54,7 +51,7 @@ export default async function TrackPage({ searchParams }: PageProps<"/track">) {
   const ctx = { supabase, userId: user.id };
   const now = new Date();
   const sort: Sort = typeof sp.sort === "string" && sp.sort in SORTS ? (sp.sort as Sort) : "due";
-  const view = sp.view === "list" || sp.view === "archive" ? sp.view : "board";
+  if (sp.view === "archive") redirect("/track/closed"); // its address until December 2026
   const stageParam = typeof sp.stage === "string" ? sp.stage : null;
 
   // "See all" for one column: every card in it, a page at a time.
@@ -65,7 +62,7 @@ export default async function TrackPage({ searchParams }: PageProps<"/track">) {
       <section className="track-page space-y-4">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="mr-auto">{COLUMN_LABEL[col]} <span className="hint">({list.total})</span></h1>
-          <Link href="/track" className="btn">Back to board</Link>
+          <Link href="/track" className="btn">Back to Track</Link>
         </div>
         <Flash ok={sp.ok} err={sp.err} />
         <p className="hint">Most recently updated first. Open a job to move it or change its details.</p>
@@ -84,20 +81,23 @@ export default async function TrackPage({ searchParams }: PageProps<"/track">) {
   const empty = active + board.closedTotal === 0;
 
   return (
-    // The board fills the screen; the other views are ordinary pages.
-    <section className={`track-page ${view === "board" && !empty ? "track-fit" : ""}`}>
-      <TrackHeader tab={view} tasks={tasks} sort={sort === "due" ? "" : sort}>
-        {ends && <span className="hint">Free period ends {ends.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}</span>}
-        {view !== "archive" && !empty && <SortSelect value={sort} options={SORTS} />}
-        {!empty && <Link href="/jobs/new" className="btn btn-primary">Add a job</Link>}
-      </TrackHeader>
+    <section className={`track-page ${empty ? "" : "track-fit"}`}>
+      <div className="track-bar">
+        <h1>Track</h1>
+        {tasks > 0 && <Link href="/tasks" className="link text-sm">{tasks} open {tasks === 1 ? "task" : "tasks"}</Link>}
+        <div className="track-end">
+          {ends && <span className="hint">Free period ends {ends.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}</span>}
+          {!empty && <SortSelect value={sort} options={SORTS} />}
+          {!empty && <Link href="/jobs/new" className="btn btn-primary">Add a job</Link>}
+        </div>
+      </div>
       <Flash ok={sp.ok} err={sp.err} />
       {!approved && (
         <p className="notice notice-warn mb-4">
           Approve your <Link href="/profile" className="link">profile</Link> to check fit and prepare applications. Tracking works without it.
         </p>
       )}
-      <ConfirmBanner cards={pending} back={`/track${view !== "board" ? `?view=${view}` : ""}`} />
+      <ConfirmBanner cards={pending} back="/track" />
       {empty ? (
         <div className="card text-center py-10 space-y-3">
           <p>No applications yet.</p>
@@ -110,14 +110,10 @@ export default async function TrackPage({ searchParams }: PageProps<"/track">) {
             <Link href="/jobs/new" className="btn btn-primary">Add your first job</Link>
           )}
         </div>
-      ) : view === "board" ? (
+      ) : (
         <TrackBoard columns={board.columns.map((c): ColumnData => ({
           column: c.column, label: COLUMN_LABEL[c.column], empty: EMPTY[c.column], total: c.total, cards: c.cards.map((x) => toCard(x, now)),
         }))} />
-      ) : view === "list" ? (
-        <ListView ctx={ctx} sort={sort} now={now} />
-      ) : (
-        <Archive ctx={ctx} sp={sp} />
       )}
     </section>
   );
@@ -145,50 +141,5 @@ function Rows({ rows, now }: { rows: BoardCard[]; now: Date }) {
         })}
       </tbody>
     </table>
-  );
-}
-
-async function ListView({ ctx, sort, now }: { ctx: Parameters<typeof listActive>[0]; sort: Sort; now: Date }) {
-  const { rows, total } = await listActive(ctx, sort);
-  return (
-    <>
-      <p className="hint mb-2.5">{total} active.</p>
-      <Rows rows={rows} now={now} />
-      {total > rows.length && <p className="hint mt-3">Showing the first {rows.length} of {total}. Use the board&apos;s &quot;See all&quot; for the rest of a stage.</p>}
-    </>
-  );
-}
-
-async function Archive({ ctx, sp }: { ctx: Parameters<typeof listStage>[0]; sp: Record<string, string | string[] | undefined> }) {
-  const list = await listStage(ctx, "closed", sp.page, sp.page_dir);
-  if (list.total === 0) return <p className="card">Nothing closed yet. Closed applications are kept here, out of the board.</p>;
-  return (
-    <>
-      <p className="hint mb-2.5">Closed applications are kept here, out of the board. Reopen one if it comes back to life.</p>
-      <table className="track-table">
-        <caption className="sr-only">Closed applications</caption>
-        <thead><tr><th scope="col">Role</th><th scope="col">Outcome</th><th scope="col">Note</th><th scope="col">Closed</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
-        <tbody>
-          {list.rows.map((c) => (
-            <tr key={c.id}>
-              <td><Link href={`/jobs/${c.job.id}`} className="font-semibold hover:underline">{c.job.title}</Link><br /><span className="hint">{c.job.company}</span></td>
-              <td data-l="Outcome">{c.close_outcome
-                ? <span className={`tag ${c.close_outcome === "accepted" ? "tag-ok" : c.close_outcome === "rejected" ? "tag-bad" : ""}`}>{OUTCOME_LABEL[c.close_outcome]}</span>
-                : <span className="hint">Not recorded</span>}</td>
-              <td data-l="Note">{c.closed_reason ?? <span className="hint">None</span>}</td>
-              <td data-l="Closed">{fmt(c.stage_changed_at)}</td>
-              <td>
-                <form action={reopenAction}>
-                  <input type="hidden" name="application_id" value={c.id} />
-                  <input type="hidden" name="back" value="/track?view=archive" />
-                  <button className="btn text-sm" aria-label={`Reopen ${c.job.title}, ${c.job.company}`}>Reopen</button>
-                </form>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <Pager path="/track" param="page" older={list.older} newer={list.newer} current={sp} label="Archive" />
-    </>
   );
 }

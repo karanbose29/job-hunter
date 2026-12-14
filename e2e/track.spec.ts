@@ -57,22 +57,21 @@ test("the Track board moves, undoes, closes, follows up and reopens cards", asyn
   await dialog.getByLabel("Note (optional)").fill("Went with an internal candidate");
   await dialog.getByRole("button", { name: "Close application" }).click();
   await expect(col("Saved")).not.toContainText("Head of Strategy");
-  await expect(page.getByRole("status").filter({ hasText: "It is in Archive" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Find it in Closed jobs" })).toBeVisible();
 
-  // The archive shows the outcome and can reopen it.
-  await page.getByRole("link", { name: "Archive" }).click();
+  // Closed jobs, in the account menu, shows the outcome and can reopen it. Its old address leads there too.
+  await page.goto("/track?view=archive");
+  await expect(page).toHaveURL(/\/track\/closed$/);
+  await page.goto("/track");
+  await page.getByRole("button", { name: "Your profile and account" }).click();
+  await page.getByRole("menuitem", { name: "Closed jobs" }).click();
   const row = page.getByRole("row").filter({ hasText: "Head of Strategy" });
   await expect(row).toContainText("Rejected");
   await expect(row).toContainText("Went with an internal candidate");
   await row.getByRole("button", { name: "Reopen Head of Strategy, Kite Labs" }).click();
   await expect(page.getByText("Application reopened.")).toBeVisible();
-  await page.getByRole("link", { name: "Board" }).click();
+  await page.getByRole("link", { name: "← Track" }).click();
   await expect(col("Saved")).toContainText("Head of Strategy");
-
-  // List view shows every active card.
-  await page.getByRole("link", { name: "List" }).click();
-  await expect(page.getByRole("table")).toContainText("Head of Strategy");
-  await expect(page.getByRole("table")).toContainText("Chief of Staff");
 });
 
 test("on a phone the board shows one stage at a time, picked from the stage list", async ({ page }) => {

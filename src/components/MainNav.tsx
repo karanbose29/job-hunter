@@ -9,9 +9,9 @@ export function MainNav({ jobs }: { jobs: boolean }) {
   const under = (...roots: string[]) => roots.some((r) => pathname === r || pathname.startsWith(`${r}/`));
   const links = [
     { href: "/hunt", label: "Hunt", here: under("/hunt") },
+    { href: "/contacts", label: "Referrals", here: under("/contacts") },
     ...(jobs ? [{ href: "/sources", label: "Jobs", here: under("/sources") }] : []),
     { href: "/track", label: "Track", here: under("/track", "/jobs", "/tasks") },
-    { href: "/contacts", label: "Referrals", here: under("/contacts") },
   ];
   return (
     <div className="flex self-stretch gap-[min(16px,3.4vw)] sm:gap-[26px]">
