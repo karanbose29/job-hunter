@@ -2,8 +2,10 @@ import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import Link from "next/link";
 import { AccountMenu } from "@/components/AccountMenu";
+import { InstallBar } from "@/components/InstallBar";
 import { Logo } from "@/components/Logo";
 import { MainNav } from "@/components/MainNav";
+import { INSTALL_SCRIPT } from "@/lib/install-script";
 import { sourcesEnabled } from "@/lib/services/sources";
 import { createClient } from "@/lib/supabase/server";
 import { THEME_SCRIPT } from "@/lib/theme";
@@ -44,6 +46,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={`${inter.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: INSTALL_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col">
         <header className={signedIn ? "border-b border-border" : ""}>
@@ -72,6 +75,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             </p>
           </div>
         </footer>
+        <InstallBar />
       </body>
     </html>
   );
