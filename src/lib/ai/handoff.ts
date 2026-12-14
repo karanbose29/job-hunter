@@ -180,6 +180,24 @@ function stem(w: string) {
   return root.slice(0, Math.max(3, Math.min(5, root.length)));
 }
 
+/**
+ * The reply's text without our own fact ids. Models sometimes cite them inside the wording ("SLA
+ * work F6."), where an employer would read them. Only ids that were shared are removed, and not one
+ * that is also a word in the candidate's facts or the job (the company F5, an F1 visa).
+ */
+export function withoutFactLabels(text: string, factIds: string[], realWords: string): string {
+  const real = new Set(realWords.toUpperCase().match(/\bF\d+\b/g) ?? []);
+  const ids = factIds.filter((id) => /^F\d+$/.test(id) && !real.has(id)).sort((a, b) => b.length - a.length);
+  if (!ids.length) return text;
+  const id = `(?:${ids.join("|")})\\b`;
+  const list = `(?:facts?\\s+)?${id}(?:\\s*(?:,|;|&|/|and)\\s*(?:and\\s+)?(?:facts?\\s+)?${id})*`;
+  const lead = "(?:(?:based on|as per|per|see|from|source:?)\\s+)?";
+  return text
+    .replace(new RegExp(`[ \\t]*[([]\\s*${lead}${list}\\s*[)\\]]`, "g"), "")
+    .replace(new RegExp(`(^|[^\\p{L}\\p{N}])${lead}${list}`, "gu"), "$1")
+    .replace(/[ \t]+([,.;:!?])/g, "$1").replace(/[ \t]{2,}/g, " ").replace(/^[ \t:,-]+/, "").trim();
+}
+
 /** Lowercase, drop punctuation and collapse spaces, for comparing sentences. */
 export function normText(s: string) {
   return s.toLowerCase().replace(/[^a-z0-9%₹$]+/g, " ").trim();
@@ -203,7 +221,7 @@ export function checkOriginal(original: string, factIds: string[], facts: Fact[]
   return [{ severity: "warn", message: "The line this replaces is not one of your cited facts as written. Compare it with your facts before accepting." }];
 }
 
-const PRESENT = new Set("lead manage use drive own oversee build run develop design handle coordinate support work deliver create monitor analyze analyse track maintain improve plan conduct prepare partner collaborate implement train coach mentor supervise ensure resolve review report head direct identify facilitate execute organise organize".split(" "));
+const PRESENT = new Set("lead manage use drive own oversee build run develop design handle coordinate support work deliver create monitor analyze analyse track maintain improve plan conduct prepare partner collaborate implement train coach mentor supervise ensure resolve review report head direct identify facilitate execute organise organize optimize optimise reduce increase streamline enhance strengthen launch introduce implement establish automate transform deploy define perform provide resolve negotiate grow boost save achieve exceed write teach hold make oversee administer assess audit evaluate guide recruit hire onboard promote research schedule standardize standardise translate update upgrade".split(" "));
 // Openings that end in "ed" but do not say when.
 const NOT_PAST = new Set("experienced skilled certified qualified dedicated seasoned advanced detailed based need speed".split(" "));
 const IRREGULAR_PAST = new Set("led drove ran built oversaw grew won made wrote taught held kept sold began".split(" "));
@@ -218,6 +236,25 @@ export function checkTense(original: string, proposed: string): ClaimCheck[] {
   return [{ severity: "warn", message: was === "present"
     ? "Your fact describes work you do now, but this line is in the past tense. Accept it only if you no longer do this."
     : "Your fact describes past work, but this line reads as if you still do it." }];
+}
+
+const AIMS = "protect|improve|detect|ensure|drive|track|increase|reduce|boost|enhance|strengthen|support|enable|maximi[sz]e|minimi[sz]e|accelerate|prevent|mitigate|deliver|achieve|optimi[sz]e|grow|retain|maintain|secure|safeguard|streamline|identify|monitor|meet|exceed|resolve|eliminate|save|expand|scale|transform|inform|influence|foster|promote|uncover|anticipate|predict";
+// "to protect revenue", and what follows on from it: "to find issues and detect risks".
+const AIM = new RegExp(`\\b(?:to|and)\\s+(?:(?:help|better|proactively|further)\\s+)?(${AIMS})\\s+[^,.;]+?(?=\\s+(?:and|to)\\s+(?:${AIMS})\\b|[,.;]|$)`, "gi");
+// "and" goes on from a purpose only after one: "ran billing and delivered training" is work, not an aim.
+const AIM_BEFORE = new RegExp(`\\bto\\s+(?:${AIMS})\\b[^.;]*$`, "i");
+const AIMING = /,\s*(?:and\s+|thereby\s+|thus\s+)?((?:protect|improv|detect|ensur|driv|increas|reduc|boost|enhanc|strengthen|enabl|maximi[sz]|minimi[sz]|accelerat|prevent|mitigat|achiev|optimi[sz]|retain|safeguard|streamlin|eliminat)ing)\s+[^,.;]+/gi;
+
+/** A purpose or result added to a CV line ("to protect revenue"), usually from the job ad, that its own facts do not state. */
+export function checkAims(proposed: string, factIds: string[], facts: Fact[]): ClaimCheck[] {
+  const own = facts.filter((f) => factIds.includes(f.id)).map((f) => f.text.toLowerCase()).join(" \n ");
+  const root = (v: string) => v.toLowerCase().replace(/(ing|e|y)$/, "").slice(0, 5);
+  const aims = [...proposed.matchAll(AIM)].filter((m) => !/^and/i.test(m[0]) || AIM_BEFORE.test(proposed.slice(0, m.index)));
+  const added = [...aims, ...proposed.matchAll(AIMING)]
+    .filter((m) => !new RegExp(`\\b${root(m[1])}`).test(own))
+    .map((m) => `"${m[0].replace(/^[,\s]+|\s+$/g, "").replace(/^and\s+/i, "")}"`);
+  if (!added.length) return [];
+  return [{ severity: "warn", message: `Purpose or result not in the cited facts: ${[...new Set(added)].join(", ")}. It may come from the job ad, so keep it only if it is true for you.` }];
 }
 
 /** Check generated text against the facts it cites. Flags anything the facts do not support. */
@@ -254,7 +291,7 @@ export function checkClaims(
   // Only as a length of experience: 17 years does not support "17 people".
   const counted = about.years ? text.replace(new RegExp(`(?<![\\d.,])${esc(String(about.years))}\\s*[+-]?\\s*(?:years?|yrs?)\\b`, "gi"), " ") : text;
 
-  const newNumbers = [...new Set((counted.match(NUMBER) ?? []).map((n) => n.trim()).filter((n) => /\d/.test(n)))]
+  const newNumbers = [...new Set((counted.match(NUMBER) ?? []).map((n) => n.trim().replace(/[.,]+$/, "")).filter((n) => /\d/.test(n)))]
     .filter((n) => !supportNorm.includes(norm(n).replace(/\+$/, "")));
   if (newNumbers.length) checks.push({ severity: "warn", message: `Numbers not in the cited facts: ${newNumbers.join(", ")}. Possible invented metric or date.` });
 
@@ -287,7 +324,7 @@ export function checkClaims(
   // Capitalised names (employers, tools) that the cited facts never mention.
   const allowed = allowedNames.join(" ").toLowerCase();
   const names = [...new Set(
-    (text.match(/(?<![.!?]\s|^)\b[A-Z][a-zA-Z0-9&.+#-]{2,}(?:\s+[A-Z][a-zA-Z0-9&.+#-]{2,})*/g) ?? [])
+    (text.match(/(?<![.!?]\s|^)\b[A-Z](?:[a-zA-Z0-9&+#-]|\.(?=[a-zA-Z0-9])){2,}(?:\s+[A-Z](?:[a-zA-Z0-9&+#-]|\.(?=[a-zA-Z0-9])){2,})*/g) ?? [])
       .map((n) => n.replace(/[.,;:]+$/, ""))
       .filter((n) => !supportLower.includes(n.toLowerCase()) && !inHeadline(n) && !allowed.includes(n.toLowerCase())),
   )];

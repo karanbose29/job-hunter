@@ -400,7 +400,10 @@ describe("audit fixes: integrity (JH-12 to JH-14)", () => {
     const { U, ctx } = await withProfile();
     const { job, application } = await addJob(ctx, { title: "PM", company: "Acme", description: "SQL" });
     const req = (await createHandoffRequest(ctx, job.id, ["F1"], false)).request;
-    await importExternalResult(ctx, job.id, JSON.stringify({ request_id: req.id, cover_letter: { text: "I wrote SQL reports.", fact_ids: ["F1"] } }), "");
+    await importExternalResult(ctx, job.id, JSON.stringify({ request_id: req.id, cover_letter: { text: "I wrote SQL reports (F1).", fact_ids: ["F1"] } }), "");
+    // Our fact ids never reach the saved wording.
+    const saved = (await listDocuments(ctx, job.id)).rows.find((x) => x.kind === "cover_letter")!;
+    expect((saved.content as { text: string }).text).toBe("I wrote SQL reports.");
     const doc = (await U.client.from("document_versions").select("id").single()).data!;
     await approveDocument(ctx, doc.id, []);
     expect((await U.client.from("document_versions").update({ content: { text: "Changed", fact_ids: [], checks: [] } }).eq("id", doc.id)).error?.message).toMatch(/cannot be changed/);

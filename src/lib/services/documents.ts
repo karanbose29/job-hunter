@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { assessFit, type Assessment } from "@/lib/fit/assess";
-import { buildHandoffPackage, checkClaims, checkOriginal, checkTense, normText, PACKAGE_VERSION, parseImportedResult, sameWording, type ClaimCheck, type HandoffRequest } from "@/lib/ai/handoff";
+import { buildHandoffPackage, checkAims, checkClaims, checkOriginal, checkTense, normText, PACKAGE_VERSION, parseImportedResult, sameWording, withoutFactLabels, type ClaimCheck, type HandoffRequest } from "@/lib/ai/handoff";
 import { profileDataSchema } from "@/lib/profile";
 import { aiSource, HOSTED_SUFFIX, OWN_KEY_SUFFIX } from "@/lib/ai/provenance";
 import { getApprovedProfile } from "./profile";
@@ -92,6 +92,14 @@ function earlierCompanyCheck(text: string, from: AdaptedFrom | undefined, compan
 
 export type ImportOutcome = "imported" | "already_imported";
 
+/** Takes our fact ids out of wording drafted for this request. */
+export function factLabelCleaner(req: Pick<HandoffRequest, "facts" | "job_snapshot" | "profile_header">) {
+  const job = req.job_snapshot;
+  const words = [...req.facts.map((f) => f.text), ...(req.profile_header.skills ?? []), req.profile_header.headline ?? "", job.title, job.company, job.description].join("\n");
+  const ids = req.facts.map((f) => f.id);
+  return (text: string) => withoutFactLabels(text, ids, words);
+}
+
 /**
  * Save what the candidate pasted back from their own AI app as unapproved drafts, with claim checks.
  * The reply must name a saved request (its request_id). It is checked against that request's stored
@@ -143,17 +151,19 @@ export async function importExternalResult(ctx: Ctx, jobId: string, raw: string,
   };
   const rows = [];
   // A line that reads the same as the candidate's own is not a suggestion, so it is left out.
-  const changed = parsed.value.suggestions.filter((s) => ![s.original, ...shared.filter((f) => s.fact_ids.includes(f.id)).map((f) => f.text)].some((t) => sameWording(t, s.proposed)));
+  const clean = factLabelCleaner(req);
+  const suggestions = parsed.value.suggestions.map((s) => ({ ...s, proposed: clean(s.proposed) })).filter((s) => s.proposed);
+  const changed = suggestions.filter((s) => ![s.original, ...shared.filter((f) => s.fact_ids.includes(f.id)).map((f) => f.text)].some((t) => sameWording(t, s.proposed)));
   if (!changed.length && !parsed.value.cover_letter) throw new UserError("This reply leaves your wording as it is, so there is nothing to review. Ask your AI app to reword the lines for this job.");
   if (changed.length) {
     const items: DocItem[] = changed.map((s) => ({
       ...s,
       sources: sourcesFor(s.fact_ids),
-      checks: [...checkClaims(s.proposed, s.fact_ids, shared, skills, jobNames), ...checkOriginal(s.original, s.fact_ids, shared), ...checkTense(s.original, s.proposed), ...earlierCompanyCheck(s.proposed, opts.adaptedFrom, snap.company, shared)],
+      checks: [...checkClaims(s.proposed, s.fact_ids, shared, skills, jobNames), ...checkOriginal(s.original, s.fact_ids, shared), ...checkTense(s.original, s.proposed), ...checkAims(s.proposed, s.fact_ids, shared), ...earlierCompanyCheck(s.proposed, opts.adaptedFrom, snap.company, shared)],
     }));
     rows.push({ ...base, kind: "cv_wording", content: { ...common, items }, claim_checks: items.flatMap((i) => i.checks) });
   }
-  const cl = parsed.value.cover_letter;
+  const cl = parsed.value.cover_letter && { ...parsed.value.cover_letter, text: clean(parsed.value.cover_letter.text) };
   if (cl) {
     const checks = [...checkClaims(cl.text, cl.fact_ids, shared, skills, jobNames, { headline: req.profile_header.headline, years: req.profile_header.years_experience, employer: snap.company }), ...earlierCompanyCheck(cl.text, opts.adaptedFrom, snap.company, shared)];
     rows.push({ ...base, kind: "cover_letter", content: { ...common, text: cl.text, fact_ids: cl.fact_ids, checks, sources: sourcesFor(cl.fact_ids) }, claim_checks: checks });

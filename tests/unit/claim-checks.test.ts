@@ -1,6 +1,6 @@
 /** Claim checks on wording as a model really writes it: no false alarms, and nothing borrowed from the job ad. Synthetic data only. */
 import { describe, expect, it } from "vitest";
-import { checkClaims, checkTense, type HandoffRequest } from "@/lib/ai/handoff";
+import { checkAims, checkClaims, checkTense, withoutFactLabels, type HandoffRequest } from "@/lib/ai/handoff";
 import type { Fact } from "@/lib/profile";
 import { buildHuntPrompt } from "@/lib/services/hunt";
 
@@ -68,10 +68,12 @@ describe("tense", () => {
   it("flags current work put in the past, and past work put in the present", () => {
     expect(checkTense("Lead weekly planning", "Led weekly planning")[0].message).toMatch(/work you do now/);
     expect(checkTense("• Use weekly trends", "Utilized weekly trends")).toHaveLength(1);
+    expect(checkTense("Reduced refund delays by 8%", "Optimize refunds to reduce delays by 8%")).toHaveLength(1);
+    expect(checkTense("Ran weekly surveys", "Conduct weekly surveys")).toHaveLength(1);
     expect(checkTense("Led a team", "Lead a team")[0].message).toMatch(/still do it/);
   });
   it("is quiet when the tense is kept or unclear", () => {
-    for (const [a, b] of [["Led a team", "Drove a team"], ["Lead a team", "Manage a team"], ["Responsible for billing", "Managed billing"], ["", "Led"], ["Lead a team", "Experienced in leading a team"], ["टीम का नेतृत्व", "Led a team"]]) expect(checkTense(a, b)).toEqual([]);
+    for (const [a, b] of [["Led a team", "Drove a team"], ["Reduced costs", "Cut costs"], ["Lead a team", "Manage a team"], ["Responsible for billing", "Managed billing"], ["", "Led"], ["Lead a team", "Experienced in leading a team"], ["टीम का नेतृत्व", "Led a team"]]) expect(checkTense(a, b)).toEqual([]);
   });
 });
 
@@ -79,5 +81,46 @@ it("the prompt asks for neither", () => {
   const req = { id: "r", job_snapshot: { title: "PM", company: "Acme Pay", location: null, description: "x" }, profile_header: { skills: [] }, facts: [] } as unknown as HandoffRequest;
   const p = buildHuntPrompt(req, []);
   expect(p).toMatch(/cross-functional, global, strategic or enterprise/);
-  expect(p).toMatch(/Keep each fact's tense/);
+  expect(p).toMatch(/Open each line in the same tense as its fact/);
+  expect(p).toMatch(/never write one \(like F4\)/);
+});
+
+describe("our fact ids inside the wording", () => {
+  const strip = (t: string, words = "") => withoutFactLabels(t, ["F1", "F4", "F11", "F36"], words);
+  it("are taken out, however they are cited", () => {
+    expect(strip("As a Team Leader F4, I run billing F11. I also ran surveys F36.")).toBe("As a Team Leader, I run billing. I also ran surveys.");
+    expect(strip("I run billing (F4, F11) and surveys [F36].")).toBe("I run billing and surveys.");
+    expect(strip("I run billing (based on fact F4 and F11).")).toBe("I run billing.");
+    expect(strip("I run billing F4 and F11.\n\nRegards")).toBe("I run billing.\n\nRegards");
+    expect(strip("F4: Run billing")).toBe("Run billing");
+  });
+  it("leave real words, other ids and plain text alone", () => {
+    expect(strip("I hold an F1 visa and ran billing F4.", "Needs an F1 visa")).toBe("I hold an F1 visa and ran billing.");
+    expect(strip("I used the F2 key and the HF4 model, F45.")).toBe("I used the F2 key and the HF4 model, F45.");
+    const plain = "I run billing, surveys and support.\n\nHappy to talk.";
+    expect(strip(plain)).toBe(plain);
+  });
+});
+
+describe("numbers and names at the end of a sentence", () => {
+  it("are read without the full stop", () => {
+    expect(said("Ran billing in 2022 for Globex Ltd", "I ran billing for Globex Ltd. Furthermore, I started in 2022.")).toBe("");
+    expect(said("Ran billing", "I ran billing in 2021, then left.")).toMatch(/Numbers not in the cited facts: 2021\. Possible/);
+  });
+});
+
+describe("purposes and results added to a CV line", () => {
+  const aims = (fact: string, line: string) => checkAims(line, ["F1"], [{ id: "F1", kind: "achievement", text: fact }] as Fact[]).map((c) => c.message).join();
+  it("are flagged when the fact does not state them", () => {
+    expect(aims("Run billing for a 12 member team", "Run billing for a 12 member team to protect recurring revenue.")).toMatch(/"to protect recurring revenue"/);
+    expect(aims("Ran surveys to identify repeat issues", "Ran surveys to identify repeat issues and detect early risks.")).toMatch(/: "detect early risks"/);
+    expect(aims("Built a ticket tool", "Built a ticket tool, improving visibility")).toMatch(/improving visibility/);
+  });
+  it("are fine when it does, and other uses of the words are left alone", () => {
+    expect(aims("Reduced refund delays by 8% through coaching", "Used coaching to reduce refund delays by 8%")).toBe("");
+    expect(aims("Use trends to drive corrective actions", "Use trends, driving corrective actions")).toBe("");
+    expect(aims("Ran training", "Ran training and support for new starters to the team")).toBe("");
+    expect(aims("Reduced delays through coaching", "Change rotas and deliver coaching to reduce delays")).toBe("");
+    expect(aims("Reported to clients", "Reported to clients every week")).toBe("");
+  });
 });
