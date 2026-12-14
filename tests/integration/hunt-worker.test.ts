@@ -10,6 +10,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { parseImportedResult } from "@/lib/ai/handoff";
 import { addJob } from "@/lib/services/applications";
+import { buildCv, getCvBuildState } from "@/lib/services/cv-generate";
 import { listDocuments } from "@/lib/services/documents";
 import { approveDocument } from "@/lib/services/documents";
 import { listQueue } from "@/lib/services/hunt-page";
@@ -182,6 +183,68 @@ describe("runs on Job Hunter's key", () => {
     } finally {
       await admin.from("hosted_ai_days").update({ calls: was }).eq("day", today);
     }
+  });
+});
+
+describe("the one free CV build", () => {
+  const take = (userId: string, secret = CRON, client: SupabaseClient = anon) => client.rpc("consume_free_cv_build", { p_secret: secret, p_user_id: userId });
+  const back = (userId: string, secret = CRON, client: SupabaseClient = anon) => client.rpc("release_free_cv_build", { p_secret: secret, p_user_id: userId });
+  const today = new Date().toISOString().slice(0, 10);
+  const calls = async () => (await admin.from("hosted_ai_days").select("calls").eq("day", today).maybeSingle()).data?.calls ?? 0;
+  const row = async (c: Ctx) => (await c.supabase.from("accounts").select("free_cv_builds_used, hosted_ai_calls").single()).data!;
+  let C: Ctx;
+  beforeAll(async () => { C = await makeUser(); });
+  afterAll(async () => { await admin.auth.admin.deleteUser(C.userId); });
+
+  it("can be taken or handed back only by the server, after the candidate agrees", async () => {
+    for (const f of [take, back]) {
+      expect((await f(C.userId, "wrong".repeat(10))).error?.message).toMatch(/not allowed/);
+      expect((await f(C.userId, CRON, C.supabase)).error).not.toBeNull();
+    }
+    expect((await C.supabase.from("accounts").update({ free_cv_builds_used: 0 }).eq("user_id", C.userId).select("user_id")).data ?? []).toHaveLength(0);
+    expect((await take(C.userId)).error?.message).toMatch(/consent needed/);
+    expect(await row(C)).toEqual({ free_cv_builds_used: 0, hosted_ai_calls: 0 });
+    expect((await admin.from("accounts").update({ free_cv_builds_used: -1 }).eq("user_id", C.userId)).error?.message).toMatch(/free_cv_builds_nonneg/);
+  });
+
+  it("is free once even when two arrive together, and a failed one is handed back but still counts as a call", async () => {
+    await setHostedAgreed(C, true);
+    const before = await calls();
+    const both = await Promise.all([take(C.userId), take(C.userId)]);
+    expect(both.map((r) => r.data).sort()).toEqual([false, true]);
+    expect(await row(C)).toEqual({ free_cv_builds_used: 1, hosted_ai_calls: 1 });
+    expect((await back(C.userId)).data).toBe(true);
+    expect((await back(C.userId)).data).toBe(false); // never below 0
+    expect(await row(C)).toEqual({ free_cv_builds_used: 0, hosted_ai_calls: 1 });
+    expect(await calls()).toBe(before + 1);
+  });
+
+  it("stops at the candidate's and everyone's call limits without being used", async () => {
+    const was = await calls();
+    const set = (v: object) => admin.from("accounts").update(v).eq("user_id", C.userId);
+    try {
+      await set({ hosted_ai_calls: 20 });
+      expect((await take(C.userId)).error?.message).toMatch(/hosted ai busy/);
+      await set({ hosted_ai_calls: 0 });
+      await admin.from("hosted_ai_days").upsert({ day: today, calls: 100 });
+      expect((await take(C.userId)).error?.message).toMatch(/hosted ai busy/);
+      expect((await row(C)).free_cv_builds_used).toBe(0);
+    } finally {
+      await admin.from("hosted_ai_days").upsert({ day: today, calls: was });
+    }
+  });
+
+  it("makes a draft profile once, then a request for the candidate's own AI app", async () => {
+    const intake = { mode: "guided", fullName: "Asha Example", targetRole: "Product manager", roles: [{ title: "Analyst", company: "Beta Foods", start: "Jan 2021", end: "Present", notes: "made weekly sales reports" }], skills: "SQL" };
+    const raw = JSON.stringify({ roles: [{ role: "R1", bullets: [{ text: "Made weekly sales reports", fact_ids: ["F2"] }] }], skills: [] });
+    const completeHosted = vi.fn(async () => ({ provider: "gemini" as const, model: "m", raw, parsed: { ok: false as const, error: "" } }));
+    const deps = { anon, cronSecret: CRON, hosted: () => true, enabled: () => false, completeHosted };
+    expect(await buildCv(C, { intake }, deps)).toMatchObject({ status: "built", by: "hosted" });
+    const draft = await C.supabase.from("profile_versions").select("status, data, preferences").single();
+    expect(draft.data).toMatchObject({ status: "draft", data: { full_name: "Asha Example", skills: ["SQL"] }, preferences: { desired_roles: "Product manager" } });
+    expect(await getCvBuildState(C)).toMatchObject({ used: 1, agreed: true, hasDraft: true });
+    expect(await buildCv(C, { intake }, deps)).toMatchObject({ status: "handoff", reason: "used" });
+    expect(completeHosted).toHaveBeenCalledTimes(1);
   });
 });
 
