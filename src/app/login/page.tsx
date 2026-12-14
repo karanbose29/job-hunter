@@ -26,7 +26,7 @@ async function signIn(formData: FormData) {
     redirect(`/login?err=${encodeURIComponent("Please confirm your email first: click the link in the newest email we sent you.")}${keep}`);
   }
   if (error) redirect(`/login?err=${encodeURIComponent("Email or password is incorrect.")}${keep}`);
-  redirect(next ?? "/hunt");
+  redirect(next ?? "/dashboard");
 }
 
 async function signUp(formData: FormData) {

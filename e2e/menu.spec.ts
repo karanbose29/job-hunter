@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { newUser, signIn } from "./helpers";
 
-// The account menu at the top right holds Profile, Settings and Sign out, and works from the keyboard.
+// The account menu at the top right holds Dashboard, Profile, Settings and Sign out, and works from the keyboard.
 test("the account menu opens profile and settings, and signs out", async ({ page }) => {
   const user = await newUser();
   await signIn(page, user);
-  // A new user lands on /hunt and is sent on to /profile; start from a settled page.
+  // A new user lands on the dashboard and is sent on to /profile; start from a settled page.
   await page.goto("/account");
   await page.waitForLoadState("networkidle");
   const nav = page.getByRole("navigation", { name: "Main" });
@@ -18,11 +18,11 @@ test("the account menu opens profile and settings, and signs out", async ({ page
     const menu = page.getByRole("menu");
     await expect(menu).toBeVisible();
     await expect(menu).toContainText(user.email);
-    await expect(page.getByRole("menuitem", { name: "Profile" })).toBeFocused();
+    await expect(page.getByRole("menuitem", { name: "Dashboard" })).toBeFocused();
     await page.keyboard.press("End");
     await expect(page.getByRole("menuitem", { name: "Sign out" })).toBeFocused();
     await page.keyboard.press("ArrowDown");
-    await expect(page.getByRole("menuitem", { name: "Profile" })).toBeFocused();
+    await expect(page.getByRole("menuitem", { name: "Dashboard" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(menu).toBeHidden();
     await expect(button).toBeFocused();

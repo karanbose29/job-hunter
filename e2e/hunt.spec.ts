@@ -34,7 +34,12 @@ test("a match is prepared by hand, reviewed, confirmed and marked as applied", a
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const { u, client } = await candidate(["Head of Onboarding", "Product Lead"]);
   await signIn(page, u);
-  await expect(page).toHaveURL(/\/hunt$/); // Hunt is where signed-in candidates start
+  // The dashboard is home: it names the best matches and leads to Hunt.
+  await expect(page).toHaveURL(/\/dashboard$/);
+  const best = page.getByRole("region", { name: "Your best matches" });
+  await expect(best.getByRole("listitem")).toHaveCount(2);
+  await best.getByRole("link", { name: "Prepare them on Hunt" }).click();
+  await expect(page).toHaveURL(/\/hunt$/);
   const views = page.getByRole("navigation", { name: "Hunt views" });
   await expect(views.getByRole("link", { name: "Today's matches 2" })).toHaveAttribute("aria-current", "page");
   const card = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Head of Onboarding" }) });
@@ -61,6 +66,16 @@ test("a match is prepared by hand, reviewed, confirmed and marked as applied", a
   });
 
   const review = page.getByRole("article", { name: "Head of Onboarding" });
+  await test.step("the logo leads home, which says what to do next", async () => {
+    await page.getByRole("link", { name: "Job Hunter, home" }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.getByRole("heading", { name: "Hello, Asha", level: 1 })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Your applications" }).getByRole("link", { name: "Ready 1" })).toBeVisible();
+    const next = page.getByRole("region", { name: "What to do next" });
+    await expect(next).toContainText("Check 2 drafts");
+    await next.getByRole("link", { name: /Check 2 drafts, Head of Onboarding/ }).click();
+    await expect(page).toHaveURL(/\/hunt\?view=ready&job=/);
+  });
   await test.step("approve the cover note, then download and copy it", async () => {
     await expect(review).toContainText("Before you apply: approve 2 drafts and check 1 drafted answer.");
     await expect(review.getByRole("checkbox", { checked: true })).toHaveCount(0); // nothing is ticked for them
@@ -108,6 +123,7 @@ test("with a connected key: runs left, batch results and clear failures", async 
   await page.route("**/api/hunt/prepare", async (route) => { sent.push(route.request().postDataJSON()); await route.fulfill(reply); });
 
   await signIn(page, u);
+  await page.goto("/hunt");
   const agent = page.getByRole("region", { name: "Hunt Agent" });
   await expect(agent).toContainText("Gemini 3.5 Flash-Lite");
   await expect(agent).toContainText("25 of 25 runs left this month");
@@ -167,6 +183,7 @@ test("a match like an earlier package offers to adapt it, or to start fresh", as
 
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, u);
+  await page.goto("/hunt");
   const card = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Head of Onboarding" }) });
   await expect(card).toContainText("100% similar to your Beta Pay package");
   const other = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Data Analyst" }) });

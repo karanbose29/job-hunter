@@ -10,7 +10,8 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Job Hunter",
     short_name: "Job Hunter",
     description: "Your job search, organised: matched jobs, applications and next steps in one private place.",
-    start_url: "/track",
+    id: "/track", // the first start_url: changing this would make phones treat it as another app
+    start_url: "/dashboard",
     scope: "/",
     display: "standalone",
     background_color: "#0E0E10",
