@@ -186,11 +186,71 @@ const CITIES = [
   "Chennai", "Pune", "Kolkata", "Ahmedabad", "Jaipur", "Kochi", "Chandigarh", "Indore", "Remote",
 ];
 
-function headingOf(line: string): Section | null {
+/**
+ * Headings built from known words: every word must be a naming word or a qualifier, with at least one
+ * naming word, such as "Core Leadership Capabilities". A job title or company has a word outside these
+ * lists, so it is never taken for a heading.
+ */
+const set = (words: string) => new Set(words.split(" "));
+const JOINERS = set("and of the in my");
+const WORDED: { section: Section; names: Set<string>; with: Set<string>; insideExperience: boolean }[] = [
+  { section: "skills", insideExperience: true,
+    names: set("skill skills skillset competency competencies competences capabilities expertise proficiency proficiencies strengths toolkit toolset tools technologies"),
+    with: set("key core technical professional leadership functional digital soft hard primary relevant additional other management business industry domain top areas area set technology software it analytical computer personal interpersonal methodologies platforms systems frameworks languages programming") },
+  { section: "experience", insideExperience: true,
+    names: set("experience employment internship internships"),
+    with: set("professional work relevant career industry leadership corporate additional previous prior other history details") },
+  { section: "education", insideExperience: true,
+    names: set("education educational academic academics"),
+    with: set("qualification qualifications background credentials details record history training certifications professional") },
+  { section: "certifications", insideExperience: true,
+    names: set("certification certifications certificates licenses licences"),
+    with: set("professional training trainings courses technical additional relevant other") },
+  // These also name parts of one job ("Key Achievements", "Overview"), so inside Experience only the plain headings above count.
+  { section: "summary", insideExperience: false,
+    names: set("summary profile objective overview snapshot synopsis statement"),
+    with: set("executive professional career personal leadership business candidate about me") },
+  { section: "achievements", insideExperience: false,
+    names: set("achievements accomplishments impact highlights awards honors honours recognition wins"),
+    with: set("key business career professional selected major notable leadership personal academic") },
+  { section: "projects", insideExperience: false,
+    names: set("projects"), with: set("key academic personal selected professional major notable relevant") },
+  { section: "other", insideExperience: false,
+    names: set("declaration interests hobbies languages references volunteering"),
+    with: set("known personal additional other spoken information activities work") },
+];
+
+const isCaps = (l: string) => /[A-Z]/.test(l) && l === l.toUpperCase();
+
+function headingOf(line: string, current: Section): Section | null {
   const clean = line.replace(/[:|]+$/, "").trim();
-  if (clean.length === 0 || clean.length > 45) return null;
+  if (clean.length === 0 || clean.length > 60 || BULLET.test(line)) return null;
   for (const [section, re] of HEADINGS) if (re.test(clean)) return section;
-  return null;
+  if (/[\d|,;.:@]/.test(clean)) return null;
+  const words = clean.toLowerCase().split(/[^\p{L}]+/u).filter((w) => w && !JOINERS.has(w));
+  if (words.length === 0) return null;
+  return WORDED.find((h) => (h.insideExperience || current !== "experience")
+    && words.some((w) => h.names.has(w)) && words.every((w) => h.names.has(w) || h.with.has(w)))?.section ?? null;
+}
+
+const SKILL_HINT = /\b(technolog(y|ies|ical)|digital|technical|tools?|software|platforms?|systems?|it|methodolog(y|ies))\b/i;
+
+/** A heading in capitals with no known naming word, such as "TECHNOLOGY & DIGITAL OPERATIONS", counts as skills only when a skill list follows it. */
+function headsSkillList(line: string, next: string | undefined): boolean {
+  if (!next || !isCaps(line) || line.length > 60 || /[\d|,;.:@]/.test(line) || !SKILL_HINT.test(line)) return false;
+  if (HAS_RANGE.test(next) || next.endsWith(".") || inCity(next)) return false;
+  const labelled = /^[A-Za-z][A-Za-z &/]{1,28}:\s/.test(next);
+  const items = next.replace(/^[^:]{1,30}:\s/, "").split(/[,|;•·]/).map((x) => x.trim()).filter(Boolean);
+  return items.every((x) => x.length <= 40) && items.length >= (labelled ? 2 : 4);
+}
+
+const ROLE_PART = /\b(responsibilit|role|duties|deliverables|clients?|projects?|achievements|highlights|impact|limited|ltd|pvt|inc|llp|corp|corporation|company|technologies|solutions|services|group|bank|university|college|institute|school|manager|engineer|analyst|lead|leader|head|director|officer|executive|consultant|developer|designer|specialist|associate|intern|coordinator|founder|partner|president)/i;
+
+/** A line set like a section heading (in capitals, on its own) that we cannot place. Company names and job titles, which have dates nearby, are left alone. */
+function looksLikeHeading(line: string, following: string[]): boolean {
+  return isCaps(line) && line.length >= 5 && line.length <= 45 && !BULLET.test(line) && !/[\d|,;.:@()]/.test(line)
+    && line.split(" ").length <= 5 && !ROLE_PART.test(line) && !inCity(line)
+    && following.length > 0 && !following.slice(0, 3).some((l) => HAS_RANGE.test(l));
 }
 
 function monthIndex(token: string): number | null {
@@ -200,6 +260,12 @@ function monthIndex(token: string): number | null {
 
 const DATE = String.raw`(?:(?:[A-Za-z]{3,9}\.?\s+)?\d{4}|\d{1,2}\/\d{4})`;
 const RANGE = new RegExp(String.raw`(${DATE})\s*(?:-|–|—|to)\s*(${DATE}|present|current|now|till date|date)`, "gi");
+/** The same without the "g" flag, so it can be tested without keeping a position. */
+const HAS_RANGE = new RegExp(RANGE.source, "i");
+const inCity = (l: string) => CITIES.some((c) => new RegExp(`\\b${c}\\b`, "i").test(l));
+
+/** A line that stops mid-phrase, so the next one carries on from it whatever it starts with. */
+const UNFINISHED = /(?:[,&/]|\b(?:and|or|of|the|with|to|for|in|by|a|an|from|on|using|including|through))$/i;
 
 function toMonth(token: string, now: Date): number | null {
   const t = token.trim().toLowerCase();
@@ -241,6 +307,26 @@ export function yearsFromRanges(text: string, now = new Date()): number | null {
   return Math.round((total / 12) * 2) / 2;
 }
 
+/**
+ * Put back together a skill list that ran over the end of the line, where the last skill may be cut
+ * in two ("Change / Management"). Only lines that stop mid-phrase or reach the page's right edge are
+ * joined, and never to a line that starts its own list ("Tools: …").
+ */
+function joinWrappedLists(lines: string[], widest: number): string[] {
+  const out: string[] = [];
+  let last = "";
+  for (const l of lines) {
+    const sep = last.includes("|") ? "|" : last.includes(",") ? "," : null;
+    const reachesEdge = last.length >= 70 && last.length >= widest * 0.8;
+    const carriesOn = out.length > 0 && !BULLET.test(l) && !/^[A-Za-z][A-Za-z &/]{1,28}:\s/.test(l)
+      && (UNFINISHED.test(last) || (sep !== null && reachesEdge && !/[|,;.]$/.test(last) && !/^[|,;]/.test(l)));
+    if (carriesOn) out[out.length - 1] += " " + l;
+    else out.push(l);
+    last = l;
+  }
+  return out;
+}
+
 export type DraftResult = { data: ProfileData; warnings: string[] };
 
 /**
@@ -264,15 +350,34 @@ export function draftProfileFromText(text: string, now = new Date()): DraftResul
     certifications: [], achievements: [], projects: [], other: [],
   };
   let current: Section = "header";
-  for (const line of lines) {
-    if (!line) continue;
-    const h = headingOf(line);
+  let cameFrom: Section = "header";
+  const unplaced: string[] = [];
+  let contactSeen = false;
+  const full = lines.filter(Boolean);
+  full.forEach((line, i) => {
+    const h = headingOf(line, current) ?? (current !== "header" || contactSeen ? (headsSkillList(line, full[i + 1]) ? "skills" : null) : null);
     if (h) {
+      cameFrom = current;
       current = h;
-      continue;
+      return;
     }
+    // "Tools & Technologies" may sit inside one job: dates after it mean the next job has started.
+    if (current === "skills" && cameFrom === "experience" && HAS_RANGE.test(line)) {
+      const employer = sections.skills.at(-1);
+      if (employer && i > 0 && full[i - 1] === employer && !BULLET.test(employer) && !/[|;:]/.test(employer) && employer.split(",").length <= 2) sections.experience.push(sections.skills.pop()!);
+      current = "experience";
+    }
+    if (current === "header" && contactSeen && looksLikeHeading(line, full.slice(i + 1))) {
+      // Kept for the candidate to check rather than dropped with the contact lines.
+      unplaced.push(line);
+      current = "summary";
+      return;
+    }
+    if (current === "experience" && looksLikeHeading(line, full.slice(i + 1))) unplaced.push(line);
+    if (EMAIL.test(line) || PHONE.test(line)) contactSeen = true;
     sections[current].push(line);
-  }
+  });
+  for (const u of unplaced.slice(0, 3)) warnings.push(`We did not recognise the heading "${u}". Check where the lines under it went.`);
 
   // Name and headline from the top of the document.
   const header = sections.header.filter((l) => !EMAIL.test(l) && !PHONE.test(l));
@@ -289,7 +394,8 @@ export function draftProfileFromText(text: string, now = new Date()): DraftResul
 
   // Skills: split lists on common separators.
   const skills = new Set<string>();
-  for (const l of sections.skills) {
+  const widest = Math.max(0, ...full.map((l) => l.length));
+  for (const l of joinWrappedLists(sections.skills, widest)) {
     for (const part of l.replace(BULLET, "").split(/[,|;•·]|\s{2,}/)) {
       const s = part.replace(/^[A-Za-z &]+:\s*/, (p) => (p.length < 30 ? "" : p)).trim();
       if (s.length >= 2 && s.length <= 60) skills.add(s);
@@ -311,7 +417,7 @@ export function draftProfileFromText(text: string, now = new Date()): DraftResul
       if (BULLET.test(l)) {
         flush();
         buf = l.replace(BULLET, "");
-      } else if (buf && /^[a-z(]/.test(l)) {
+      } else if (buf && (/^[a-z(]/.test(l) || (UNFINISHED.test(buf) && !HAS_RANGE.test(l)))) {
         buf += " " + l;
       } else {
         flush();
