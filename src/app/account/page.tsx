@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Flash } from "@/components/Flash";
 import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
@@ -8,7 +9,9 @@ import { UserError } from "@/lib/services/types";
 import { AiKeyForm } from "@/components/AiKeyForm";
 import { PROVIDER_INFO } from "@/lib/ai/providers";
 import { byokEnabled, listAiConnections } from "@/lib/services/ai-connections";
-import { disconnectAiKeyAction } from "./ai-actions";
+import { hostedEnabled } from "@/lib/ai/hosted";
+import { getHostedQuota } from "@/lib/services/hunt";
+import { disconnectAiKeyAction, hostedAiAction } from "./ai-actions";
 
 const STOPPED = "We could not finish deleting your account. It stays locked, so nothing new is saved, and nothing is lost by trying again. Press Finish deleting, or email hello@job-hunter.tech if it keeps failing.";
 
@@ -34,8 +37,8 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
   const { supabase, user } = await requireUser();
   const ctx = { supabase, userId: user.id };
   const byok = byokEnabled();
-  const [account, deletion, connections] = await Promise.all([
-    getAccount(ctx), getDeletionState(ctx), byok ? listAiConnections(ctx) : Promise.resolve([]),
+  const [account, deletion, connections, hosted] = await Promise.all([
+    getAccount(ctx), getDeletionState(ctx), byok ? listAiConnections(ctx) : Promise.resolve([]), hostedEnabled() ? getHostedQuota(ctx) : null,
   ]);
   const ends = trialEndsAt(account?.trial_started_at ?? null);
   const fmt = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
@@ -53,15 +56,31 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
         <p className="hint">Paid plans are not available yet. When your free period ends you will keep your records, export and deletion.</p>
         <form action={signOutAction}><button className="btn mt-2">Sign out</button></form>
       </div>
+      {hosted && !deletion && (
+        <form action={hostedAiAction} className="card space-y-2">
+          <h2>Job Hunter&apos;s AI</h2>
+          <p>
+            {hosted.agreed ? "On. " : "Off. "}
+            Drafts your CV wording and cover notes on the Hunt page, with nothing to set up. You have {hosted.remaining} of {hosted.cap} free runs left this month.
+          </p>
+          <p className="hint">
+            It sends your approved profile facts, headline, skills and years of experience, any new screening questions, and the job&apos;s details to Google&apos;s Gemini, only when you press Prepare.
+            See the <Link href="/privacy#job-hunter-ai" className="link">privacy notice</Link>.
+          </p>
+          <input type="hidden" name="on" value={hosted.agreed ? "0" : "1"} />
+          <button className="btn">{hosted.agreed ? "Turn off" : "Agree and turn on"}</button>
+        </form>
+      )}
       {byok && !deletion && (
-        <div id="ai-engine" className="card space-y-3">
-          <h2>AI engine: bring your own key</h2>
+        <details id="ai-engine" className="card" open={!hosted || connections.length > 0}>
+          <summary className="cursor-pointer"><h2 className="inline">{hosted ? "Advanced: use your own AI key" : "AI engine: bring your own key"}</h2></summary>
+          <div className="mt-3 space-y-3">
           <p className="hint">
             Connect your own Gemini, OpenAI, Anthropic or OpenRouter key and Job Hunter can prepare your job packages with it.
             The provider bills any use to you, not to Job Hunter. Keys are encrypted in Supabase Vault, read only on our server,
             and used only to prepare your job packages. This page shows only the last four characters.
           </p>
-          <p className="hint">You do not need a key: copying a request into your own AI app and pasting the reply back works as before.</p>
+          <p className="hint">{hosted ? "You do not need a key. While one is connected, it is used instead of Job Hunter's AI." : "You do not need a key: copying a request into your own AI app and pasting the reply back works as before."}</p>
           {connections.length > 0 && (
             <ul className="space-y-2">
               {connections.map((c) => (
@@ -84,7 +103,8 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
             </ul>
           )}
           <AiKeyForm connected={connections.map((c) => c.provider)} />
-        </div>
+          </div>
+        </details>
       )}
       <div className="card space-y-2">
         <h2>Export your data</h2>

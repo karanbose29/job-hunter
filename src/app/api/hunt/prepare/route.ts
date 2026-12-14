@@ -2,7 +2,7 @@ import { z } from "zod";
 import { sameOrigin } from "@/lib/same-origin";
 import { createClient } from "@/lib/supabase/server";
 import { PROVIDERS } from "@/lib/ai/providers";
-import { adaptApplicationPackage, huntFailure, prepareApplicationPackage, runBatchHunt, BATCH_MAX } from "@/lib/services/hunt";
+import { adaptApplicationPackage, huntFailure, prepareApplicationPackage, runBatchHunt, setHostedAgreed, BATCH_MAX } from "@/lib/services/hunt";
 
 export const dynamic = "force-dynamic";
 // A batch prepares up to five jobs, two at a time, each up to ~30 seconds at the provider.
@@ -13,6 +13,8 @@ const body = z.object({
   donorApplicationId: z.string().uuid().optional(),
   batchLimit: z.number().int().min(1).max(BATCH_MAX).optional(),
   providerOverride: z.enum(PROVIDERS).optional(),
+  /** The candidate pressed "Agree": recorded before anything is sent to Job Hunter's AI. */
+  agree: z.literal(true).optional(),
   questions: z.array(z.string().trim().min(1).max(300)).max(20).optional(),
 }).refine((b) => !b.donorApplicationId || b.jobId, "Name the job to prepare.");
 
@@ -21,7 +23,7 @@ const json = (data: unknown, status = 200) => Response.json(data, { status, head
 /**
  * Prepare one tracked job ({jobId}), from a similar earlier package when {donorApplicationId} names one, or a batch of the best open matches ({batchLimit}) for the
  * signed-in candidate. 200 with the result; 401 signed out; 400 bad input; 429 monthly runs used
- * up; 422 the candidate's AI provider failed (the run is handed back).
+ * up; 428 Job Hunter's AI needs the candidate's agreement first; 422 the AI provider failed (the run is handed back).
  */
 export async function POST(req: Request) {
   // Same-site JSON only: a form on another site cannot send this with the candidate's cookies.
@@ -43,6 +45,7 @@ export async function POST(req: Request) {
 
   const ctx = { supabase, userId: data.user.id };
   try {
+    if (input.agree) await setHostedAgreed(ctx, true);
     if (input.jobId && input.donorApplicationId) {
       return json(await adaptApplicationPackage(ctx, { targetJobId: input.jobId, donorApplicationId: input.donorApplicationId, providerOverride: input.providerOverride, questions: input.questions }));
     }

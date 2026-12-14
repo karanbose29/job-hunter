@@ -1,5 +1,17 @@
 # AI access
 
+## Route D: Job Hunter's own key (built, behind `HOSTED_AI_ENABLED`)
+
+The main route where it is on: the candidate presses Prepare and nothing has to be set up. Job Hunter pays. The founder approved this on 14 Dec 2026, on paid Gemini with at most US$20 of prepaid credit.
+
+- **Which AI runs:** the candidate's own usable key if they connected one (Route C), else Job Hunter's, else copy and paste (Route A). Model: `gemini-3.5-flash-lite` (`src/lib/ai/hosted.ts`).
+- **The key must be from a paid Google project.** The pages say Google does not use what is sent to improve its products, which is only true of the paid service. The app cannot check this.
+- **Agreement:** nothing is sent until the candidate agrees (`set_hosted_ai_agreed()`, kept as `accounts.hosted_ai_agreed_at`). They are asked on their first Prepare and can turn it off on Settings. The database refuses a run without it.
+- **Limits**, in `hosted_claim_run()` (cron secret required): 5 applications a month for each candidate (an adaptation is 0.25), 20 calls a month for each including failed ones, and 100 calls a day and 1,500 a month for everyone. A failed call hands back the application, not the call. Prepaid credit without auto-reload is the last stop.
+- **Cost:** about 1 US cent an application, estimated from prompt size (about 4,000 tokens in, at most 8,000 out) and US$0.30 and US$2.50 per million tokens, checked 14 Dec 2026. Not yet measured on real calls.
+- **Failures:** a 5xx reply is tried again after 1 and 3 seconds (also on candidates' own keys). The provider, status and its short code are logged as `[ai provider error]`, never its text. `[hosted ai failed] auth` or `quota` means the key or credit needs attention; `[hosted ai limit reached]` means a shared limit was hit.
+- The prompt, claim checks and review are the same as Route C. Drafts are labelled "Job Hunter's AI (Gemini)".
+
 ## Route A: candidate's own AI app (built)
 
 1. The candidate chooses which approved facts to share. Email and phone are never included; the name only if they tick it.
@@ -39,4 +51,4 @@ Model ids were checked against each provider's own pages on 12 Dec 2026 (Gemini 
   - **Adapting a similar package:** when a match is at least 75% like a job in Ready or Applied (60% the role in the title, 40% the candidate's skills both postings mention; worked out without AI in `src/lib/fit/match.ts`), Hunt offers "Adapt from <company>" beside "Generate Fresh". `adaptApplicationPackage()` copies the accepted CV lines (or, if the sheet is not approved yet, those not blocked) whose facts still read the same, and sends the provider those lines, the facts behind them, the earlier cover note with that job's title and company, and what is new in the posting. At most 3 lines are reworded and the cover note is rewritten. Everything is saved as new drafts through the same claim checks, with a warning if a draft still names the earlier company; no approval is carried over and the earlier application is not changed. It counts as 0.25 of a run, so it is offered while at least that much is left.
   - 25 runs per calendar month: `hunt_claim_run()` claims one before the provider is called (resetting a count from an earlier month), `hunt_release_run()` hands it back if the call fails. Both need the cron secret. A key the provider rejects is marked not valid with `cron_record_ai_connection_check()`.
 
-Job Hunter itself still holds no model API key, and adding one still needs founder approval, a budget limit and data-handling review.
+Any other model, provider or higher limit on Job Hunter's own key still needs founder approval.

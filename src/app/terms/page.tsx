@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { hostedEnabled } from "@/lib/ai/hosted";
 
 export const metadata = { title: "Terms · Job Hunter" };
 
@@ -11,7 +12,7 @@ export default function TermsPage() {
       <h2>What Job Hunter is</h2>
       <p>
         Job Hunter helps you organise your job search: keep your profile, find and track jobs, compare a job description with your own facts,
-        and prepare wording with your own AI app or your own AI key. It does not apply for you, contact employers, or promise interviews or offers.
+        and prepare wording with {hostedEnabled() && "Job Hunter's AI, "}your own AI app or your own AI key. It does not apply for you, contact employers, or promise interviews or offers.
       </p>
 
       <h2>You review and submit</h2>
@@ -26,6 +27,16 @@ export default function TermsPage() {
         Jobs come from public job postings and feeds listed in the <Link href="/privacy" className="link">privacy notice</Link>, or from links you add yourself. We do not scrape LinkedIn,
         Naukri or employer portals, and we never ask for your passwords to them. Postings can be out of date or wrong; check the employer&apos;s own page before you apply.
       </p>
+
+      {hostedEnabled() && (
+        <>
+          <h2>If you use Job Hunter&apos;s AI</h2>
+          <p>
+            A small number of drafts is free each month. The Hunt page shows how many are left. We may change or pause the free amount, and drafting stops for everyone when a daily limit is reached.
+            AI makes mistakes, so check every line before you use it.
+          </p>
+        </>
+      )}
 
       <h2>If you connect your own AI key</h2>
       <p>

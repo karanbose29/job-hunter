@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { anonClient } from "@/lib/supabase/anon";
 import { redact } from "@/lib/redact";
+import { HOSTED, hostedEnabled, hostedKey } from "./hosted";
 import { parseImportedResult } from "./handoff";
 import { PROVIDER_INFO, modelAllowed, type Provider } from "./providers";
 
@@ -168,6 +169,24 @@ export function readReply(provider: Provider, body: unknown): Reply {
   }
 }
 
+/** The provider's own short code for an error, such as UNAVAILABLE. Its free text is never logged. */
+const errorCode = (raw: string) => /"(?:status|type|code)"\s*:\s*"([A-Za-z_]{1,40})"/.exec(raw)?.[1] ?? "no code";
+
+/** Waits before trying again when the provider is overloaded (any 5xx). Such a reply is not billed. */
+const RETRY_WAITS = [1000, 3000];
+
+async function sendWithRetry(...args: Parameters<typeof send>): Promise<Reply> {
+  for (let i = 0; ; i++) {
+    try {
+      return await send(...args);
+    } catch (e) {
+      const overloaded = e instanceof ByokProviderError && e.kind === "upstream" && (e.status ?? 0) >= 500;
+      if (!overloaded || i >= RETRY_WAITS.length) throw e;
+      await new Promise((r) => setTimeout(r, RETRY_WAITS[i]));
+    }
+  }
+}
+
 /** Send one request. Every failure becomes a ByokProviderError with nothing of the key in it. */
 async function send(provider: Provider, built: Built, apiKey: string, timeoutMs: number, fetcher: Fetcher): Promise<Reply> {
   let res: Response;
@@ -179,6 +198,7 @@ async function send(provider: Provider, built: Built, apiKey: string, timeoutMs:
     throw new ByokProviderError("network", null, scrub(e instanceof Error ? e.message : "fetch failed", apiKey));
   }
   const raw = await res.text().catch(() => "");
+  if (!res.ok) console.error("[ai provider error]", provider, res.status, errorCode(raw));
   if (!res.ok) throw new ByokProviderError(failureFor(res.status, raw), res.status, scrub(`HTTP ${res.status}: ${raw.slice(0, 400)}`, apiKey));
   let body: unknown;
   try {
@@ -211,31 +231,39 @@ export type ByokCompletion = {
   parsed: ReturnType<typeof parseImportedResult>;
 };
 
+type CompletionInput = {
+  provider: Provider;
+  model?: string;
+  systemPrompt: string;
+  userPrompt: string;
+  jsonSchema?: Record<string, unknown>;
+  timeoutMs?: number;
+  maxTokens?: number;
+};
+
 /**
  * Run one prompt on the candidate's own key and parse the reply as a handoff result.
  * Throws ByokConfigurationError when no usable key is stored, ByokProviderError when the call fails.
  */
-export async function runByokCompletion(
-  input: {
-    userId: string;
-    provider: Provider;
-    model?: string;
-    systemPrompt: string;
-    userPrompt: string;
-    jsonSchema?: Record<string, unknown>;
-    timeoutMs?: number;
-    maxTokens?: number;
-  },
-  deps: ByokDeps = {},
-): Promise<ByokCompletion> {
+export async function runByokCompletion(input: CompletionInput & { userId: string }, deps: ByokDeps = {}): Promise<ByokCompletion> {
   const model = input.model ?? PROVIDER_INFO[input.provider].defaultModel;
   if (!modelAllowed(input.provider, model)) throw new ByokConfigurationError("This model is not offered for this provider.");
-  const apiKey = await loadKey(input.userId, input.provider, deps);
+  return complete(input, model, await loadKey(input.userId, input.provider, deps), deps);
+}
+
+/** The same on Job Hunter's own key. The caller claims the run first: that is what limits spending. */
+export async function runHostedCompletion(input: Pick<CompletionInput, "systemPrompt" | "userPrompt">, deps: Pick<ByokDeps, "fetcher"> = {}): Promise<ByokCompletion> {
+  const key = hostedEnabled() ? hostedKey() : null;
+  if (!key) throw new ByokConfigurationError("Job Hunter's AI is not set up.");
+  return complete({ ...input, provider: HOSTED.provider }, HOSTED.model, key, deps);
+}
+
+async function complete(input: CompletionInput, model: string, apiKey: string, deps: ByokDeps): Promise<ByokCompletion> {
   const built = buildRequest(input.provider, model, apiKey, {
     systemPrompt: input.systemPrompt, userPrompt: input.userPrompt, jsonSchema: input.jsonSchema,
     maxTokens: input.maxTokens ?? 8000, json: true,
   });
-  const reply = await send(input.provider, built, apiKey, input.timeoutMs ?? 25_000, deps.fetcher ?? fetch);
+  const reply = await sendWithRetry(input.provider, built, apiKey, input.timeoutMs ?? 25_000, deps.fetcher ?? fetch);
   if (!reply.text.trim()) throw new ByokProviderError("bad_response", 200, "empty reply");
   return { provider: input.provider, model: reply.model ?? model, raw: reply.text, parsed: parseImportedResult(reply.text) };
 }

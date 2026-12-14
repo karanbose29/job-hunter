@@ -13,7 +13,7 @@ import { addJob } from "@/lib/services/applications";
 import { listDocuments } from "@/lib/services/documents";
 import { approveDocument } from "@/lib/services/documents";
 import { listQueue } from "@/lib/services/hunt-page";
-import { adaptApplicationPackage, getAgentQuota, prepareApplicationPackage, runBatchHunt, type HuntDeps } from "@/lib/services/hunt";
+import { adaptApplicationPackage, getAgentQuota, getHostedQuota, prepareApplicationPackage, runBatchHunt, setHostedAgreed, type HuntDeps } from "@/lib/services/hunt";
 import { addInferredAnswer, confirmInferredAnswer, listAnswers, saveAnswer } from "@/lib/services/prep";
 import type { Ctx } from "@/lib/services/types";
 
@@ -123,6 +123,65 @@ describe("monthly agent runs", () => {
     await setRuns(B.userId, 24, thisMonth());
     const both = await Promise.all([claim(B.userId), claim(B.userId)]);
     expect(both.map((r) => r.data.ok).sort()).toEqual([false, true]);
+  });
+});
+
+describe("runs on Job Hunter's key", () => {
+  const hosted = (userId: string, p_cost = 1, secret = CRON, client: SupabaseClient = anon) => client.rpc("hosted_claim_run", { p_secret: secret, p_user: userId, p_cost });
+  const set = async (userId: string, v: object) => expect((await admin.from("accounts").update(v).eq("user_id", userId)).error).toBeNull();
+  const today = new Date().toISOString().slice(0, 10);
+  const calls = async () => (await admin.from("hosted_ai_days").select("calls").eq("day", today).maybeSingle()).data?.calls ?? 0;
+
+  it("only the server can claim, and candidates cannot write the counts or read everyone's", async () => {
+    expect((await hosted(A.userId, 1, "wrong".repeat(10))).error?.message).toMatch(/not allowed/);
+    expect((await hosted(A.userId, 1, CRON, A.supabase)).error).not.toBeNull();
+    expect((await A.supabase.rpc("hosted_release_run", { p_secret: CRON, p_user: A.userId, p_period_start: thisMonth() })).error).not.toBeNull();
+    expect((await A.supabase.from("accounts").update({ hosted_ai_used: 0, hosted_ai_agreed_at: new Date().toISOString() }).eq("user_id", A.userId).select("user_id")).data ?? []).toHaveLength(0);
+    for (const c of [anon, A.supabase]) expect((await c.from("hosted_ai_days").select("calls")).error).not.toBeNull();
+    expect((await anon.rpc("set_hosted_ai_agreed", { p_agreed: true })).error).not.toBeNull();
+  });
+
+  it("needs the candidate's agreement, which they can take back", async () => {
+    const before = await calls();
+    expect((await hosted(B.userId)).data).toMatchObject({ ok: false, reason: "consent", runs: 0 });
+    await setHostedAgreed(B, true);
+    expect((await getHostedQuota(B))).toMatchObject({ agreed: true, remaining: 5, cap: 5 });
+    expect((await getHostedQuota(A)).agreed).toBe(false); // only their own
+    expect((await hosted(B.userId)).data).toMatchObject({ ok: true, runs: 1, cap: 5 });
+    await setHostedAgreed(B, false);
+    expect((await hosted(B.userId)).data).toMatchObject({ ok: false, reason: "consent" });
+    await setHostedAgreed(B, true);
+    expect(await calls()).toBeGreaterThanOrEqual(before + 1);
+  });
+
+  it("stops at 5 a month, resets in a new one, and a run handed back still counts as a call", async () => {
+    await set(B.userId, { hosted_ai_used: 4.75, hosted_ai_calls: 6, hosted_ai_period_start: thisMonth() });
+    expect((await hosted(B.userId)).data).toMatchObject({ ok: false, reason: "month", runs: 4.75 });
+    expect((await hosted(B.userId, 0.25)).data).toMatchObject({ ok: true, runs: 5 });
+    expect((await anon.rpc("hosted_release_run", { p_secret: CRON, p_user: B.userId, p_period_start: thisMonth(), p_cost: 0.25 })).data).toBe(true);
+    const row = await B.supabase.from("accounts").select("hosted_ai_used, hosted_ai_calls, monthly_agent_runs").single();
+    expect(row.data).toMatchObject({ hosted_ai_used: 4.75, hosted_ai_calls: 7 });
+    for (const bad of [0, -1, 2]) expect((await hosted(B.userId, bad)).error?.message).toMatch(/unknown run cost/);
+
+    await set(B.userId, { hosted_ai_used: 0, hosted_ai_calls: 20 });
+    expect((await hosted(B.userId)).data).toMatchObject({ ok: false, reason: "month" });
+    expect((await getHostedQuota(B)).remaining).toBe(0);
+
+    await set(B.userId, { hosted_ai_used: 5, hosted_ai_calls: 20, hosted_ai_period_start: "2026-01-01T00:00:00Z" });
+    expect((await hosted(B.userId)).data).toMatchObject({ ok: true, runs: 1 });
+  });
+
+  it("stops everyone at the day's limit, even when two arrive together", async () => {
+    await set(B.userId, { hosted_ai_used: 0, hosted_ai_calls: 0 });
+    const was = await calls();
+    try {
+      expect((await admin.from("hosted_ai_days").upsert({ day: today, calls: 99 })).error).toBeNull();
+      const both = await Promise.all([hosted(B.userId), hosted(B.userId)]);
+      expect(both.map((r) => r.data.reason ?? "ok").sort()).toEqual(["busy", "ok"]);
+      expect((await getHostedQuota(B)).runs).toBe(1); // the refused one was not counted
+    } finally {
+      await admin.from("hosted_ai_days").update({ calls: was }).eq("day", today);
+    }
   });
 });
 

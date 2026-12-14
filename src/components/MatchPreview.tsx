@@ -12,10 +12,10 @@ const BOARDS: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever
 /**
  * The landing page for visitors: drop a CV, see five open roles. The file goes to one endpoint that
  * reads it in memory; the results live only in this page. `agentReady` is off until candidates can
- * connect their own AI key, so the page never offers what is not there yet. `below` is what sits under the CV drop area until
+ * have drafts made for them (by Job Hunter's AI, `hosted`, or on their own key), so the page never offers what is not there yet. `below` is what sits under the CV drop area until
  * results replace it.
  */
-export function MatchPreview({ intro, below, agentReady }: { intro: ReactNode; below: ReactNode; agentReady: boolean }) {
+export function MatchPreview({ intro, below, agentReady, hosted = false }: { intro: ReactNode; below: ReactNode; agentReady: boolean; hosted?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [reading, setReading] = useState<string | null>(null);
@@ -57,7 +57,7 @@ export function MatchPreview({ intro, below, agentReady }: { intro: ReactNode; b
     void read(e.dataTransfer.files[0]);
   }
 
-  if (result) return <Results result={result} heading={heading} agentReady={agentReady} again={() => { setResult(null); setError(null); }} />;
+  if (result) return <Results result={result} heading={heading} agentReady={agentReady} hosted={hosted} again={() => { setResult(null); setError(null); }} />;
 
   return (
     <>
@@ -92,8 +92,8 @@ export function MatchPreview({ intro, below, agentReady }: { intro: ReactNode; b
   );
 }
 
-function Results({ result, heading, agentReady, again }: {
-  result: Preview; heading: React.RefObject<HTMLHeadingElement | null>; agentReady: boolean; again: () => void;
+function Results({ result, heading, agentReady, hosted, again }: {
+  result: Preview; heading: React.RefObject<HTMLHeadingElement | null>; agentReady: boolean; hosted: boolean; again: () => void;
 }) {
   const { extractedSummary: cv, matches, totalCatalogCount, agentPrepPreview } = result;
   const n = matches.length;
@@ -158,7 +158,7 @@ function Results({ result, heading, agentReady, again }: {
           <p className="text-sm text-muted">We haven&apos;t kept your CV. After you sign up, add it once more and roles like these, plus new ones as they open, appear in Jobs.</p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <Link href="/login" className="btn btn-primary">Create Free Account</Link>
-            <button type="button" className="btn btn-link" onClick={() => document.getElementById("your-own-ai")?.scrollIntoView({ block: "start" })}>How using your own AI works</button>
+            <button type="button" className="btn btn-link" onClick={() => document.getElementById("your-own-ai")?.scrollIntoView({ block: "start" })}>{hosted ? "How drafting works" : "How using your own AI works"}</button>
           </div>
         </section>
       </div>

@@ -28,7 +28,7 @@ export function QuestionsForm({ jobId }: { jobId: string }) {
     else {
       const r = await prepareJob(jobId, questions);
       if (!r.ok) setFailure(r);
-      else if (r.value.status === "handoff") setDone("Your AI key is not connected any more, so nothing was drafted. Add the answers on Saved answers.");
+      else if (r.value.status === "handoff") setDone("Nothing was drafted: no AI is available to you right now. Add the answers on Saved answers.");
       else {
         const a = r.value.answers;
         setDone(`${count(a.drafted, "answer")} drafted for you to check${a.reused + a.pending ? `, ${a.reused + a.pending} already in memory` : ""}${a.notSaved ? `, ${a.notSaved} could not be drafted` : ""}.`);

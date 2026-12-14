@@ -66,6 +66,11 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Browser tests
         run: npm run test:e2e
+      - name: Browser test of Job Hunter's own AI (made-up key; no provider is called)
+        run: npx playwright test e2e/hosted.spec.ts
+        env:
+          HOSTED_AI_ENABLED: "1"
+          HOSTED_GEMINI_API_KEY: made-up-key-for-ci
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

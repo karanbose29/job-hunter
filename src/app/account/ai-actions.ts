@@ -3,6 +3,8 @@ import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
 import { PROVIDER_INFO, isProvider } from "@/lib/ai/providers";
 import { byokEnabled, deleteAiConnection, saveAiConnection } from "@/lib/services/ai-connections";
+import { hostedEnabled } from "@/lib/ai/hosted";
+import { setHostedAgreed } from "@/lib/services/hunt";
 import { UserError } from "@/lib/services/types";
 
 // runAction adds ?ok= / ?err= to this path, so it carries no #fragment.
@@ -26,5 +28,15 @@ export async function disconnectAiKeyAction(fd: FormData) {
   const provider = String(fd.get("provider") ?? "");
   await runAction(BACK, () => `Disconnected ${name(provider)}. Its key was deleted.`, async () => {
     if (!(await deleteAiConnection({ supabase, userId: user.id }, provider))) throw new UserError("That key was already removed.");
+  });
+}
+
+/** Agree to, or stop, profile facts being sent to Job Hunter's AI. */
+export async function hostedAiAction(fd: FormData) {
+  const { supabase, user } = await requireUser();
+  const on = fd.get("on") === "1";
+  await runAction(BACK, on ? "Job Hunter's AI is on." : "Job Hunter's AI is off. Nothing more is sent to it.", async () => {
+    if (on && !hostedEnabled()) throw new UserError("Job Hunter's AI is not available yet.");
+    await setHostedAgreed({ supabase, userId: user.id }, on);
   });
 }
