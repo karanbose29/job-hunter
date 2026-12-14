@@ -127,6 +127,16 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
     setDrawer(false);
     setFocusTarget(field ? `#pf-${field}` : `[data-sec="${sec}"] input:not([type=hidden]), [data-sec="${sec}"] textarea, [data-sec="${sec}"] select`);
   };
+  // The upload form sits closed at the foot of the page: open it and go to its first button.
+  const openReplaceCv = () => {
+    const box = document.querySelector<HTMLDetailsElement>("#replace-cv details");
+    if (!box) return;
+    box.open = true;
+    setDrawer(false);
+    const choose = box.querySelector<HTMLElement>("form button[type=button]");
+    choose?.scrollIntoView({ block: "center" });
+    choose?.focus({ preventScroll: true });
+  };
   const done = (sec: Sec) => {
     setLines((ls) => ls.filter((l) => !removed.has(l.key) && l.text.trim()));
     setRemoved(new Set());
@@ -377,15 +387,16 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
         {checkList}
         {dirty && <p className="text-[13px] profile-warn m-0" role="status">Unsaved changes</p>}
         {actions(false)}
-        <a href="#replace-cv" className="link text-sm">Upload a different CV</a>
+        <button type="button" className="btn-link text-sm justify-self-start" onClick={openReplaceCv}>Upload a different CV</button>
       </aside>
 
       {drawer && (
         <div id="checks-drawer" className="slide-up min-[960px]:hidden fixed inset-x-0 bottom-16 max-h-[70vh] overflow-auto bg-surface border-t border-border shadow-[0_-8px_24px_rgb(0_0_0/0.12)] p-4 z-10">
           <h2 className="text-[15px] font-semibold mb-2.5">Before you approve</h2>
           {checkList}
-          <div className="flex gap-2 mt-4">
+          <div className="flex flex-wrap gap-2 mt-4">
             <button form={FORM_ID} name="intent" value="save" className="btn" disabled={!!sending}>{sending === "save" ? "Saving…" : "Save draft"}</button>
+            <button type="button" className="btn-link" onClick={openReplaceCv}>Upload a different CV</button>
             <button type="button" className="btn-link" onClick={() => { setDrawer(false); setFocusTarget("#checks-toggle"); }}>Close</button>
           </div>
         </div>
