@@ -75,7 +75,7 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
   const searched = profile ? rolesFor(profile.preferences, profile.data) : "";
   const needsRoles = profile !== null && !hasRoles(profile.preferences, profile.data);
   const filtered = Boolean(filter.q || filter.source || match || show !== "open");
-  const cities = profile ? (profile.preferences.locations || profile.data.location).split(/[,;/|\n]/).map((x) => x.trim()).filter((x) => x && x.length <= 30 && !/^india$/i.test(x)).slice(0, 4) : [];
+  const cities = profile ? (profile.preferences.locations || profile.data.location).split(/[,;/|\n]/).map((x) => x.trim()).filter((x) => x && x.length <= 30 && !/^(india|remote\b.*|anywhere in .*)$/i.test(x)).slice(0, 4) : [];
   const bySource = new Map(sources.map((s) => [s.id, s]));
   const here = (() => {
     const q = new URLSearchParams();

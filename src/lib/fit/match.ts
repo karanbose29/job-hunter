@@ -5,9 +5,11 @@
  * and never relaxed. This is not a prediction of interviews or hiring.
  */
 import { preferencesSchema, profileDataSchema, type Preferences, type ProfileData } from "@/lib/profile";
-import { places, terms } from "./assess";
+import { inWantedPlace, wantedPlaces, wantsSomewhere } from "./places";
+import { hasPhrase, plainTitle, roleNames, withoutSeniority } from "./roles";
 
-export const MATCH_METHOD = "preferences_v1";
+/** Changed whenever the rules do: matches stored under an older method are worked out again when next shown. */
+export const MATCH_METHOD = "preferences_v2";
 
 export type CriterionResult = "meets" | "partly" | "misses" | "unknown";
 export type Criterion = { topic: "Role" | "Location" | "Work arrangement" | "Pay" | "Skills"; result: CriterionResult; note: string };
@@ -27,9 +29,13 @@ export type PostingFacts = {
   text?: string | null;
 };
 
+/** The words of a title that say what the job is. Two-letter ones count here: AI, HR, QA, VP. */
+const FILLER = new Set(["of", "the", "and", "for", "in", "to", "at", "on", "or", "an", "as", "by", "with", "ii", "iii", "iv", "vi", "role", "team", "job"]);
+const titleTerms = (text: string) => [...new Set(plainTitle(text).split(" "))].filter((t) => t.length > 1 && !FILLER.has(t) && !/^\d+$/.test(t));
+
 /** "Product Manager, Program Manager; Head of Ops" → separate role phrases. */
 export function rolePhrases(desired: string): string[] {
-  return desired.split(/[,;/\n|]|\bor\b/i).map((s) => s.trim()).filter((s) => terms(s).length > 0).slice(0, 10);
+  return desired.split(/[,;/\n|]|\bor\b/i).map((s) => s.trim()).filter((s) => titleTerms(s).length > 0).slice(0, 10);
 }
 
 /**
@@ -48,18 +54,21 @@ export function hasRoles(preferences: unknown, data: unknown): boolean {
 }
 
 // Seniority words are compared separately: "Senior Product Manager" is still a Product Manager role.
-const SENIORITY = new Set(["senior", "sr", "junior", "jr", "lead", "principal", "staff", "associate", "head", "chief", "director", "vp", "vice", "president", "manager", "intern"]);
+const SENIORITY = new Set(["senior", "sr", "junior", "jr", "lead", "principal", "staff", "associate", "head", "chief", "director", "vp", "manager", "intern"]);
 
 function roleCriterion(title: string, desired: string): Criterion {
   const phrases = rolePhrases(desired);
   if (phrases.length === 0) return { topic: "Role", result: "unknown", note: "Add the roles you want to your profile preferences to check this." };
-  const titleTerms = terms(title);
+  const plain = plainTitle(title);
+  const has = new Set(titleTerms(title));
   let best: { phrase: string; all: boolean; core: number } | null = null;
   for (const p of phrases) {
-    const want = terms(p);
-    const all = want.every((t) => titleTerms.includes(t));
+    const [own, ...others] = roleNames(p);
+    const want = titleTerms(own);
+    // The candidate's own words may come in any order; another name for the role must appear as written.
+    const all = want.every((t) => has.has(t)) || others.some((n) => hasPhrase(plain, n));
     const coreWant = want.filter((t) => !SENIORITY.has(t));
-    const core = coreWant.filter((t) => titleTerms.includes(t)).length / Math.max(coreWant.length, 1);
+    const core = coreWant.filter((t) => has.has(t)).length / Math.max(coreWant.length, 1);
     if (!best || Number(all) > Number(best.all) || (all === best.all && core > best.core)) best = { phrase: p, all, core };
   }
   if (best!.all) return { topic: "Role", result: "meets", note: `Matches a role you want (${best!.phrase}).` };
@@ -74,14 +83,11 @@ const LEADING_SENIORITY = new Set(["senior", "sr", "junior", "jr", "lead", "prin
  * Whether the title contains one of the wanted roles as a phrase, in order: "Senior Product
  * Manager II" contains "Product Manager"; "Product Marketing Manager" does not. Seniority words at
  * the start of a wanted role are left out, so "Senior Product Manager" also finds "Product Manager".
+ * Other names of a listed role count too ("COO" for "Chief operating officer").
  */
 export function titleHasRole(title: string, desiredRoles: string): boolean {
-  const t = words(title);
-  return rolePhrases(desiredRoles).some((phrase) => {
-    const p = words(phrase);
-    while (p.length > 1 && LEADING_SENIORITY.has(p[0])) p.shift();
-    return p.length > 0 && t.some((_, i) => p.every((w, j) => t[i + j] === w));
-  });
+  const plain = plainTitle(title);
+  return rolePhrases(desiredRoles).some((phrase) => roleNames(phrase).some((n) => hasPhrase(plain, withoutSeniority(n))));
 }
 
 // Countries and regions a remote posting may be based in (APAC is left out: it can include India).
@@ -100,9 +106,9 @@ function locationCriterion(job: PostingFacts, prefs: Preferences, profile: Profi
     return { topic: "Location", result: "unknown", note: loc ? `Remote (${loc}). Check that candidates in your country are eligible.` : "Remote, with no country stated. Check eligibility." };
   }
   if (!loc) return { topic: "Location", result: "unknown", note: "The posting has no location." };
-  const wanted = places(wantedText);
-  if (wanted.length === 0) return { topic: "Location", result: "unknown", note: "Add preferred locations to your profile to check this." };
-  if (places(loc).some((p) => wanted.includes(p))) {
+  const wanted = wantedPlaces(wantedText);
+  if (!wantsSomewhere(wanted)) return { topic: "Location", result: "unknown", note: "Add preferred locations to your profile to check this." };
+  if (inWantedPlace(loc, wanted)) {
     return { topic: "Location", result: "meets", note: prefs.locations.trim() ? `In your preferred locations (${loc}).` : `Where you live (${loc}); you have not set preferred locations.` };
   }
   return { topic: "Location", result: "misses", note: `${loc} is not in ${prefs.locations.trim() ? "your preferred locations" : "where you live"} (${wantedText}).` };
@@ -120,7 +126,7 @@ function workplaceCriterion(job: PostingFacts, prefs: Preferences): Criterion {
 // ---------- pay ----------
 
 export type Pay = { currency: string; min: number; max: number; period: "year" | "month" };
-const CURRENCY: [RegExp, string][] = [[/₹|\binr\b|\brs\.?\b|\blpa\b|\blakh|\blac\b|\bcrore|\bcr\b/i, "INR"], [/\$|\busd\b/i, "USD"], [/€|\beur\b/i, "EUR"], [/£|\bgbp\b/i, "GBP"], [/\bsgd\b/i, "SGD"], [/\baed\b/i, "AED"]];
+const CURRENCY: [RegExp, string][] = [[/₹|\binr\b|\brs\.?\b|\blpa\b|\blakh|\blac\b|\bcrore|\bcr\b/i, "INR"], [/\bsgd\b|(?<!u)s\$/i, "SGD"], [/\baud\b|\ba\$/i, "AUD"], [/\bcad\b|\bc\$/i, "CAD"], [/\$|\busd\b/i, "USD"], [/€|\beur\b/i, "EUR"], [/£|\bgbp\b/i, "GBP"], [/\baed\b/i, "AED"]];
 
 /**
  * Read a pay figure or range: "₹40L - ₹55L", "INR 3,000,000 to 4,500,000 per-year-salary",

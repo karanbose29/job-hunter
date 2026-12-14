@@ -1,6 +1,7 @@
 import "server-only";
 import { draftProfileFromText } from "@/lib/cv/parse";
 import { terms } from "@/lib/fit/assess";
+import { otherNames } from "@/lib/fit/roles";
 import { IN_INDIA, matchPosting, skillsIn, titleHasRole } from "@/lib/fit/match";
 import { preferencesSchema, profileDataSchema } from "@/lib/profile";
 import { groupExperience } from "@/lib/profile-display";
@@ -14,6 +15,8 @@ import { anonClient } from "@/lib/supabase/anon";
 const PREVIEW_MATCHES = 5;
 const MAX_PER_COMPANY = 2;
 const MAX_ROLES = 3;
+/** The most titles preview_candidates accepts. */
+const MAX_ROLE_NAMES = 5;
 const MAX_SKILLS = 40;
 
 // A line is read as a job title only when it has one of these words, so a stray header line (an
@@ -135,11 +138,12 @@ export function scoreCandidate(job: Candidate, s: CvSignals): PreviewMatch | nul
 /** The five best open roles for this CV text. Throws when the job list cannot be read. */
 export async function previewMatches(text: string): Promise<Preview> {
   const s = cvSignals(text);
-  const roleWords = s.roles.map((r) => r.toLowerCase().replace(/[^a-z0-9+#]+/g, " ").trim()
+  // The CV's own titles first, then other names for them ("COO"), up to what the database takes.
+  const roleWords = [...s.roles, ...s.roles.flatMap(otherNames)].map((r) => r.toLowerCase().replace(/[^a-z0-9+#]+/g, " ").trim()
     .replace(/^((senior|sr|junior|jr|lead|principal|staff|associate) )+(?=\S)/, "")).filter(Boolean);
   const { data, error } = await anonClient().rpc("preview_candidates", {
     p_secret: process.env.CRON_SECRET ?? "",
-    p_roles: [...new Set(roleWords)],
+    p_roles: [...new Set(roleWords)].slice(0, MAX_ROLE_NAMES),
     p_cities: s.city ? CITY_NAMES[s.city] ?? [s.city.toLowerCase()] : [],
     p_skills: s.skills,
   });
