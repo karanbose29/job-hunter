@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addSkills, BUILT_IN_SKILLS, MAX_SKILL_LENGTH, searchSkills, skillsForWork, skillsInCv, splitSkills } from "@/lib/skills";
+import { addSkills, BUILT_IN_SKILLS, MAX_SKILL_LENGTH, skillsForWork, skillsInCv, splitSkills } from "@/lib/skills";
 
 describe("built-in skill tags", () => {
   it("are unique in any capitals, short enough, and have no commas (a comma separates skills)", () => {
@@ -20,11 +20,5 @@ describe("built-in skill tags", () => {
     expect(skillsForWork("General Manager", [])).not.toContain("Kubernetes");
     expect(skillsForWork("Florist", []).length).toBeGreaterThan(0);
     expect(skillsForWork("", ["sql", "Tableau"])).toContain("Power BI");
-  });
-  it("search from the start of a tag, then of a word in it", () => {
-    expect(searchSkills("pow")[0]).toBe("Power BI");
-    expect(searchSkills("management")).toContain("Vendor management");
-    expect(searchSkills("r")[0]).toBe("R");
-    expect(searchSkills(" ")).toEqual([]);
   });
 });

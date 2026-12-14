@@ -1,132 +1,57 @@
 "use client";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { updateSkillsAction } from "@/app/profile/actions";
 import type { Fact } from "@/lib/profile";
-import { addSkills, MAX_SKILL_LENGTH, MAX_SKILLS, searchSkills, skillsForWork, skillsInCv } from "@/lib/skills";
+import { addSkills, isBuiltIn, MAX_SKILL_LENGTH, MAX_SKILLS, SKILL_AREAS, skillsForWork, skillsInCv } from "@/lib/skills";
+import { ListPicker, type ChoiceGroup } from "./ListPicker";
 import { SectionHead, SkillsView } from "./ProfileView";
 
 const SHOWN = 12;
 
 /**
- * Choose skills as tags: the chosen ones, a box to type any skill, and built-in tags to add with a
- * tap. `typed` belongs to the caller, so a skill typed but not yet added is still saved.
+ * Choose skills from the built-in list: those the CV mentions first, then those often asked for in
+ * the same kind of work, then every area. Other takes any skill.
  */
-export function SkillPicker({ id, skills, typed, cvText, work, onChange, onTyped }: {
-  id: string; skills: string[]; typed: string; cvText: string; work: string;
-  onChange: (skills: string[]) => void; onTyped: (text: string) => void;
+export function SkillPicker({ id, skills, cvText, work, onChange, startOpen }: {
+  id: string; skills: string[]; cvText: string; work: string; onChange: (skills: string[]) => void; startOpen?: boolean;
 }) {
-  const [said, setSaid] = useState("");
-  const root = useRef<HTMLDivElement>(null);
-  // The button pressed disappears, so focus moves to the one that takes its place.
-  const focusNext = useRef<{ group: string; i: number } | null>(null);
-  useEffect(() => {
-    const f = focusNext.current;
-    if (!f) return;
-    focusNext.current = null;
-    const all = root.current?.querySelectorAll<HTMLElement>(`[data-group="${f.group}"] button`);
-    (all?.[Math.min(f.i, all.length - 1)] ?? root.current?.querySelector<HTMLElement>("input"))?.focus();
+  // Worked out once, so lines do not move under the pointer as skills are chosen.
+  const [groups] = useState<ChoiceGroup[]>(() => {
+    const seen = new Set<string>();
+    const once = (list: string[]) => list.filter((s) => !seen.has(s) && seen.add(s)).map((name) => ({ name }));
+    const fromCv = skillsInCv(cvText);
+    return [
+      { name: "Mentioned in your CV", choices: once(fromCv) },
+      { name: "Often asked for in your kind of work", choices: once(skillsForWork(work, [...skills, ...fromCv]).filter((s) => !fromCv.includes(s)).slice(0, SHOWN)) },
+      ...SKILL_AREAS.map((a) => ({ name: a.name, choices: once(a.skills) })),
+    ].filter((g) => g.choices.length > 0);
   });
-
-  const fromCv = useMemo(() => skillsInCv(cvText), [cvText]);
-  const full = skills.length >= MAX_SKILLS;
-  const have = new Set(skills.map((s) => s.toLowerCase()));
-  const open = (list: string[]) => list.filter((s) => !have.has(s.toLowerCase()));
-  const found = open(searchSkills(typed)).slice(0, SHOWN);
-  const inCv = open(fromCv).slice(0, SHOWN);
-  const related = open(skillsForWork(work, [...skills, ...fromCv])).filter((s) => !fromCv.includes(s)).slice(0, SHOWN);
-
-  const add = (text: string) => {
-    const next = addSkills(skills, text);
-    setSaid(next.length > skills.length ? `Added ${next.slice(skills.length).join(", ")}.` : text.trim() ? "Already in your skills." : "");
-    if (next.length > skills.length) onChange(next);
-  };
-  const type = (text: string) => {
-    // A comma finishes a skill, so a pasted list becomes tags straight away.
-    const cut = text.lastIndexOf(",");
-    if (cut >= 0) add(text.slice(0, cut));
-    onTyped(text.slice(cut + 1));
-  };
-  const addTyped = () => { add(typed); onTyped(""); };
-
-  const pick = (group: string, s: string, i: number) => {
-    focusNext.current = { group, i };
-    add(s);
-    if (group === "found") onTyped("");
-  };
-
   return (
-    <div ref={root} className="grid gap-4">
-      {skills.length > 0 ? (
-        <ul className="flex flex-wrap gap-2 m-0 p-0 list-none" data-group="chosen" aria-label="Your skills">
-          {skills.map((s, i) => (
-            <li key={s} className="skill-tag">
-              <span className="break-words min-w-0">{s}</span>
-              <button type="button" aria-label={`Remove ${s}`} onClick={() => { focusNext.current = { group: "chosen", i }; onChange(skills.filter((x) => x !== s)); setSaid(`Removed ${s}.`); }}>
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : <p className="text-muted m-0">No skills yet.</p>}
-      <div>
-        <label htmlFor={id} className="label">Add a skill</label>
-        <div className="flex gap-2">
-          <input id={id} className="input min-w-0 flex-1" value={typed} autoComplete="off" maxLength={2000} enterKeyHint="done" placeholder="Type a skill, or choose one below"
-            aria-describedby={`${id}-hint`} onChange={(e) => type(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); addTyped(); } }} />
-          <button type="button" className="btn" disabled={!typed.trim()} onClick={() => { addTyped(); root.current?.querySelector("input")?.focus(); }}>Add</button>
-        </div>
-        <p id={`${id}-hint`} className="hint m-0 mt-1">Add only skills you have. Each job is checked for these words, and they go in your CV.</p>
-      </div>
-      {full && <p className="m-0 text-sm profile-warn">That is the most you can have ({MAX_SKILLS}). Remove one to add another.</p>}
-      {typed.trim() ? <Suggestions group="found" title="Matching skills" list={found} disabled={full} onPick={(s, i) => pick("found", s, i)} /> : (
-        <>
-          <Suggestions group="cv" title="Mentioned in your CV" list={inCv} disabled={full} onPick={(s, i) => pick("cv", s, i)} />
-          <Suggestions group="related" title="Often asked for in your kind of work" list={related} disabled={full} onPick={(s, i) => pick("related", s, i)} />
-        </>
-      )}
-      <p role="status" className="sr-only">{said}</p>
-    </div>
-  );
-}
-
-function Suggestions({ group, title, list, disabled, onPick }: { group: string; title: string; list: string[]; disabled: boolean; onPick: (s: string, i: number) => void }) {
-  if (list.length === 0) return null;
-  return (
-    <div role="group" aria-label={title} data-group={group}>
-      <p className="text-[13px] text-muted m-0 mb-1.5">{title}</p>
-      <div className="flex flex-wrap gap-2">
-        {list.map((s, i) => (
-          <button key={s} type="button" className="skill-add" aria-label={`Add ${s}`} disabled={disabled} onClick={() => onPick(s, i)}>
-            <span aria-hidden="true">+</span> {s}
-          </button>
-        ))}
-      </div>
-    </div>
+    <ListPicker id={id} label="Skills" groups={groups} initial={skills} max={MAX_SKILLS} startOpen={startOpen}
+      add={addSkills} listed={isBuiltIn} onChange={onChange}
+      placeholder="Search or choose a skill" otherLabel="Type a skill" chosenLabel="Your skills" hint="Add only skills you have. Each job is checked for these words, and they go in your CV." />
   );
 }
 
 /** Skills on an approved profile: edit them here and save, without reopening the rest. */
 export function SkillsSection({ skills, lines, cvText, work }: { skills: string[]; lines: Pick<Fact, "kind" | "text">[]; cvText: string; work: string }) {
   const [draft, setDraft] = useState<string[] | null>(null);
-  const [typed, setTyped] = useState("");
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const [saving, start] = useTransition();
   const edit = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
   const open = draft !== null;
-  // Opening goes to the box and closing goes back to Edit.
+  // Opening goes to the list (ListPicker) and closing goes back to Edit.
   useEffect(() => {
-    if (open && !wasOpen.current) document.getElementById("skills-add")?.focus();
     if (!open && wasOpen.current) edit.current?.focus();
     wasOpen.current = open;
   }, [open]);
 
-  const close = (done: boolean) => { setDraft(null); setTyped(""); setError(""); setSaved(done); };
+  const close = (done: boolean) => { setDraft(null); setError(""); setSaved(done); };
   const save = () => {
     if (!draft || saving) return;
-    const next = addSkills(draft, typed);
+    const next = draft;
     if (next.some((s) => s.length > MAX_SKILL_LENGTH)) return setError(`Keep each skill under ${MAX_SKILL_LENGTH} characters.`);
     if (next.join("\n") === skills.join("\n")) return close(false);
     start(async () => {
@@ -141,7 +66,8 @@ export function SkillsSection({ skills, lines, cvText, work }: { skills: string[
       <SectionHead id="h-skills" title="Skills" action={open ? null : <button ref={edit} type="button" className="btn" aria-label="Edit skills" onClick={() => { setSaved(false); setDraft(skills); }}>Edit</button>} />
       {open ? (
         <div className="fade-in">
-          <SkillPicker id="skills-add" skills={draft} typed={typed} cvText={cvText} work={work} onChange={(s) => { setDraft(s); setError(""); }} onTyped={setTyped} />
+          <label htmlFor="skills-add" className="sr-only">Add a skill</label>
+          <SkillPicker id="skills-add" skills={skills} cvText={cvText} work={work} onChange={(s) => { setDraft(s); setError(""); }} startOpen />
           {error && <p role="alert" className="m-0 mt-3 text-sm text-bad">{error}</p>}
           <div className="flex gap-2 mt-4">
             <button type="button" className="btn btn-primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save skills"}</button>

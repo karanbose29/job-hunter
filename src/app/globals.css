@@ -235,10 +235,33 @@ dialog.sheet-dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .skill-tag { display: inline-flex; align-items: center; max-width: 100%; border: 1px solid var(--border); border-radius: 6px; padding-left: 10px; font-size: 14px; }
 .skill-tag button { display: grid; place-items: center; width: 32px; height: 32px; flex: none; background: none; border: 0; border-radius: 6px; color: var(--muted); cursor: pointer; }
 .skill-tag button:hover { color: var(--foreground); background: var(--soft); }
-.skill-add { min-height: 34px; padding: 4px 10px; border: 1px dashed var(--border); border-radius: 6px; background: none; color: inherit; font-size: 14px; text-align: left; cursor: pointer; }
-.skill-add:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
-.skill-add:disabled { opacity: 0.5; cursor: default; }
-@media (pointer: coarse) { .skill-add { min-height: 40px; } .skill-tag button { width: 40px; height: 40px; } }
+.skill-tag { min-height: 34px; }
+.skill-tag.own { border-style: dashed; border-color: var(--border-strong); } /* typed by hand, not on the list */
+@media (pointer: coarse) { .skill-tag button { width: 44px; height: 44px; } }
+
+/* Profile: choosing from a list */
+.pick:focus { outline: none; } /* focus lands here on phones; it is not a control */
+.pick-box { position: relative; }
+.pick-box .input { padding-right: 2.75rem; min-height: 42px; }
+.pick-box button { position: absolute; inset: 1px 1px 1px auto; width: 42px; display: grid; place-items: center; background: none; border: 0; color: var(--secondary); cursor: pointer; }
+.pick-pop { margin-top: 6px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); overflow: hidden; }
+.pick-head { display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border-bottom: 1px solid var(--line); font-size: 14px; font-weight: 600; }
+.pick-head button { display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--accent); font: inherit; font-weight: 500; cursor: pointer; }
+.pick-head button:hover { background: var(--soft); }
+.pick-list { max-height: 340px; overflow-y: auto; overscroll-behavior: contain; }
+.pick-group { padding: 0 4px; }
+.pick-group:first-of-type { padding-top: 4px; }
+.pick-group > p { margin: 0; padding: 10px 10px 4px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.pick-opt { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 40px; padding: 8px 10px; border-radius: 6px; line-height: 1.35; cursor: pointer; }
+.pick-opt.on { background: var(--soft); }
+.pick-opt small { display: block; font-size: 13px; color: var(--muted); }
+.pick-check { width: 18px; height: 18px; display: grid; place-items: center; border: 1px solid var(--border-strong); border-radius: 4px; }
+.pick-opt[aria-selected="true"] .pick-check { background: var(--foreground); border-color: var(--foreground); color: var(--background); }
+.pick-tag { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.pick-other { position: sticky; bottom: 0; padding: 4px; border-top: 1px solid var(--line); background: var(--surface); }
+@media (pointer: coarse) { .pick-opt, .pick-head button { min-height: 44px; } }
+.pay-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 599px) { .pay-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pay-row > :first-child { grid-column: 1 / -1; } }
 
 /* Hunt page */
 .hunt-progress { height: 4px; border-radius: 999px; background: var(--soft); overflow: hidden; }

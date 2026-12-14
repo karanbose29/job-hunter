@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Fact, Preferences, ProfileData } from "@/lib/profile";
-import { addSkills, cvTextOf } from "@/lib/skills";
+import { cvTextOf } from "@/lib/skills";
 import { describeRole, groupExperience, sectionOf } from "@/lib/profile-display";
-import { PREF_FIELDS, PrefInput } from "./LookingFor";
+import { PREF_FIELDS, PrefInput } from "./PrefInputs";
 import { SkillPicker } from "./Skills";
 import { EducationView, RolesView, SectionHead, SkillsView } from "./ProfileView";
 
@@ -62,8 +62,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
     full_name: data.full_name, headline: data.headline, location: data.location, email: data.email, phone: data.phone,
     years: data.years_experience === null ? "" : String(data.years_experience),
   });
-  const [chosen, setChosen] = useState(data.skills);
-  const [typedSkill, setTypedSkill] = useState("");
+  const [skills, setSkills] = useState(data.skills);
   const [lines, setLines] = useState<Line[]>(() => {
     // Mark the lines that make up each role heading; while editing, they stay headings even if their text changes.
     const heads = new Set(groupExperience(data.facts).flatMap((g) => g.head));
@@ -81,7 +80,6 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
   const [sending, setSending] = useState<"save" | "approve" | null>(null);
   const sendingRef = useRef(false);
 
-  const skills = addSkills(chosen, typedSkill); // one typed but not added yet still counts
   const kept = lines.filter((l) => !removed.has(l.key) && l.text.trim());
   const yearsFlag = warnings.some((w) => /years/i.test(w));
 
@@ -132,8 +130,6 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
   const done = (sec: Sec) => {
     setLines((ls) => ls.filter((l) => !removed.has(l.key) && l.text.trim()));
     setRemoved(new Set());
-    setChosen(skills);
-    setTypedSkill("");
     setEditing(null);
     setFocusTarget(`#edit-${sec}`);
   };
@@ -256,12 +252,12 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
 
           <section id="looking-for" className="profile-sheet pref-sheet scroll-mt-4" aria-labelledby="h-prefs">
             <SectionHead id="h-prefs" title="What you are looking for" />
-            <p className="hint m-0 mb-3">{PREF_FIELDS[0].hint}</p>
+            <p className="hint m-0 mb-3">Choose from each list, or choose Other to type your own.</p>
             <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(220px,1fr))]">
               {PREF_FIELDS.map((f) => (
-                <div key={f.key}>
-                  <label htmlFor={`pf-${f.key}`} className="label">{f.label}</label>
-                  <PrefInput field={f} id={`pf-${f.key}`} value={prefs[f.key]} onChange={(v) => { setPrefs({ ...prefs, [f.key]: v } as Preferences); touch(); }} />
+                <div key={f.key} className={f.key === "work_arrangement" || f.key === "notice_period" ? "" : "col-span-full"}>
+                  {f.key === "salary_preference" ? <p className="label">{f.label}, a year</p> : <label htmlFor={`pf-${f.key}`} className="label">{f.label}</label>}
+                  <PrefInput field={f} id={`pf-${f.key}`} value={prefs[f.key]} locations={prefs.locations} onChange={(v) => { setPrefs((p) => ({ ...p, [f.key]: v }) as Preferences); touch(); }} />
                 </div>
               ))}
             </div>
@@ -270,8 +266,8 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
             <SectionHead id="h-skills" title="Skills" action={editButton("skills", "Edit skills")} />
             {editing === "skills" ? (
               <div className="fade-in">
-                <SkillPicker id="pf-skills" skills={chosen} typed={typedSkill} cvText={cvTextOf({ headline: about.headline, facts: kept })} work={`${prefs.desired_roles} ${about.headline}`}
-                  onChange={(s) => { setChosen(s); touch(); }} onTyped={(t) => { setTypedSkill(t); touch(); }} />
+                <SkillPicker id="pf-skills" skills={skills} cvText={cvTextOf({ headline: about.headline, facts: kept })} work={`${prefs.desired_roles} ${about.headline}`}
+                  onChange={(s) => { setSkills(s); touch(); }} />
                 {linesOf("skills").length > 0 && <div className="grid gap-2 mt-3">{linesOf("skills").map((l) => lineRow(l, "Skill statement"))}</div>}
                 {doneBar("skills")}
               </div>

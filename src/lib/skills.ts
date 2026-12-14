@@ -36,6 +36,9 @@ export const SKILL_AREAS: Area[] = [
 export const BUILT_IN_SKILLS: string[] = [...new Set(SKILL_AREAS.flatMap((a) => a.skills))];
 const SPELLING = new Map(BUILT_IN_SKILLS.map((s) => [s.toLowerCase(), s]));
 
+/** Whether this is one of the built-in tags, in any capitals. */
+export const isBuiltIn = (skill: string) => SPELLING.has(skill.trim().toLowerCase());
+
 export const MAX_SKILLS = 100;
 export const MAX_SKILL_LENGTH = 80;
 
@@ -77,12 +80,4 @@ export function skillsForWork(work: string, known: string[]): string[] {
     .sort((x, y) => y.score - x.score)
     .slice(0, 3);
   return [...new Set((ranked.length ? ranked.map((x) => x.a) : SKILL_AREAS.slice(0, 1)).flatMap((a) => a.skills))];
-}
-
-/** Built-in tags containing what was typed; an exact match, then those starting with it, come first. */
-export function searchSkills(query: string): string[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return [];
-  const rank = (s: string) => { const l = s.toLowerCase(); return l === q ? -1 : l.startsWith(q) ? 0 : l.split(/[\s/&-]+/).some((w) => w.startsWith(q)) ? 1 : l.includes(q) && q.length > 2 ? 2 : 3; };
-  return BUILT_IN_SKILLS.map((s) => ({ s, r: rank(s) })).filter((x) => x.r < 3).sort((a, b) => a.r - b.r).map((x) => x.s);
 }

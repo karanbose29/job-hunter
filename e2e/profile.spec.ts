@@ -34,14 +34,15 @@ test("edit the draft profile in place, save it and approve it", async ({ page })
 
   await test.step("edit preferences and save the draft", async () => {
     const roles = page.getByLabel("Roles", { exact: true });
-    await roles.fill("Senior Product Manager");
-    await roles.press("Enter"); // must not approve
+    await roles.fill("senior pm"); // a short form finds it
+    await expect(page.getByRole("option").first()).toContainText("Senior product manager");
+    await roles.press("Enter"); // chooses, and must not approve
     await expect(page.getByText("Unsaved changes")).toBeVisible();
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.getByText("Draft saved.")).toBeVisible();
     await expect(experience.getByText("Wrote the weekly category report")).toBeVisible();
     await expect(experience.getByText("Built SQL dashboards")).toHaveCount(0);
-    await expect(page.getByLabel("Roles", { exact: true })).toHaveValue("Senior Product Manager");
+    await expect(page.getByRole("list", { name: "Your roles" }).getByText("Senior product manager")).toBeVisible();
   });
 
   await test.step("approval is blocked without a name, then succeeds", async () => {
@@ -64,22 +65,52 @@ test("edit the draft profile in place, save it and approve it", async ({ page })
   await test.step("on the approved profile, change one line and it is saved straight away", async () => {
     const looking = page.getByRole("region", { name: "What you are looking for" });
     await looking.getByRole("button", { name: /^Roles/ }).click();
-    await expect(looking.getByLabel("Roles")).toBeFocused();
-    await looking.getByLabel("Roles").fill("Something else");
-    await page.keyboard.press("Escape");
-    const roles = looking.getByRole("button", { name: /^Roles.*Senior Product Manager/ });
+    const search = looking.getByRole("combobox", { name: "Roles" });
+    await expect(search).toBeFocused();
+    await page.getByRole("option", { name: /^Chief executive officer/ }).click();
+    await page.keyboard.press("Escape"); // closes the list
+    await page.keyboard.press("Escape"); // leaves without saving
+    const roles = looking.getByRole("button", { name: /^Roles.*Senior product manager/ });
     await expect(roles).toBeFocused();
+    await expect(looking.getByText("Chief executive officer")).toHaveCount(0);
     await roles.click();
-    await looking.getByLabel("Roles").fill("General Manager, Operations Director");
+    await looking.getByRole("button", { name: "Remove Senior product manager" }).click();
+    await search.fill("general man");
     await page.keyboard.press("Enter");
+    await search.fill("Operations Wizard"); // not on the list: Other carries it over
+    await page.getByRole("option", { name: /Other: use/ }).click();
+    await expect(looking.getByLabel("Type a job title")).toHaveValue("Operations Wizard");
+    await looking.getByRole("button", { name: "Save" }).click(); // saved without pressing Add
     await expect(looking.getByText("Roles saved.")).toBeVisible();
     await looking.getByRole("button", { name: /^Work arrangement/ }).click();
     await looking.getByLabel("Work arrangement").selectOption("hybrid");
     await looking.getByRole("button", { name: "Save" }).click();
     await expect(looking.getByText("Work arrangement saved.")).toBeVisible();
+
+    await looking.getByRole("button", { name: /^Locations/ }).click();
+    await page.getByRole("option", { name: /^United States/ }).click();
+    await page.getByRole("option", { name: "Austin" }).click();
+    await looking.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("option", { name: /^Delhi NCR/ }).click();
+    await looking.getByRole("button", { name: "Save" }).click();
+    await expect(looking.getByText("Locations saved.")).toBeVisible();
+
+    await looking.getByRole("button", { name: /^Expected salary/ }).click();
+    await looking.getByLabel("From").selectOption({ label: "₹30 LPA" });
+    await looking.getByLabel("To", { exact: true }).selectOption({ label: "₹35 LPA" });
+    await expect(looking.getByText(/Pay in other currencies is not converted/)).toBeVisible();
+    await looking.getByRole("button", { name: "Save" }).click();
+    await expect(looking.getByText("Expected salary saved.")).toBeVisible();
+
+    await looking.getByRole("button", { name: /^Notice period/ }).click();
+    await looking.getByLabel("Notice period", { exact: true }).selectOption("Other");
+    await looking.getByLabel("Type your notice period").fill("45 days");
+    await looking.getByRole("button", { name: "Save" }).click();
+    await expect(looking.getByText("Notice period saved.")).toBeVisible();
     await page.reload();
-    await expect(page.getByText(/Approved version 3/)).toBeVisible();
-    await expect(looking.getByRole("button", { name: /General Manager, Operations Director/ })).toBeVisible();
+    await expect(page.getByText(/Approved version 6/)).toBeVisible();
+    for (const shown of [/Austin, Delhi NCR/, /₹30–35 LPA/, /45 days/]) await expect(looking.getByRole("button", { name: shown })).toBeVisible();
+    await expect(looking.getByRole("button", { name: /General manager, Operations Wizard/ })).toBeVisible();
     await expect(looking.getByRole("button", { name: /Hybrid/ })).toBeVisible();
     await expect(page.getByRole("region", { name: "Experience" }).getByText("Wrote the weekly category report")).toBeVisible();
   });
@@ -90,20 +121,25 @@ test("edit the draft profile in place, save it and approve it", async ({ page })
     const box = skills.getByLabel("Add a skill");
     await expect(box).toBeFocused();
     await box.fill("negot");
-    await skills.getByRole("button", { name: "Add Negotiation", exact: true }).click();
-    await box.fill("power bi, Contract farming");
-    await box.press("Enter");
+    await page.getByRole("option", { name: "Negotiation", exact: true }).click();
+    await box.fill("Contract farming");
+    await box.press("Enter"); // nothing in the list, so Enter means Other
+    const other = skills.getByLabel("Type a skill");
+    await expect(other).toHaveValue("Contract farming");
+    await other.fill("power bi, Contract farming");
+    await other.press("Enter");
     const chosen = skills.getByRole("list", { name: "Your skills" });
     await expect(chosen.getByText("Power BI", { exact: true })).toBeVisible(); // the built-in spelling
     await skills.getByRole("button", { name: "Remove Contract farming" }).click();
-    await box.fill("Budgeting"); // typed but not added: still saved
+    await box.fill("budgeting");
+    await box.press("Enter");
     await skills.getByRole("button", { name: "Save skills" }).click();
     await expect(skills.getByText("Skills saved.")).toBeVisible();
     await page.reload();
-    await expect(page.getByText(/Approved version 4/)).toBeVisible();
+    await expect(page.getByText(/Approved version 7/)).toBeVisible();
     for (const s of ["Negotiation", "Power BI", "Budgeting"]) await expect(skills.getByText(s, { exact: true })).toBeVisible();
     await expect(skills.getByText("Contract farming")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /General Manager, Operations Director/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /General manager, Operations Wizard/ })).toBeVisible();
   });
 });
 
@@ -118,5 +154,13 @@ test("on a phone, the checklist opens from the bottom bar", async ({ page }) => 
   await expect(page.locator("#checks-drawer").getByText("Add your name.")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  expect(await sideways()).toBeLessThanOrEqual(0);
+
+  // The lists fit a phone, and opening one does not send or lose anything.
+  await page.getByRole("combobox", { name: "Locations" }).click();
+  await page.getByRole("option", { name: /^United States/ }).click();
+  await page.getByRole("option", { name: "San Jose and Silicon Valley" }).click();
+  expect(await sideways()).toBeLessThanOrEqual(0);
+  await expect(page.getByRole("list", { name: "Your locations" }).getByText("San Jose and Silicon Valley")).toBeVisible();
 });
