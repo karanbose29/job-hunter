@@ -80,7 +80,7 @@ export function PeopleCard({ jobId, people, options, back }: {
               </div>
               <div><label htmlFor="pick-role" className="label">Role</label><RoleSelect id="pick-role" /></div>
               <SubmitButton className="btn text-sm">Add</SubmitButton>
-              {options.length >= OPTIONS_MAX && <p className="hint text-sm basis-full">People at this company come first. You have more contacts than fit here; the rest are on <Link href="/contacts?view=table" className="link">Contacts</Link>.</p>}
+              {options.length >= OPTIONS_MAX && <p className="hint text-sm basis-full">People at this company come first. You have more contacts than fit here; the rest are on <Link href="/contacts?view=table" className="link">Referrals</Link>.</p>}
             </form>
           )}
           <form action={addPersonAction} className="space-y-2">

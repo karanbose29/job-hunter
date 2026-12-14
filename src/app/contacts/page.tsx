@@ -6,15 +6,14 @@ import { ReferralGraph } from "@/components/contacts/ReferralGraph";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { SubmitButton } from "@/components/SubmitButton";
-import { TrackHeader } from "@/components/track/TrackHeader";
 import { requireUser } from "@/lib/auth";
 import { pickFacts } from "@/lib/prep/drafts";
-import { countOpenTasks, listContacts } from "@/lib/services/crm";
+import { listContacts } from "@/lib/services/crm";
 import { getApprovedProfile } from "@/lib/services/profile";
 import { companyParam, contactCounts, referralPaths, SOURCE_LABEL, targetCompanies, type AskProfile, type ImportSource } from "@/lib/services/referrals";
 import { removeImportedAction, saveContactAction } from "./actions";
 
-export const metadata = { title: "Contacts · Job Hunter" };
+export const metadata = { title: "Referrals · Job Hunter" };
 
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : "");
 
@@ -24,7 +23,7 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
   const ctx = { supabase, userId: user.id };
   const q = one(sp.q);
   const noCompany = sp.company === "none";
-  const [profile, counts, tasks] = await Promise.all([getApprovedProfile(ctx), contactCounts(ctx), countOpenTasks(ctx)]);
+  const [profile, counts] = await Promise.all([getApprovedProfile(ctx), contactCounts(ctx)]);
   const targets = await targetCompanies(ctx, profile?.id ?? null);
   const paths = await referralPaths(ctx, targets);
 
@@ -41,17 +40,26 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
 
   return (
     <section className="track-page">
-      <TrackHeader tab="contacts" tasks={tasks}>
-        {!importing && <Link href="/contacts?import=1" className="btn">Import contacts</Link>}
-        {!adding && <Link href="/contacts?add=1" className="btn">Add a contact</Link>}
-      </TrackHeader>
+      <div className="track-bar">
+        <h1>Referrals</h1>
+        <div className="track-end">
+          {!importing && <Link href="/contacts?import=1" className="btn">Import contacts</Link>}
+          {!adding && <Link href="/contacts?add=1" className="btn">Add a contact</Link>}
+        </div>
+      </div>
       <div className="space-y-5">
         <div className="max-w-3xl space-y-1">
-          <h2>Contacts &amp; referrals</h2>
           <p>See who you know at the companies you are looking at, and draft a request for a referral.{view === "table" && !empty && !importing && !adding && <> <Link href="/contacts?view=graph" className="link">Open your referral network</Link></>}</p>
           <p className="hint">Only you see your contacts, and Job Hunter never messages anyone.</p>
         </div>
         <Flash ok={sp.ok} err={sp.err} />
+        {empty && importing && (
+          <div className="card max-w-3xl"><ol className="list-decimal pl-5 space-y-1" aria-label="How referrals work">
+            <li>Import your contacts, or add people one at a time.</li>
+            <li>We match them to companies where you have saved a job or have a match.</li>
+            <li>Choose someone, and we draft a request for you to edit and send yourself.</li>
+          </ol></div>
+        )}
         {importing && (
           <div className="max-w-3xl space-y-3">
             <ImportContacts targets={targets.map(({ key, name }) => ({ key, name }))} />
@@ -87,7 +95,7 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
           <>
             <nav aria-label="Show contacts as" className="seg">
               <Link href="/contacts?view=graph" aria-current={view === "graph" ? "page" : undefined}>Referral network</Link>
-              <Link href="/contacts?view=table" aria-current={view === "table" ? "page" : undefined}>Table<span className="seg-count"> {counts.total.toLocaleString("en-IN")}</span></Link>
+              <Link href="/contacts?view=table" aria-current={view === "table" ? "page" : undefined}>All contacts<span className="seg-count"> {counts.total.toLocaleString("en-IN")}</span></Link>
             </nav>
             {counts.noCompany > 0 && !noCompany && (
               <p className="text-sm">{counts.noCompany.toLocaleString("en-IN")} {counts.noCompany === 1 ? "person has" : "people have"} no company, so they cannot be matched to a job. <Link href="/contacts?view=table&company=none" className="link">Set companies</Link></p>

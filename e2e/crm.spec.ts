@@ -33,7 +33,7 @@ test("a candidate adds a referrer and a task to a job, then finishes the task", 
   await tasks.getByRole("button", { name: "Add task" }).click();
   await expect(tasks).toContainText("Send Priya my CV");
 
-  // Tasks and Contacts are tabs of Track.
+  // Tasks is a tab of Track. Contacts are under Referrals in the main menu.
   await page.goto("/track");
   const tabs = page.getByRole("navigation", { name: "Track views" });
   await tabs.getByRole("link", { name: "Tasks 1 open" }).click();
@@ -45,7 +45,9 @@ test("a candidate adds a referrer and a task to a job, then finishes the task", 
   await expect(page.getByText("Task done.")).toBeVisible();
   await expect(page.getByText("No open tasks.")).toBeVisible();
 
-  await tabs.getByRole("link", { name: "Contacts" }).click();
+  await expect(tabs.getByRole("link", { name: "Contacts" })).toHaveCount(0);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Referrals" }).click();
+  await expect(page.getByRole("heading", { name: "Referrals", level: 1 })).toBeVisible();
   await page.getByRole("link", { name: "Add a contact" }).click();
   await page.getByRole("button", { name: "Add contact" }).waitFor();
   await page.getByRole("link", { name: "Cancel" }).click();
