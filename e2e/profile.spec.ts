@@ -164,3 +164,34 @@ test("on a phone, the checklist opens from the bottom bar", async ({ page }) => 
   expect(await sideways()).toBeLessThanOrEqual(0);
   await expect(page.getByRole("list", { name: "Your locations" }).getByText("San Jose and Silicon Valley")).toBeVisible();
 });
+
+test("Upload a different CV opens the picker, and the new CV replaces the draft", async ({ page }) => {
+  await signIn(page, await newUser());
+  await page.goto("/profile");
+  await page.getByLabel(/CV file/).setInputFiles("fixtures/synthetic-cv.docx");
+  await page.getByRole("button", { name: "Upload and read CV" }).click();
+  await expect(page.getByText("We read your CV")).toBeVisible();
+
+  const text = ["Rohan Desai", "Support Lead", "rohan.desai@example.com", "Experience", "Support Lead, Juniper Lane, Pune, Jan 2020 - Present", "• Ran phone support", "Core Leadership Capabilities", "Excel, Jira"].join("\n");
+  const replace = async () => {
+    const choose = page.getByRole("button", { name: "Choose your CV" });
+    await expect(choose).toBeFocused();
+    await expect(choose).toBeInViewport();
+    await page.getByLabel(/CV file/).setInputFiles({ name: "other.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
+    await page.getByRole("button", { name: "Upload and read CV" }).click();
+  };
+  const about = page.getByRole("heading", { level: 1 });
+
+  await page.getByRole("complementary", { name: "Before you approve" }).getByRole("button", { name: "Upload a different CV" }).click();
+  await replace();
+  await expect(about).toHaveText("Rohan Desai");
+  await expect(page.getByRole("region", { name: "Skills" }).getByText("Jira")).toBeVisible();
+
+  // On a phone the same choice is in the list that opens from the bottom bar.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: /to check/ }).click();
+  await page.getByRole("button", { name: "Upload a different CV" }).click();
+  await expect(page.locator("#checks-drawer")).toHaveCount(0);
+  await replace();
+  await expect(about).toHaveText("Rohan Desai");
+});

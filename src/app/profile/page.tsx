@@ -20,7 +20,7 @@ function ReplaceCv({ on, hasApproved }: { on: "draft" | "approved"; hasApproved:
         <p className="hint m-0">
           {on === "approved"
             ? "This makes a new draft for you to check. Your approved profile stays in use until you approve the new one."
-            : hasApproved ? "This replaces the draft below. Your approved profile stays until you approve a new one." : "This replaces the draft below."}
+            : hasApproved ? "This replaces your current draft. Your approved profile stays until you approve a new one." : "This replaces your current draft."}
         </p>
         <CvUpload compact />
       </form>
