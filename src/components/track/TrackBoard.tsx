@@ -92,7 +92,7 @@ export function TrackBoard({ columns: fromServer }: { columns: ColumnData[] }) {
       say(res.error);
       return;
     }
-    const where = to === "closed" ? "Closed. It is in Archive" : `Moved to ${label(target!)}`;
+    const where = to === "closed" ? "Closed. Find it in Closed jobs, in your account menu" : `Moved to ${label(target!)}`;
     say(isUndo ? "Move undone." : `${card.title}, ${card.company}: ${where}.`, isUndo ? undefined : () => move({ ...card, stage: to === "closed" ? fromStage : (to as Stored), column: target ?? fromCol }, fromStage, undefined, undefined, true));
     router.refresh();
   }

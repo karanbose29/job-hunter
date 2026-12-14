@@ -51,7 +51,7 @@ export async function roundAction(formData: FormData) {
 
 export async function reopenAction(formData: FormData) {
   const c = await ctx();
-  await runAction(back(formData, "/track?view=archive"), "Application reopened.", async () => { await reopen(c, String(formData.get("application_id"))); });
+  await runAction(back(formData, "/track/closed"), "Application reopened.", async () => { await reopen(c, String(formData.get("application_id"))); });
 }
 
 type Result = { ok: true } | { ok: false; error: string };

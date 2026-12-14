@@ -13,6 +13,7 @@ const LINKS: { href: string; label: string; icon: IconName }[] = [
   // A file download, not a page: a plain link, so the current page stays. With no approved profile
   // yet, /cv sends the person to the profile page instead.
   { href: "/cv", label: "Download CV (Word)", icon: "download" },
+  { href: "/track/closed", label: "Closed jobs", icon: "archive" },
   { href: "/share", label: "Save jobs from other apps", icon: "share" },
   { href: "/account", label: "Settings", icon: "settings" },
 ];

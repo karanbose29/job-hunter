@@ -110,7 +110,7 @@ test("the menus link every page, on wide screens and on a phone", async ({ page 
   const button = nav.getByRole("button", { name: "Your profile and account" });
   // Jobs is linked only while job discovery is on (JOB_SOURCES_ENABLED=1; off in CI).
   const discoveryOn = (await page.request.get("/sources", { maxRedirects: 0 })).status() === 200;
-  const places = ["Hunt", ...(discoveryOn ? ["Jobs"] : []), "Track", "Referrals"];
+  const places = ["Hunt", "Referrals", ...(discoveryOn ? ["Jobs"] : []), "Track"];
 
   for (const width of [1280, 375, 360]) {
     await test.step(`top bar at ${width}px`, async () => {
@@ -146,6 +146,7 @@ test("the menus link every page, on wide screens and on a phone", async ({ page 
     const pages: [string, RegExp, string][] = [
       ["Notify me", /\/alerts$/, "Notify me"],
       ["Saved answers", /\/answers$/, "Saved answers"],
+      ["Closed jobs", /\/track\/closed$/, "Closed jobs"],
     ];
     for (const [label, url, heading] of pages) {
       await button.click();

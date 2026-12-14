@@ -171,13 +171,6 @@ export async function listBoard(ctx: Ctx, sort: Sort = "due", now = new Date()):
   return { columns, closedTotal: closed.count ?? 0 };
 }
 
-/** Every active card in the chosen order, for the List view (up to LIST_PAGE * 4). */
-export async function listActive(ctx: Ctx, sort: Sort = "due"): Promise<{ rows: BoardCard[]; total: number }> {
-  const res = await sorted(ctx.supabase.from("applications").select(CARD, { count: "exact" }).eq("user_id", ctx.userId).neq("stage", "closed"), sort).limit(LIST_PAGE * 4);
-  if (res.error) throw new Error("load list: " + res.error.message);
-  return { rows: (res.data ?? []) as BoardCard[], total: (res.count as number | null) ?? 0 };
-}
-
 /** One column's cards (or Closed), a page at a time, most recently updated first. */
 export async function listStage(ctx: Ctx, column: string, cursor?: unknown, dir?: unknown, now = new Date()): Promise<Page<BoardCard> & { total: number }> {
   if (!([...COLUMNS, "closed"] as readonly string[]).includes(column)) throw new UserError("Unknown stage.");

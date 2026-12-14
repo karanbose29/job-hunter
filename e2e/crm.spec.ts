@@ -33,19 +33,20 @@ test("a candidate adds a referrer and a task to a job, then finishes the task", 
   await tasks.getByRole("button", { name: "Add task" }).click();
   await expect(tasks).toContainText("Send Priya my CV");
 
-  // Tasks is a tab of Track. Contacts are under Referrals in the main menu.
+  // Track links to open tasks while there are some. Contacts are under Referrals in the main menu.
   await page.goto("/track");
-  const tabs = page.getByRole("navigation", { name: "Track views" });
-  await tabs.getByRole("link", { name: "Tasks 1 open" }).click();
+  await page.getByRole("link", { name: "1 open task" }).click();
   await expect(page).toHaveURL(/\/tasks$/);
-  await expect(tabs.getByRole("link", { name: "Tasks 1 open" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Tasks", level: 1 })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Track", exact: true })).toHaveAttribute("aria-current", "true");
   await expect(page.getByText("Product Manager, Kite Labs")).toBeVisible();
   await page.getByRole("button", { name: /^Done\b.*Send Priya my CV/ }).click();
   await expect(page.getByText("Task done.")).toBeVisible();
   await expect(page.getByText("No open tasks.")).toBeVisible();
 
-  await expect(tabs.getByRole("link", { name: "Contacts" })).toHaveCount(0);
+  await page.getByRole("link", { name: "← Track" }).click();
+  await expect(page.getByRole("heading", { name: "Track", level: 1 })).toBeVisible();
+  await expect(page.getByRole("link", { name: /open task/ })).toHaveCount(0);
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Referrals" }).click();
   await expect(page.getByRole("heading", { name: "Referrals", level: 1 })).toBeVisible();
   await page.getByRole("link", { name: "Add a contact" }).click();
