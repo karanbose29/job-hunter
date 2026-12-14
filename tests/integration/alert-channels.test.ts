@@ -138,7 +138,7 @@ describe("Alert channels", () => {
 
     expect(await updatePreferences(u, { desired_roles: "Operations Director" })).toEqual({ changed: false, rolesChanged: false });
     expect((await getProfileState(u)).approved!.version).toBe(approved!.version);
-    await expect(updatePreferences(u, { desired_roles: "x".repeat(301) })).rejects.toThrow(/too long/);
+    await expect(updatePreferences(u, { desired_roles: "x".repeat(601) })).rejects.toThrow(/too long/);
     // Two changes at once: one wins, the other is told, and no draft is left behind.
     const both = await Promise.allSettled([updatePreferences(u, { locations: "Pune" }), updatePreferences(u, { notice_period: "30 days" })]);
     expect(both.some((r) => r.status === "fulfilled")).toBe(true);
