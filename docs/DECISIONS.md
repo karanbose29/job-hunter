@@ -21,6 +21,7 @@
 - Opening the employer site uses a new tab; if the browser blocks it, the same tab navigates instead.
 
 - The landing page shows five matched roles for a visitor's CV with no account (13 Dec). Rules only, no AI. The CV is read in memory; only job titles, skill names and a city reach the database, as a question, and nothing is saved. The score out of 100 is role (40), skills the ad mentions (40) and place (20), and the page says it is not a chance of being hired.
+- Matching knows other names for roles and places (14 Dec). Still rules only, no AI and no cost per match. One list in `src/lib/preference-lists.ts` holds the roles, cities and countries with their other names (COO, Bangalore, Delhi NCR covering Gurugram and Noida, "Anywhere in India"); `fit/roles.ts` and `fit/places.ts` read it. Short forms with several meanings (CA, MD, PM) are never used to match. Indian cities on the list are Tier 1 only. Changing the rules means changing `MATCH_METHOD`, which makes stored matches refresh when next shown.
 - The preview allows 5 CVs an hour per address, counted in each server's memory. It slows abuse down; it is not an exact quota, and people on one mobile network can share an address.
 
 ## Resolved (10 Dec 2026)

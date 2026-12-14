@@ -1,7 +1,8 @@
 /** Regression cases from the 10 Dec 2026 audit (JH-03, JH-05). */
 import { describe, expect, it } from "vitest";
 import { checkClaims, checkOriginal } from "@/lib/ai/handoff";
-import { assessFit, extractRequirements, places } from "@/lib/fit/assess";
+import { assessFit, extractRequirements } from "@/lib/fit/assess";
+import { wantedPlaces } from "@/lib/fit/places";
 import { emptyProfile, preferencesSchema, type Fact } from "@/lib/profile";
 
 const F = (id: string, text: string): Fact => ({ id, kind: "experience", text });
@@ -48,7 +49,7 @@ describe("fit check (JH-05)", () => {
     expect(r.gaps.find((g) => g.requirement.startsWith("Location"))?.note).toMatch(/Mumbai/);
   });
   it("treats Bangalore and Bengaluru as the same place, and ignores 'Hybrid'", () => {
-    expect(places("Bangalore, Hybrid")).toEqual(["bengaluru"]);
+    expect([...wantedPlaces("Bangalore, Hybrid").ids]).toEqual(["Bengaluru"]);
     const r = assessFit(base, preferencesSchema.parse({ locations: "Bangalore" }), job("x", "Bengaluru (Hybrid)"));
     expect(r.strengths.some((s) => s.requirement.startsWith("Location"))).toBe(true);
     const hybridOnly = assessFit(base, preferencesSchema.parse({ locations: "Mumbai (Hybrid)" }), job("x", "Pune (Hybrid)"));

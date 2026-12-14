@@ -24,7 +24,7 @@ async function candidate(titles: string[]) {
   ok(await admin.from("found_jobs").insert(titles.map((title, i) => ({
     user_id, source_id: src.id, external_id: `e-${i}`, title, company: "Acme Pay", location: "Pune", url: "https://jobs.example.com/1", summary: "Own merchant onboarding.",
     match_level: "meets", match_profile_version: pv.id,
-    match: { method: "preferences_v1", level: "meets", criteria: [{ topic: "Role", result: "meets", note: "The title matches." }], to_check: 0, skills: ["SQL"] },
+    match: { method: "preferences_v2", level: "meets", criteria: [{ topic: "Role", result: "meets", note: "The title matches." }], to_check: 0, skills: ["SQL"] },
   }))));
   ok(await admin.from("saved_answers").insert({ user_id, question: "Have you built onboarding flows?", answer: "Yes, for merchants.", fact_ids: ["F3"], confidence: "inferred" }));
   return { u, client };

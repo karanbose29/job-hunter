@@ -245,6 +245,19 @@ describe("B3 matching found jobs", () => {
     expect((await listFound(M, { source: s.id, match: "misses" })).rows).toHaveLength(2);
   });
 
+  it("works out matches again when they were stored under older rules", async () => {
+    const M = await makeUser();
+    const s = await addSource(M, { board: "lever:older-rules", company: "Older Rules Co" });
+    await checkSource(M, s.id, serve(board));
+    await approve(M, { desired_roles: "Product Manager", locations: "Bangalore" });
+    await refreshMatches(M);
+    const old = await admin.from("found_jobs").update({ match_level: "misses", match: { method: "preferences_v1", level: "misses", criteria: [], to_check: 0 } }).eq("source_id", s.id).eq("external_id", "m-1");
+    expect(old.error).toBeNull();
+    expect((await refreshMatches(M)).updated).toBe(1);
+    expect((await listFound(M, { source: s.id, match: "meets" })).rows.map((f) => f.external_id)).toEqual(["m-1"]);
+    expect((await refreshMatches(M)).updated).toBe(0);
+  });
+
   it("recomputes after a new approved profile or a changed posting, and only then", async () => {
     const M = await makeUser();
     const s = await addSource(M, { board: "lever:rematch-test", company: "Rematch Co" });

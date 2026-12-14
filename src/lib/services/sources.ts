@@ -7,7 +7,7 @@ import { keysetPage } from "./paging";
 import { UserError, isUuid, maybe, must, type Ctx } from "./types";
 import type { Application, Job } from "./applications";
 import { getApprovedProfile } from "./profile";
-import { matchPosting, rolesFor, titleHasRole, type Match, type MatchLevel } from "@/lib/fit/match";
+import { MATCH_METHOD, matchPosting, rolesFor, titleHasRole, type Match, type MatchLevel } from "@/lib/fit/match";
 
 /** Job discovery from employers' public boards and job feeds. Off unless JOB_SOURCES_ENABLED=1. */
 export const sourcesEnabled = () => process.env.JOB_SOURCES_ENABLED === "1";
@@ -156,7 +156,7 @@ const MATCH_ROUNDS = 4;
 
 /**
  * Bring stored matches up to date with the approved profile: postings never matched, matched
- * against an older profile, or changed since. Up to 2,000 a call (the per-candidate maximum is
+ * against an older profile or by older rules (MATCH_METHOD), or changed since. Up to 2,000 a call (the per-candidate maximum is
  * 20 boards × 500); returns how many are still stale. Without an approved profile, does nothing.
  */
 export async function refreshMatches(ctx: Ctx, known?: Awaited<ReturnType<typeof getApprovedProfile>>): Promise<{ profileVersion: string | null; stale: number; updated: number }> {
@@ -167,7 +167,7 @@ export async function refreshMatches(ctx: Ctx, known?: Awaited<ReturnType<typeof
   const prefs = { ...profile.preferences, desired_roles: rolesFor(profile.preferences, profile.data) };
   const staleQuery = () => ctx.supabase.from("found_jobs")
     .select("id, title, location, workplace, compensation, department, summary, catalog_jobs(details)", { count: "exact" })
-    .eq("user_id", ctx.userId).or(`match_profile_version.is.null,match_profile_version.neq.${profile.id}`);
+    .eq("user_id", ctx.userId).or(`match_profile_version.is.null,match_profile_version.neq.${profile.id},match->>method.neq.${MATCH_METHOD}`);
   let updated = 0;
   for (let round = 0; round < MATCH_ROUNDS; round++) {
     const res = await staleQuery().order("id").limit(MATCH_BATCH);

@@ -1,4 +1,5 @@
 import type { Preferences, ProfileData } from "@/lib/profile";
+import { inWantedPlace, wantedPlaces, wantsSomewhere } from "./places";
 
 export const ASSESSMENT_METHOD = "keyword_evidence_v2";
 
@@ -50,19 +51,6 @@ export function extractRequirements(description: string): string[] {
 
 // Words in a "years" line that say nothing about the field itself.
 const YEARS_FILLER = new Set(["minimum", "min", "atleast", "over", "more", "than", "total", "overall", "professional", "industry", "hands", "hands-on", "post", "qualification"]);
-
-const CITY_ALIASES: Record<string, string> = {
-  bangalore: "bengaluru", blr: "bengaluru", bombay: "mumbai", gurgaon: "gurugram", madras: "chennai",
-  calcutta: "kolkata", "new delhi": "delhi", ncr: "delhi", "delhi ncr": "delhi", trivandrum: "thiruvananthapuram", poona: "pune",
-};
-const NOT_PLACES = new Set(["hybrid", "onsite", "on-site", "site", "office", "india", "remote", "work", "from", "home", "wfh", "flexible"]);
-
-/** Place names in a location string, with common aliases folded (Bangalore → bengaluru). */
-export function places(text: string): string[] {
-  let t = ` ${text.toLowerCase().replace(/[^a-z\s-]/g, " ").replace(/\s+/g, " ")} `;
-  for (const [alias, canon] of Object.entries(CITY_ALIASES)) t = t.replaceAll(` ${alias} `, ` ${canon} `);
-  return [...new Set(t.split(" ").filter((w) => w.length > 2 && !NOT_PLACES.has(w)))];
-}
 
 const YEARS = /(\d{1,2})\s*\+?\s*(?:-|–|to)?\s*(\d{1,2})?\s*\+?\s*years?/i;
 
@@ -150,14 +138,14 @@ export function assessFit(profile: ProfileData, prefs: Preferences, job: JobInpu
   const jobLoc = (job.location ?? "").trim();
   // Where the candidate wants to work comes first; where they live is only a fallback.
   const wantedText = prefs.locations.trim() || profile.location.trim();
-  const wanted = places(wantedText);
+  const wanted = wantedPlaces(wantedText);
   if (!jobLoc) {
     result.unknowns.push({ topic: "Location", note: "The job has no location. Check it on the employer's page." });
   } else if (/remote/i.test(jobLoc)) {
     result.unknowns.push({ topic: "Location", note: "Remote roles are not always open to candidates in India. Check eligibility." });
-  } else if (wanted.length && places(jobLoc).some((t) => wanted.includes(t))) {
+  } else if (inWantedPlace(jobLoc, wanted)) {
     result.strengths.push({ requirement: `Location: ${jobLoc}`, evidence: [{ fact_id: null, text: prefs.locations.trim() ? `Matches your preferred locations (${wantedText})` : `Matches where you live (${wantedText}); you have not set preferred locations` }] });
-  } else if (wanted.length) {
+  } else if (wantsSomewhere(wanted)) {
     result.gaps.push({ requirement: `Location: ${jobLoc}`, note: prefs.locations.trim() ? `Not in your preferred locations (${wantedText}).` : `Not where you live (${wantedText}), and you have not set preferred locations.` });
   } else {
     result.unknowns.push({ topic: "Location", note: "Add preferred locations to your profile to check this." });
