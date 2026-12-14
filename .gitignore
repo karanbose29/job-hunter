@@ -204,3 +204,6 @@ next-env.d.ts
 
 # Keep the env template (names only, no values)
 !.env.example
+
+# Replies saved by npm run eval
+evals/runs/

@@ -1,0 +1,13 @@
+{
+ "note": "Two complete runs added together, 14 Dec 2026",
+ "model": "gemini-3.5-flash-lite",
+ "thinking": "MEDIUM",
+ "drafts": 24,
+ "failed": 0,
+ "lines": 100,
+ "problems": 4,
+ "missed": 1,
+ "warningsToReview": 14,
+ "thin": 3,
+ "usd_each": 0.0073
+}

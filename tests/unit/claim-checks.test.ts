@@ -1,6 +1,6 @@
 /** Claim checks on wording as a model really writes it: no false alarms, and nothing borrowed from the job ad. Synthetic data only. */
 import { describe, expect, it } from "vitest";
-import { checkAims, checkClaims, checkTense, withoutFactLabels, type HandoffRequest } from "@/lib/ai/handoff";
+import { barelyReworded, checkAims, checkBorrowed, checkClaims, checkLetter, checkTense, withoutFactLabels, type HandoffRequest } from "@/lib/ai/handoff";
 import type { Fact } from "@/lib/profile";
 import { buildHuntPrompt } from "@/lib/services/hunt";
 
@@ -123,4 +123,87 @@ describe("purposes and results added to a CV line", () => {
     expect(aims("Reduced delays through coaching", "Change rotas and deliver coaching to reduce delays")).toBe("");
     expect(aims("Reported to clients", "Reported to clients every week")).toBe("");
   });
+});
+
+describe("true wording that used to be flagged", () => {
+  it("accepts another word for the same result, and a plural of the same initials", () => {
+    expect(said("Reduced refund delays by 8%", "Cut refund delays by 8%")).toBe("");
+    expect(said("Grew sign-ups by 8%", "Increased sign-ups by 8%")).toBe("");
+    expect(said("Own KPI reviews", "Run reviews of KPIs")).toBe("");
+    expect(said("Built cutting-edge tools", "Reduced costs with tools")).toMatch(/Results.*reduced/);
+    expect(said("Reduced refund delays by 8%", "Increased refunds by 8%")).toMatch(/Results.*increased/);
+  });
+  it("leaves the role's needs out of the candidate's claims", () => {
+    expect(said("Ran sprint planning", "This role requires a person to lead global programs and improve margins. I ran sprint planning.", { employer: "Acme Pay" })).toBe("");
+  });
+});
+
+it("a joining word is not a rewording", () => {
+  expect(barelyReworded("Drive sign-ups through reviews and coaching.", "Drive sign-ups using reviews, coaching")).toBe(true);
+  expect(barelyReworded("Drive sign-ups through reviews", "Raise sign-ups through reviews")).toBe(false);
+  expect(barelyReworded("Built with and by", "Built")).toBe(true);
+});
+
+describe("a letter's own sentences", () => {
+  const facts = [{ id: "F1", kind: "achievement", text: "Developed and implemented rota templates" }, { id: "F2", kind: "achievement", text: "Run weekly reviews" }] as Fact[];
+  const letter = (t: string) => checkLetter(t, ["F1", "F2"], facts, "Acme Pay").map((c) => c.message).join(" | ");
+  it("flag finished work told as current, and purposes from the job ad", () => {
+    expect(letter("I develop and implement rota templates.")).toMatch(/still do it: "I develop", "I implement"/);
+    expect(letter("I run weekly reviews to ensure data-driven growth and track tight targets.")).toMatch(/"to ensure data-driven growth", "track tight targets"/);
+  });
+  it("are left alone when true, about the employer, or looking ahead", () => {
+    expect(letter("I developed rota templates and I run weekly reviews.")).toBe("");
+    expect(letter("Acme Pay needs someone to improve margins. This role exists to protect revenue.")).toBe("");
+    expect(letter("I would welcome the chance to support your team and improve reviews.")).toBe("");
+  });
+});
+
+describe("what the first evals found", () => {
+  const letter = { employer: "Acme Pay" };
+  it("does not read a job title as managing, whatever the verb's form", () => {
+    expect(said("Assisted the HR manager with a handbook", "Manage the handbook")).toMatch(/manage/);
+    expect(said("Managed the handbook", "Manage the handbook")).toBe("");
+  });
+  it("knows other ways to say the same thing", () => {
+    expect(said("Run a 22 member support team", "Run support with a team of 22 members")).toBe("");
+    expect(said("Worked with the team", "Ran a team of people")).toMatch(/team of/);
+    expect(said("Shortened waiting by 20 minutes", "Reduced waiting by 20 minutes")).toBe("");
+    expect(said("Raised the pass rate from 81% to 93%", "Improved the pass rate from 81% to 93%")).toBe("");
+    expect(said("Post daily entries", "Record daily entries")).toBe("");
+    expect(said("Ran the shop", "Ran the shop in a record year")).toMatch(/Results.*record/);
+    expect(said("Collected overdue payments", "Improved collections")).toMatch(/improved/);
+    expect(said("Wrote summaries", "Wrote summaries and reports")).toBe("");
+    expect(said("Wrote summaries", "Ran a group of 5 reports")).toMatch(/5 reports/);
+    expect(checkAims("Use trends to identify repeat faults", ["F1"], [{ id: "F1", kind: "achievement", text: "Use trends to find repeat faults" }] as Fact[])).toEqual([]);
+  });
+  it("ignores who a letter greets and how it closes, but nothing after that", () => {
+    expect(said("Ran billing", "Dear Hiring Manager,\n\nI ran billing.\n\nYours Sincerely,\nAsha", letter)).toMatch(/Names not in the cited facts: Asha\./);
+    expect(said("Ran billing", "Dear Hiring Manager,\n\nI ran billing.\n\nSincerely,", letter)).toBe("");
+    expect(said("Ran billing", "Hiring Manager for billing")).not.toBe("");
+  });
+  it("sees the present form of any verb", () => {
+    expect(checkTense("Rewrote 60 pages", "Rewrite 60 pages")).toHaveLength(1);
+    expect(checkTense("Dispatched 40 orders", "Dispatch 40 orders")).toHaveLength(1);
+    expect(checkTense("Dispatched 40 orders", "Shipped 40 orders")).toEqual([]);
+  });
+});
+
+describe("phrases borrowed from the job ad", () => {
+  const ad = "You will run loyalty programs, own weekly sales reports and improve return on spend.";
+  const b = (fact: string, line: string, skills: string[] = []) => checkBorrowed(line, ["F1"], [{ id: "F1", kind: "achievement", text: fact }] as Fact[], skills, ad).map((c) => c.message).join();
+  it("are shown when the cited facts do not use them", () => {
+    expect(b("Launched the shop's loyalty card", "Run loyalty programs by launching the loyalty card")).toMatch(/"run loyalty programs"/);
+    expect(b("Track event costs", "Measure return on spend by tracking event costs")).toMatch(/"return on spend"/);
+  });
+  it("are fine when the facts or skills do", () => {
+    expect(b("Write a weekly report on sales", "Write weekly sales reports")).toBe("");
+    expect(b("Launched the loyalty card", "Launched loyalty programs", ["Loyalty programs"])).toBe("");
+    expect(b("Track event costs", "Track event costs weekly")).toBe("");
+  });
+});
+
+it("a letter that puts current work in the past is flagged", () => {
+  const facts = [{ id: "F1", kind: "achievement", text: "Visit 12 shops a day" }] as Fact[];
+  expect(checkLetter("I visited 12 shops a day.", ["F1"], facts, "Acme Pay")[0].message).toMatch(/work you do now.*"I visited"/);
+  expect(checkLetter("I visit 12 shops a day.", ["F1"], facts, "Acme Pay")).toEqual([]);
 });

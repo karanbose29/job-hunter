@@ -8,7 +8,7 @@ vi.mock("@/app/hunt/actions", () => ({ trackFoundAction: vi.fn() }));
 
 import { FailureNotice } from "@/components/hunt/FailureNotice";
 import { HuntBar } from "@/components/hunt/HuntBar";
-import { ByokProviderError, runByokCompletion, runHostedCompletion } from "@/lib/ai/byok-router";
+import { buildRequest, ByokProviderError, runByokCompletion, runHostedCompletion } from "@/lib/ai/byok-router";
 import { hostedEnabled } from "@/lib/ai/hosted";
 import { parseImportedResult } from "@/lib/ai/handoff";
 import { aiSource } from "@/lib/ai/provenance";
@@ -153,6 +153,12 @@ describe("calling the provider", () => {
     const never = await run([bad(503), bad(500), bad(503), ok()]);
     expect(never.result).toMatchObject({ kind: "upstream", status: 503 });
     expect(never.fetcher).toHaveBeenCalledTimes(3);
+  });
+  it("asks the model to think first, and leaves a candidate's own key as it was", async () => {
+    on();
+    const { fetcher } = await run([ok()]);
+    expect(JSON.parse(fetcher.mock.calls[0][1]!.body as string).generationConfig).toMatchObject({ thinkingConfig: { thinkingLevel: "MEDIUM" }, maxOutputTokens: 12000 });
+    expect(buildRequest("gemini", "gemini-3.5-flash-lite", KEY, { systemPrompt: "S", userPrompt: "U", maxTokens: 8000, json: true }).init.body).not.toContain("thinking");
   });
   it("does not repeat a request the provider refused", async () => {
     on();

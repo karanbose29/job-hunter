@@ -7,7 +7,15 @@ import { engineName } from "./providers";
  * paid Google project: on the free tier Google may use what is sent, and the pages tell
  * candidates it does not. Spending is limited in the database (hosted_claim_run).
  */
-export const HOSTED = { provider: "gemini", model: "gemini-3.5-flash-lite" } as const;
+export const HOSTED = {
+  provider: "gemini",
+  model: "gemini-3.5-flash-lite",
+  // This model barely thinks unless asked, and then misses instructions such as keeping the tense.
+  // Thinking is billed as output and counts towards maxTokens, so the limit and the wait are longer.
+  thinkingLevel: "MEDIUM",
+  maxTokens: 12_000,
+  timeoutMs: 60_000,
+} as const;
 export const hostedEngineName = engineName(HOSTED.provider, HOSTED.model);
 
 export const hostedKey = () => process.env.HOSTED_GEMINI_API_KEY?.trim() || null;
