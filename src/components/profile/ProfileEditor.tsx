@@ -75,15 +75,19 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
   const [prefs, setPrefs] = useState(initialPrefs);
   const [editing, setEditing] = useState<Sec | null>(null);
   // In Experience: the role open for editing (the key of its first heading line, or "none" for
-  // lines not under a role), or "move" while roles are being moved.
-  const [role, setRole] = useState<number | "none" | "move" | null>(null);
+  // lines not under a role).
+  const [role, setRole] = useState<number | "none" | null>(null);
   // What the page held when the open section was opened, for Cancel.
   const [before, setBefore] = useState<{ about: typeof about; skills: string[]; lines: Line[]; removed: Set<number>; dirty: boolean } | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const expRef = useRef<HTMLElement>(null);
   const [saveTick, setSaveTick] = useState(0);
-  const [saved, setSaved] = useState<{ sec: Sec; text: string; error?: boolean } | null>(null);
-  const [said, setSaid] = useState("");
-  const [drag, setDrag] = useState<number | null>(null);
+  const [saved, setSaved] = useState<{ sec: Sec; text: string; error?: boolean; done?: string } | null>(null);
+  // A role being dragged by its handle: from and to are places among the roles; `on` once it has moved enough to count.
+  const [drag, setDrag] = useState<{ from: number; to: number; y: number; on: boolean } | null>(null);
+  // The lines before the last move, for Undo; and which role's ⋯ menu is open.
+  const [beforeMove, setBeforeMove] = useState<Line[] | null>(null);
+  const [menu, setMenu] = useState<number | null>(null);
   // Where focus goes after the next render (a field, an Edit button, an Undo link).
   const focusRef = useRef<string | null>(null);
   const setFocusTarget = (selector: string) => { focusRef.current = selector; };
@@ -103,7 +107,6 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
     checks.push({ level: "warn", text: w, sec: /years/i.test(w) ? "about" : /skill/i.test(w) ? "skills" : "experience", field: /years/i.test(w) ? "years" : undefined });
   }
   const groups = editGroups(kept.filter((l) => sectionOf(l.kind) === "experience"));
-  const movable = groups.filter((g) => g.head.length > 0);
   if (groups.length > 0 && groups.some((g) => g.head.length === 0)) {
     checks.push({ level: "warn", text: "Some experience lines are not under a role. Add the role they belong to.", sec: "experience" });
   }
@@ -138,13 +141,22 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
     quietSave(new FormData(formRef.current)).then((res) => {
       if (!live) return;
       if (res.error) setSaved({ sec, text: res.error, error: true });
-      else { setSaved({ sec, text: "Saved." }); setDirty(false); }
-    }, () => live && setSaved({ sec, text: "We couldn't reach Job Hunter. Your changes are still here: try Save again.", error: true }))
+      else { setSaved({ sec, text: saved?.done ?? "Saved." }); setDirty(false); }
+    }, () => live && setSaved({ sec, text: "We couldn't reach Job Hunter. Your changes are still here: try again.", error: true }))
       .finally(() => { sendingRef.current = false; });
     return () => { live = false; };
     // Only a new Save sends; `saved` is read at that moment.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [saveTick]);
+
+  useEffect(() => {
+    if (!drag && menu === null) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setDrag(null); };
+    const onDown = (e: PointerEvent) => { if (menu !== null && !(e.target as Element).closest?.(`#menu-${menu}, #more-${menu}`)) setMenu(null); };
+    addEventListener("keydown", onKey);
+    addEventListener("pointerdown", onDown);
+    return () => { removeEventListener("keydown", onKey); removeEventListener("pointerdown", onDown); };
+  }, [drag, menu]);
 
   useEffect(() => {
     if (!drawer) return;
@@ -156,7 +168,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
   const touch = () => setDirty(true);
   const keyOf = (g: { head: Line[] }) => g.head[0]?.key ?? "none";
   const groupsNow = () => editGroups(lines.filter((l) => sectionOf(l.kind) === "experience"));
-  const open = (sec: Sec, field?: string, which?: number | "none" | "move") => {
+  const open = (sec: Sec, field?: string, which?: number | "none") => {
     if (sec === "prefs") {
       setDrawer(false);
       setFocusTarget(field ? `#pf-${field}` : "#looking-for");
@@ -169,9 +181,11 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
     setEditing(sec);
     setRole(pick);
     setSaved(null);
+    setBeforeMove(null);
+    setMenu(null);
     setDrawer(false);
     const box = sec === "experience" ? `[data-role="${pick}"]` : `[data-sec="${sec}"]`;
-    setFocusTarget(field ? `#pf-${field}` : pick === "move" ? "#move-help" : `${box} input:not([type=hidden]), ${box} textarea, ${box} select`);
+    setFocusTarget(field ? `#pf-${field}` : `${box} input:not([type=hidden]), ${box} textarea, ${box} select`);
   };
   // The upload form sits closed at the foot of the page: open it and go to its first button.
   const openReplaceCv = () => {
@@ -183,7 +197,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
     choose?.scrollIntoView({ block: "center" });
     choose?.focus({ preventScroll: true });
   };
-  const editId = (sec: Sec) => sec === "experience" && typeof role === "number" ? `#edit-role-${role}` : sec === "experience" && role === "move" ? "#move-roles" : `#edit-${sec}`;
+  const editId = (sec: Sec) => sec === "experience" && typeof role === "number" ? `#edit-role-${role}` : `#edit-${sec}`;
   const close = (sec: Sec) => {
     const back = editId(sec);
     setBefore(null);
@@ -242,8 +256,12 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
       <button type="button" className="btn" onClick={() => cancel(sec)}>Cancel</button>
     </div>
   );
-  const savedNote = (sec: Sec) => saved?.sec === sec && editing !== sec
-    ? <p className={`text-sm m-0 mb-1 ${saved.error ? "text-bad" : "text-muted"}`} role={saved.error ? "alert" : "status"}>{saved.text}</p> : null;
+  const savedNote = (sec: Sec) => saved?.sec === sec && editing !== sec ? (
+    <p className={`text-sm m-0 mb-1 flex flex-wrap items-center gap-x-2 ${saved.error ? "text-bad" : "text-muted"}`} role={saved.error ? "alert" : "status"}>
+      {saved.text}
+      {sec === "experience" && beforeMove && !saved.error && saved.text !== "Saving…" && <button type="button" id="undo-move" className="btn-link p-0" onClick={undoMove}>Undo</button>}
+    </p>
+  ) : null;
 
   // Experience as roles. A group's key is its first heading line's key; lines not under a role come first, as "none".
   /** Move a role to another place among the roles. Other sections' lines keep their places. */
@@ -259,6 +277,52 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
       return ls.map((l) => (sectionOf(l.kind) === "experience" ? order[i++] : l));
     });
     touch();
+  };
+  const expGroups = editGroups(lines.filter((l) => sectionOf(l.kind) === "experience"));
+  const first = expGroups[0] && expGroups[0].head.length === 0 ? 1 : 0; // lines not under a role stay first
+  const canMove = editing === null && expGroups.length - first > 1;
+  /** While dragging: the role under the pointer becomes the place it would go. Near the window's edges, the page scrolls. */
+  const dragTo = (y: number) => {
+    if (!drag) return;
+    if (!drag.on && Math.abs(y - drag.y) < 6) return;
+    if (y < 60) scrollBy(0, -14); else if (y > innerHeight - 60) scrollBy(0, 14);
+    const rows = [...(expRef.current?.querySelectorAll<HTMLElement>("[data-move]") ?? [])];
+    let to = drag.to;
+    for (const row of rows) {
+      const r = row.getBoundingClientRect();
+      const at = Number(row.dataset.move);
+      if (at < first) continue;
+      if (y >= r.top && y < r.bottom) to = at;
+    }
+    const tops = rows.filter((row) => Number(row.dataset.move) >= first);
+    if (tops.length && y < tops[0].getBoundingClientRect().top) to = first;
+    if (tops.length && y >= tops[tops.length - 1].getBoundingClientRect().bottom) to = expGroups.length - 1;
+    if (!drag.on || to !== drag.to) setDrag({ ...drag, to, on: true });
+  };
+  const dropRole = (name: string) => {
+    const d = drag;
+    setDrag(null);
+    if (!d?.on || d.to === d.from) return;
+    moveAndSave(d.from, d.to, name, d.to === first ? "to the top" : d.to === expGroups.length - 1 ? "to the bottom" : `to place ${d.to - first + 1}`);
+  };
+
+  /** Move a role and save the new order at once; Undo puts it back. */
+  const moveAndSave = (from: number, to: number, name: string, place: string) => {
+    if (from === to) return;
+    setBeforeMove(lines);
+    moveRole(from, to);
+    setMenu(null);
+    setSaved({ sec: "experience", text: "Saving…", done: `Moved ${name} ${place}.` });
+    setSaveTick((t) => t + 1);
+  };
+  const undoMove = () => {
+    if (!beforeMove) return;
+    setLines(beforeMove);
+    setBeforeMove(null);
+    touch();
+    setSaved({ sec: "experience", text: "Saving…", done: "Put back as it was." });
+    setSaveTick((t) => t + 1);
+    setFocusTarget("#add-role");
   };
 
   const lineRow = (line: Line, label: string) => {
@@ -437,51 +501,14 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
             </section>
           )}
 
-          <section className="profile-sec" aria-labelledby="h-experience" data-sec="experience">
+          <section className="profile-sec" aria-labelledby="h-experience" data-sec="experience" ref={expRef}>
             <SectionHead id="h-experience" title="Experience" action={editing === "experience" ? null : (
-              <span className="flex flex-wrap gap-2 justify-end">
-                {movable.length > 1 && <button type="button" id="move-roles" className="btn" onClick={() => open("experience", undefined, "move")}>Move roles</button>}
-                <button type="button" id="add-role" className="btn" onClick={addRole}>Add role</button>
-              </span>
+              <button type="button" id="add-role" className="btn" onClick={addRole}>Add role</button>
             )} />
             {savedNote("experience")}
-            {editing === "experience" && role === "move" ? (
-              <div className="fade-in">
-                <p id="move-help" tabIndex={-1} className="hint mb-2">Drag a role by its handle, or use the arrows. Your CV lists roles in this order.</p>
-                <ol className="list-none m-0 p-0 grid gap-2" aria-label="Roles in order">
-                  {editGroups(linesOf("experience")).map((g, i, all) => {
-                    if (g.head.length === 0) return null;
-                    const k = keyOf(g) as number;
-                    const r = describeRole(g.head.map((h) => h.text));
-                    const name = [r.title, r.where].filter(Boolean).join(", ") || g.head[0].text;
-                    const first = all[0].head.length === 0 ? 1 : 0;
-                    return (
-                      <li key={k} className={`move-row border border-border/60 rounded-lg p-2 flex items-center gap-2 ${drag === i ? "opacity-50" : ""}`}
-                        draggable onDragStart={(e) => { setDrag(i); e.dataTransfer.effectAllowed = "move"; }} onDragEnd={() => setDrag(null)}
-                        onDragOver={(e) => { if (drag !== null) e.preventDefault(); }}
-                        onDrop={(e) => { e.preventDefault(); if (drag !== null) { moveRole(drag, i); setSaid(`Moved ${name} to place ${i - first + 1} of ${all.length - first}.`); } setDrag(null); }}>
-                        <span aria-hidden="true" className="move-handle cursor-grab text-muted px-1 select-none" title="Drag to move">⠿</span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block font-medium break-words">{name}</span>
-                          {r.dates && <span className="block text-sm text-muted">{r.dates}</span>}
-                        </span>
-                        <button type="button" id={`up-${k}`} className="btn min-w-11 justify-center" disabled={i === first} aria-label={`Move ${name} up`} title="Move up"
-                          onClick={() => { moveRole(i, i - 1); setSaid(`Moved ${name} up, to place ${i - first} of ${all.length - first}.`); setFocusTarget(i - 1 === first ? `#down-${k}` : `#up-${k}`); }}>
-                          <span aria-hidden="true">↑</span>
-                        </button>
-                        <button type="button" id={`down-${k}`} className="btn min-w-11 justify-center" disabled={i === all.length - 1} aria-label={`Move ${name} down`} title="Move down"
-                          onClick={() => { moveRole(i, i + 1); setSaid(`Moved ${name} down, to place ${i - first + 2} of ${all.length - first}.`); setFocusTarget(i + 1 === all.length - 1 ? `#up-${k}` : `#down-${k}`); }}>
-                          <span aria-hidden="true">↓</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ol>
-                <p className="sr-only" role="status">{said}</p>
-                {doneBar("experience")}
-              </div>
-            ) : groups.length === 0 && editing !== "experience" ? <p className="text-muted m-0">No roles yet.</p> : (
-              editGroups(linesOf("experience")).map((g) => {
+            {canMove && <p className="hint mt-0 mb-1">Drag a role by ⠿ to change the order your CV lists them in.</p>}
+            {groups.length === 0 && editing !== "experience" ? <p className="text-muted m-0">No roles yet.</p> : (
+              expGroups.map((g, i) => {
                 const k = keyOf(g);
                 const view = { role: g.head.length ? describeRole(g.head.filter((h) => !removed.has(h.key)).map((h) => h.text)) : null, lines: g.lines.filter((l) => !removed.has(l.key) && l.text.trim()).map((l) => l.text) };
                 const label = view.role ? [view.role.title, view.role.where].filter(Boolean).join(", ") || "this role" : "lines not under a role";
@@ -505,10 +532,43 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
                   </div>
                 );
                 if (view.lines.length === 0 && !view.role) return null;
+                const movable = canMove && g.head.length > 0;
+                const last = expGroups.length - 1;
+                const dragging = drag?.on && drag.from === i;
+                const target = drag?.on && drag.to === i && drag.from !== i ? (drag.to < drag.from ? "drop-before" : "drop-after") : "";
                 return (
-                  <RoleRow key={k} group={view}>
-                    {editing !== "experience" && (
-                      <button type="button" id={`edit-role-${k}`} className="btn shrink-0" aria-label={`Edit ${label}`} onClick={() => open("experience", undefined, k)}>Edit</button>
+                  <RoleRow key={k} group={view} data-move={i} className={`${dragging ? "is-dragging" : ""} ${target}`}>
+                    {editing === null && (
+                      <span className="flex items-start gap-1 shrink-0">
+                        {movable && (
+                          <span aria-hidden="true" className="drag-handle" title="Drag to move"
+                            onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setMenu(null); setDrag({ from: i, to: i, y: e.clientY, on: false }); }}
+                            onPointerMove={(e) => dragTo(e.clientY)}
+                            onPointerUp={() => dropRole(label)}
+                            onPointerCancel={() => setDrag(null)}>⠿</span>
+                        )}
+                        {movable && (
+                          <span className="relative">
+                            <button type="button" id={`more-${k}`} className="btn px-2" aria-label={`Move ${label}`} aria-haspopup="menu" aria-expanded={menu === k}
+                              onClick={() => { setMenu(menu === k ? null : k as number); setFocusTarget(`#menu-${k} [role=menuitem]:not(:disabled)`); }}>⋯</button>
+                            {menu === k && (
+                              <span id={`menu-${k}`} role="menu" aria-label={`Move ${label}`} className="role-menu"
+                                onKeyDown={(e) => {
+                                  const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[role=menuitem]:not(:disabled)")];
+                                  const at = items.indexOf(document.activeElement as HTMLButtonElement);
+                                  if (e.key === "Escape") { e.preventDefault(); setMenu(null); setFocusTarget(`#more-${k}`); }
+                                  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); items[(at + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus(); }
+                                }}>
+                                {([["Move to top", first], ["Move up", i - 1], ["Move down", i + 1], ["Move to bottom", last]] as const).map(([text, to]) => (
+                                  <button key={text} type="button" role="menuitem" className="role-menu-item" disabled={to < first || to > last || to === i}
+                                    onClick={() => { moveAndSave(i, to, label, to === first ? "to the top" : to === last ? "to the bottom" : text === "Move up" ? "up" : "down"); setFocusTarget(`#more-${k}`); }}>{text}</button>
+                                ))}
+                              </span>
+                            )}
+                          </span>
+                        )}
+                        <button type="button" id={`edit-role-${k}`} className="btn" aria-label={`Edit ${label}`} onClick={() => open("experience", undefined, k)}>Edit</button>
+                      </span>
                     )}
                   </RoleRow>
                 );
