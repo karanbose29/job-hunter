@@ -5,7 +5,7 @@ import { UserError } from "@/lib/services/types";
 import {
   addPerson, addTask, deleteContact, deleteTask, removePerson, saveContact, setTaskDone, updatePerson, updateTask, type ContactInput,
 } from "@/lib/services/crm";
-import { importContacts, removeImported, tagContacts, type ImportResult } from "@/lib/services/referrals";
+import { countNew, importContacts, removeImported, tagContacts, type ImportResult } from "@/lib/services/referrals";
 
 async function ctx() {
   const { supabase, user } = await requireUser();
@@ -51,6 +51,16 @@ export async function importContactsAction(source: string, rows: unknown): Promi
     if (e instanceof UserError) return { ok: false, error: e.message };
     console.error("[import contacts]", e instanceof Error ? e.message.slice(0, 200) : "unknown");
     return { ok: false, error: "Something went wrong. Please try again; people already imported are not added twice." };
+  }
+}
+
+/** For people in a file kept on this device: how many would be new. */
+export async function countNewAction(rows: unknown): Promise<{ ok: true; new: number; room: number; newAt: number[] } | { ok: false }> {
+  const c = await ctx();
+  try {
+    return { ok: true, ...(await countNew(c, rows)) };
+  } catch {
+    return { ok: false };
   }
 }
 

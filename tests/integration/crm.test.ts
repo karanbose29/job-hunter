@@ -53,10 +53,11 @@ describe("B1 contacts", () => {
     expect(await contactOptions(u)).toHaveLength(120);
   });
 
-  it("caps contacts at 5,000", async () => {
+  it("caps contacts at 2,000", async () => {
     const u = await makeUser();
-    expect((await admin.from("contacts").insert(Array.from({ length: 5000 }, (_, i) => ({ user_id: u.userId, name: `C${i}` })))).error).toBeNull();
-    await expect(saveContact(u, { name: "One more" })).rejects.toThrow(/up to 5,000/);
+    expect((await admin.from("contacts").insert(Array.from({ length: 1999 }, (_, i) => ({ user_id: u.userId, name: `C${i}` })))).error).toBeNull();
+    await saveContact(u, { name: "The last one" });
+    await expect(saveContact(u, { name: "One more" })).rejects.toThrow(/up to 2,000/);
   });
 });
 

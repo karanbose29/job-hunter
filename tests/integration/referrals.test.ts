@@ -5,7 +5,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 import { addJob } from "@/lib/services/applications";
 import { addPerson, contactOptions, getContact, listContacts, saveContact } from "@/lib/services/crm";
-import { companyKey, contactCounts, contactsAt, importContacts, linkedinKey, referralPaths, removeImported, tagContacts, targetCompanies, type ImportRow } from "@/lib/services/referrals";
+import { companyKey, contactCounts, contactsAt, countNew, importContacts, linkedinKey, referralPaths, removeImported, tagContacts, targetCompanies, type ImportRow } from "@/lib/services/referrals";
 
 const E = Object.fromEntries(readFileSync(".env.local", "utf8").split("\n").map((l) => l.match(/^([A-Z_]+)=(.*)$/)).filter(Boolean).map((m) => [m![1], m![2]]));
 if (!E.NEXT_PUBLIC_SUPABASE_URL?.startsWith("http://127.0.0.1")) throw new Error("Integration tests only run against local Supabase.");
@@ -69,9 +69,12 @@ describe("referral graph", () => {
     await expect(importContacts(u, "manual", [row({ name: "X" })])).rejects.toThrow(/Choose a LinkedIn/);
     await expect(importContacts(u, "vcf", [row({ name: "X", profile_url: "javascript:alert(1)" })])).rejects.toThrow(/could not be read/);
     await expect(importContacts(u, "vcf", [])).rejects.toThrow(/could not be read/);
-    expect((await admin.from("contacts").insert(Array.from({ length: 4999 }, (_, i) => ({ user_id: u.userId, name: `C${i}` })))).error).toBeNull();
+    expect((await admin.from("contacts").insert(Array.from({ length: 1999 }, (_, i) => ({ user_id: u.userId, name: `C${i}` })))).error).toBeNull();
+    expect(await countNew(u, [row({ name: "Fits" }), row({ name: "Does not" }), row({ name: "C5" })])).toEqual({ new: 2, room: 1, newAt: [0, 1] });
     expect(await importContacts(u, "vcf", [row({ name: "Fits" }), row({ name: "Does not" })])).toMatchObject({ added: 1, noRoom: 1 });
-    // The database holds the line itself.
+    await expect(saveContact(u, { name: "One more" })).rejects.toThrow(/up to 2,000 contacts/);
+    // The database holds a looser line itself, as a backstop.
+    expect((await admin.from("contacts").insert(Array.from({ length: 3000 }, (_, i) => ({ user_id: u.userId, name: `D${i}` })))).error).toBeNull();
     expect((await u.supabase.rpc("import_contacts", { p_source: "vcf", p_new: [row({ name: "Over" })], p_fill: [] })).error?.message).toMatch(/contact limit reached/);
   });
 

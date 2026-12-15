@@ -17,7 +17,8 @@ export type ReferralStatus = (typeof REFERRAL_STATUSES)[number];
 export const REFERRAL_LABEL: Record<ReferralStatus, string> = { not_asked: "Not asked yet", asked: "Asked", agreed: "Agreed to refer", referred: "Referred me", declined: "Declined" };
 
 /** Enforced by the database (limit_contacts_import). */
-export const CONTACTS_MAX = 5000;
+/** Contacts a candidate can keep. The database holds a looser limit (5,000) as a backstop. */
+export const CONTACTS_MAX = 2000;
 export const CONTACTS_PAGE = 50;
 export const DONE_PAGE = 50;
 
@@ -122,6 +123,9 @@ export async function saveContact(ctx: Ctx, input: Partial<ContactInput>, id?: s
     if (!res.data?.length) throw new UserError("That contact no longer exists.");
     return id;
   }
+  const have = await ctx.supabase.from("contacts").select("id", { count: "exact", head: true }).eq("user_id", ctx.userId);
+  if (have.error) throw new Error("count contacts: " + have.error.message);
+  if ((have.count ?? 0) >= CONTACTS_MAX) dbError("add contact", "contact limit reached");
   const res = await ctx.supabase.from("contacts").insert({ user_id: ctx.userId, ...v }).select("id").single();
   if (res.error) dbError("add contact", res.error.message);
   return res.data.id as string;

@@ -67,6 +67,20 @@ export async function importContacts(ctx: Ctx, source: unknown, input: unknown):
   return { ...saved, unchanged: plan.unchanged + add.length - saved.added, noRoom };
 }
 
+/** How many of these people are not in the list yet, and how many more the list has room for. Saves nothing. */
+export async function countNew(ctx: Ctx, input: unknown): Promise<{ new: number; room: number; newAt: number[] }> {
+  const parsed = z.array(importRow).max(IMPORT_CHUNK).safeParse(input);
+  if (!parsed.success) throw new UserError("Some of these contacts could not be read. Choose the file again.");
+  const existing = await readAll<ExistingContact>((a, b) => ctx.supabase.from("contacts").select("id, name, company, title, email, profile_url")
+    .eq("user_id", ctx.userId).order("id").range(a, b), "load contacts");
+  const add = planImport(existing, parsed.data).add;
+  // Where the new people are in what was sent, so the offer can name their companies.
+  const left = new Map<string, number[]>();
+  parsed.data.forEach((r, i) => { const k = `${r.name}\u0000${r.profile_url}`; left.set(k, [...(left.get(k) ?? []), i]); });
+  const newAt = add.map((r) => left.get(`${r.name}\u0000${r.profile_url}`)?.shift()).filter((i): i is number => i !== undefined);
+  return { new: add.length, room: Math.max(0, CONTACTS_MAX - existing.length), newAt };
+}
+
 /** Take back an import. People on a job, with a task, or with notes stay. Returns how many were removed. */
 export async function removeImported(ctx: Ctx, source: unknown): Promise<number> {
   const res = await ctx.supabase.rpc("remove_imported_contacts", { p_source: parseSource(source) });
