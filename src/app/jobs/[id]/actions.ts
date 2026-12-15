@@ -11,10 +11,11 @@ async function ctx() {
   return { supabase, userId: user.id };
 }
 
-/** Back to the Hunt page when the form came from there, otherwise to the job. */
+/** Back to the Hunt page when the form came from there, or to the tab of the job it came from, otherwise to the job. */
 const backTo = (fd: FormData, jobId: string, field = "back") => {
   const b = String(fd.get(field) ?? "");
-  return b.startsWith("/hunt?") ? b : `/jobs/${jobId}`;
+  const job = `/jobs/${jobId}`;
+  return b.startsWith("/hunt?") || b === job || b.startsWith(`${job}?tab=`) ? b : job;
 };
 
 export async function assessAction(formData: FormData) {
@@ -63,7 +64,7 @@ export async function importAction(formData: FormData) {
     // As after a Hunt Agent run: a Saved job with drafts to review is Ready. Cards further along stay where they are.
     const app = (await getJobWithApplication(c, jobId))?.application;
     if (app?.stage === "saved") await moveStage(c, app.id, "preparing");
-  }, backTo(formData, jobId, "next"));
+  }, backTo(formData, jobId, formData.get("next") ? "next" : "back"));
 }
 
 export async function approveDocAction(formData: FormData) {
@@ -116,12 +117,12 @@ export async function deleteJobAction(formData: FormData) {
 export async function saveMessageAction(formData: FormData) {
   const c = await ctx();
   const jobId = String(formData.get("job_id"));
-  await runAction(`/jobs/${jobId}`, "Draft saved. Nothing was sent.", () =>
+  await runAction(backTo(formData, jobId), "Draft saved. Nothing was sent.", () =>
     saveDraftMessage(c, jobId, String(formData.get("kind")), { subject: String(formData.get("subject") ?? ""), body: String(formData.get("body") ?? "") }));
 }
 
 export async function resetMessageAction(formData: FormData) {
   const c = await ctx();
   const jobId = String(formData.get("job_id"));
-  await runAction(`/jobs/${jobId}`, "Draft started again from your profile.", () => resetDraftMessage(c, jobId, String(formData.get("kind"))));
+  await runAction(backTo(formData, jobId), "Draft started again from your profile.", () => resetDraftMessage(c, jobId, String(formData.get("kind"))));
 }

@@ -58,6 +58,11 @@ test("a candidate goes from CV to a confirmed application", async ({ page, conte
 
   let requestId = "";
   await test.step("create and copy the request for the candidate's own AI app", async () => {
+    // Saved: the job's one next step opens the Prepare tab, with the facts list folded until asked for.
+    await page.getByRole("link", { name: "Prepare application" }).click();
+    await expect(page).toHaveURL(/\?tab=prepare$/);
+    await expect(page.getByRole("group", { name: /Facts to share/ })).toBeHidden();
+    await page.getByText("Choose facts to share").click();
     await expect(page.getByRole("group", { name: /Facts to share/ })).not.toContainText(/\bF\d+\b/);
     await page.getByRole("button", { name: "Create request" }).click();
     await page.getByRole("button", { name: "Copy request" }).click();
@@ -113,7 +118,10 @@ test("a candidate goes from CV to a confirmed application", async ({ page, conte
     await expect(page.getByText(/Did you submit your application for/)).toBeVisible();
     await page.getByRole("button", { name: "Submitted" }).click();
     await expect(page.locator(".pill", { hasText: "Applied" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Mark followed up" })).toBeVisible();
+    await page.getByRole("navigation", { name: "Job sections" }).getByRole("link", { name: /^Activity/ }).click();
     await expect(page.getByText("You confirmed you submitted this application.")).toBeVisible();
+    await page.getByRole("navigation", { name: "Job sections" }).getByRole("link", { name: /^Prepare/ }).click();
     // Submitting does not say which documents were used; the candidate marks them one by one.
     await expect(page.getByText("You marked this as used in your application")).toHaveCount(0);
     await page.getByRole("button", { name: "I used this in my application" }).first().click();
