@@ -48,10 +48,10 @@ export function RolesView({ groups }: { groups: RoleView[] }) {
 }
 
 /** One role as a CV shows it: its dates, title, employer and what was done there. `children` sit at its right, for controls. */
-export function RoleRow({ group: g, children }: { group: RoleView; children?: React.ReactNode }) {
+export function RoleRow({ group: g, children, className = "", ...attrs }: { group: RoleView; children?: React.ReactNode } & React.HTMLAttributes<HTMLDivElement> & Record<`data-${string}`, string | number>) {
   const r = g.role;
   return (
-    <div className="profile-row profile-role py-3">
+    <div {...attrs} className={`profile-row profile-role py-3 ${className}`}>
       <span className="profile-date">{r?.dates}</span>
       <div className="min-w-0 flex items-start gap-3">
         <div className="min-w-0 flex-1">

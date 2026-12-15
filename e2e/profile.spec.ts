@@ -63,30 +63,42 @@ test("edit the draft profile in place, save it and approve it", async ({ page })
     await expect(page.getByText("Unsaved changes")).toHaveCount(0);
   });
 
-  await test.step("move a role to the top, with the buttons; it stays after a reload", async () => {
-    await experience.getByRole("button", { name: "Move roles" }).click();
-    await experience.getByRole("button", { name: "Move Product Analyst, Northwind Retail, Mumbai up" }).click();
-    await expect(experience.getByRole("status").filter({ hasText: "Moved Product Analyst, Northwind Retail, Mumbai up, to place 1 of 2." })).toBeAttached();
-    await expect(experience.getByRole("button", { name: "Move Product Analyst, Northwind Retail, Mumbai down" })).toBeFocused();
-    await experience.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(experience.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
-    await expect.poll(() => experience.getByRole("button", { name: /^Edit (Product|Senior)/ }).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label"))))
-      .toEqual(["Edit Product Analyst, Northwind Retail, Mumbai", "Edit Senior Product Manager, Lumen Payments, Bengaluru"]);
+  await test.step("move a role with its ⋯ menu; it saves at once and stays after a reload", async () => {
+    const order = () => experience.getByRole("button", { name: /^Edit (Product|Senior)/ }).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")));
+    const analyst = "Product Analyst, Northwind Retail, Mumbai";
+    await experience.getByRole("button", { name: `Move ${analyst}` }).click();
+    const menu = experience.getByRole("menu", { name: `Move ${analyst}` });
+    await expect(menu.getByRole("menuitem", { name: "Move to top" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(experience.getByRole("button", { name: `Move ${analyst}` })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter"); // Move to top
+    await expect(experience.getByRole("status")).toContainText(`Moved ${analyst} to the top.`);
+    await expect(experience.getByRole("button", { name: `Move ${analyst}` })).toBeFocused();
+    await expect.poll(order).toEqual([`Edit ${analyst}`, "Edit Senior Product Manager, Lumen Payments, Bengaluru"]);
+    await expect(page.getByText("Unsaved changes")).toHaveCount(0);
     await page.reload();
-    await expect.poll(() => experience.getByRole("button", { name: /^Edit (Product|Senior)/ }).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label"))))
-      .toEqual(["Edit Product Analyst, Northwind Retail, Mumbai", "Edit Senior Product Manager, Lumen Payments, Bengaluru"]);
+    await expect.poll(order).toEqual([`Edit ${analyst}`, "Edit Senior Product Manager, Lumen Payments, Bengaluru"]);
     await expect(experience.getByText("Wrote the weekly category report")).toBeVisible();
     await expect(experience.getByText("Built SQL dashboards")).toHaveCount(0);
 
-    // Dragging moves too; Cancel puts the order back.
-    await experience.getByRole("button", { name: "Move roles" }).click();
-    const rows = experience.getByRole("list", { name: "Roles in order" }).getByRole("listitem");
-    await rows.nth(1).dragTo(rows.nth(0));
-    await expect(rows.nth(0)).toContainText("Senior Product Manager");
-    await experience.getByRole("button", { name: "Cancel" }).click();
-    await expect(experience.getByRole("button", { name: "Move roles" })).toBeFocused();
-    await expect.poll(() => experience.getByRole("button", { name: /^Edit (Product|Senior)/ }).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label"))))
-      .toEqual(["Edit Product Analyst, Northwind Retail, Mumbai", "Edit Senior Product Manager, Lumen Payments, Bengaluru"]);
+    // Drag the other role back up by its handle; Undo puts the order back.
+    const handle = experience.locator('[data-move="1"] .drag-handle');
+    const from = (await handle.boundingBox())!;
+    const top = (await experience.locator('[data-move="0"]').boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2, top.y + 10, { steps: 8 });
+    await expect(experience.locator('[data-move="0"]')).toHaveClass(/drop-before/);
+    await page.mouse.up();
+    await expect(experience.getByRole("status")).toContainText("Moved Senior Product Manager, Lumen Payments, Bengaluru to the top.");
+    await expect.poll(order).toEqual(["Edit Senior Product Manager, Lumen Payments, Bengaluru", `Edit ${analyst}`]);
+    await experience.getByRole("button", { name: "Undo" }).click();
+    await expect(experience.getByRole("status")).toContainText("Put back as it was.");
+    await expect.poll(order).toEqual([`Edit ${analyst}`, "Edit Senior Product Manager, Lumen Payments, Bengaluru"]);
+    await page.reload();
+    await expect.poll(order).toEqual([`Edit ${analyst}`, "Edit Senior Product Manager, Lumen Payments, Bengaluru"]);
   });
 
   await test.step("edit preferences and save the draft", async () => {
