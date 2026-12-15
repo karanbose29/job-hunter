@@ -166,7 +166,7 @@ describe("profile and trial", () => {
     const ctx = { supabase: U.client, userId: U.userId };
     await startManualDraft(ctx);
     const data = profileDataSchema.parse({ full_name: "Test Person", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "Analyst, Example Co" }] });
-    await saveDraft(ctx, data, preferencesSchema.parse({}));
+    await saveDraft(ctx, data, preferencesSchema.parse({ desired_roles: "Product Manager", locations: "Bengaluru" }));
     await approveDraft(ctx);
     const first = (await U.client.from("accounts").select("trial_started_at").single()).data!.trial_started_at;
     expect(first).toBeTruthy();
@@ -176,7 +176,7 @@ describe("profile and trial", () => {
     expect(tamper.error).toBeTruthy();
 
     await startManualDraft(ctx);
-    await saveDraft(ctx, data, preferencesSchema.parse({}));
+    await saveDraft(ctx, data, preferencesSchema.parse({ desired_roles: "Product Manager", locations: "Bengaluru" }));
     await approveDraft(ctx);
     const second = (await U.client.from("accounts").select("trial_started_at").single()).data!.trial_started_at;
     expect(second).toBe(first);
@@ -192,7 +192,7 @@ describe("editing and deleting jobs", () => {
     const U = await makeUser();
     const ctx = { supabase: U.client, userId: U.userId };
     await startManualDraft(ctx);
-    await saveDraft(ctx, profileDataSchema.parse({ full_name: "Test Person", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "Analyst using SQL" }] }), preferencesSchema.parse({}));
+    await saveDraft(ctx, profileDataSchema.parse({ full_name: "Test Person", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "Analyst using SQL" }] }), preferencesSchema.parse({ desired_roles: "Product Manager", locations: "Bengaluru" }));
     await approveDraft(ctx);
     return { U, ctx };
   }
@@ -243,7 +243,7 @@ describe("audit fixes: provenance and truthfulness", () => {
     const U = await makeUser();
     const ctx = { supabase: U.client, userId: U.userId };
     await startManualDraft(ctx);
-    await saveDraft(ctx, profileDataSchema.parse({ full_name: "Test Person", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "Prepared weekly SQL reports for the sales team" }] }), preferencesSchema.parse({}));
+    await saveDraft(ctx, profileDataSchema.parse({ full_name: "Test Person", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "Prepared weekly SQL reports for the sales team" }] }), preferencesSchema.parse({ desired_roles: "Product Manager", locations: "Bengaluru" }));
     await approveDraft(ctx);
     const pv = (await U.client.from("profile_versions").select("id").eq("status", "approved").single()).data!.id as string;
     const { job, application } = await addJob(ctx, { title: "Analyst", company: "Acme", location: "Bengaluru", description: "Needs SQL reporting" });
@@ -342,7 +342,7 @@ describe("audit fixes: integrity (JH-12 to JH-14)", () => {
   async function withProfile() {
     const { U, ctx } = await user();
     await startManualDraft(ctx);
-    await saveDraft(ctx, profileDataSchema.parse({ full_name: "T", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "SQL reports" }] }), preferencesSchema.parse({}));
+    await saveDraft(ctx, profileDataSchema.parse({ full_name: "T", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "SQL reports" }] }), preferencesSchema.parse({ desired_roles: "Product Manager", locations: "Bengaluru" }));
     await approveDraft(ctx);
     return { U, ctx };
   }
@@ -459,7 +459,7 @@ describe("R1: saved handoff requests", () => {
     const U = await makeUser();
     const ctx = { supabase: U.client, userId: U.userId };
     await startManualDraft(ctx);
-    await saveDraft(ctx, profileDataSchema.parse({ full_name: "Test Person", skills: ["SQL"], facts: FACTS }), preferencesSchema.parse({}));
+    await saveDraft(ctx, profileDataSchema.parse({ full_name: "Test Person", skills: ["SQL"], facts: FACTS }), preferencesSchema.parse({ desired_roles: "Product Manager", locations: "Bengaluru" }));
     await approveDraft(ctx);
     const { job } = await addJob(ctx, { title: "Analyst", company: "Acme", location: "Bengaluru", description: "Needs \"SQL\"\nand dashboards\tin ₹ budgets" });
     const reply = (requestId: string | undefined, factIds = ["F1"]) => JSON.stringify({
@@ -529,7 +529,7 @@ describe("R1: saved handoff requests", () => {
     const { ctx, job, reply, docs } = await setup();
     const old = await createHandoffRequest(ctx, job.id, ["F1"], false);
     await startManualDraft(ctx);
-    await saveDraft(ctx, profileDataSchema.parse({ full_name: "Test Person", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "Led a team of 40 analysts" }] }), preferencesSchema.parse({}));
+    await saveDraft(ctx, profileDataSchema.parse({ full_name: "Test Person", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "Led a team of 40 analysts" }] }), preferencesSchema.parse({ desired_roles: "Product Manager", locations: "Bengaluru" }));
     await approveDraft(ctx);
     // The page is refreshed and now shows the new profile; the reply still names the old request.
     await expect(importExternalResult(ctx, job.id, reply(old.request.id), "")).rejects.toThrow(/profile changed/);
@@ -586,7 +586,7 @@ describe("R1: requests in export and deletion", () => {
     const U = await makeUser();
     const ctx = { supabase: U.client, userId: U.userId };
     await startManualDraft(ctx);
-    await saveDraft(ctx, profileDataSchema.parse({ full_name: "T", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "SQL reports" }] }), preferencesSchema.parse({}));
+    await saveDraft(ctx, profileDataSchema.parse({ full_name: "T", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "SQL reports" }] }), preferencesSchema.parse({ desired_roles: "Product Manager", locations: "Bengaluru" }));
     await approveDraft(ctx);
     const { job } = await addJob(ctx, { title: "PM", company: "Acme", description: "SQL" });
     const { request } = await createHandoffRequest(ctx, job.id, ["F1"], false);
@@ -808,7 +808,7 @@ describe("R4: account deletion is recorded, frozen and resumable", () => {
     await storeCv(ctx);
     await storeCv(ctx);
     await startManualDraft(ctx);
-    await saveDraft(ctx, profileDataSchema.parse({ full_name: "T", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "SQL reports" }] }), preferencesSchema.parse({}));
+    await saveDraft(ctx, profileDataSchema.parse({ full_name: "T", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "SQL reports" }] }), preferencesSchema.parse({ desired_roles: "Product Manager", locations: "Bengaluru" }));
     await approveDraft(ctx);
     const { job, application } = await addJob(ctx, { title: "Analyst", company: "Acme", description: "SQL reporting" });
     await runAssessment(ctx, job.id);

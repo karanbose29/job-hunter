@@ -291,12 +291,12 @@ describe("B3 matching found jobs", () => {
     const M = await makeUser();
     const s = await addSource(M, { board: "lever:match-private", company: "Private Match Co" });
     await checkSource(M, s.id, serve(board));
-    await approve(M, { desired_roles: "Product Manager" });
+    await approve(M, { desired_roles: "Product Manager", locations: "Bangalore" });
     const { profileVersion } = await refreshMatches(M);
     const theirs = (await listFound(M, { source: s.id })).rows[0];
 
     const N = await makeUser();
-    await approve(N, { desired_roles: "Anything" });
+    await approve(N, { desired_roles: "Anything", locations: "Bangalore" });
     const nProfile = (await N.supabase.from("profile_versions").select("id").eq("status", "approved").single()).data!.id;
     const forged = await N.supabase.rpc("record_matches", { p_profile_version: nProfile, p_items: [{ id: theirs.id, level: "misses", match: {} }] });
     expect(forged.data).toBe(0);

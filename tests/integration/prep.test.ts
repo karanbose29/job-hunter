@@ -28,7 +28,7 @@ async function makeUser(): Promise<U> {
 async function approve(u: U) {
   await startManualDraft(u);
   await saveDraft(u, profileDataSchema.parse({ full_name: "Synthetic Candidate", headline: "Product Manager", facts: [{ id: "F1", kind: "achievement", text: "Cut onboarding time from 9 days to 4 days" }] }),
-    preferencesSchema.parse({ notice_period: "30 days" }));
+    preferencesSchema.parse({ desired_roles: "Product Manager", locations: "Bengaluru", notice_period: "30 days" }));
   await approveDraft(u);
 }
 

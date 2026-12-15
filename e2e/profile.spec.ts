@@ -52,16 +52,19 @@ test("edit the draft profile in place, save it and approve it", async ({ page })
   });
 
   await test.step("edit preferences and save the draft", async () => {
+    // Filled in from the CV's title and city.
+    await expect(page.getByRole("list", { name: "Your roles" }).getByRole("listitem")).toHaveText([/^Product manager/, /^Senior product manager/]);
+    await expect(page.getByRole("list", { name: "Your locations" })).toContainText("Bengaluru");
     const roles = page.getByLabel("Roles", { exact: true });
-    await roles.fill("senior pm"); // a short form finds it
-    await expect(page.getByRole("option").first()).toContainText("Senior product manager");
+    await roles.fill("coo"); // a short form finds it
+    await expect(page.getByRole("option").first()).toContainText("Chief operating officer");
     await roles.press("Enter"); // chooses, and must not approve
     await expect(page.getByText("Unsaved changes")).toBeVisible();
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.getByText("Draft saved.")).toBeVisible();
     await expect(experience.getByText("Wrote the weekly category report")).toBeVisible();
     await expect(experience.getByText("Built SQL dashboards")).toHaveCount(0);
-    await expect(page.getByRole("list", { name: "Your roles" }).getByText("Senior product manager")).toBeVisible();
+    await expect(page.getByRole("list", { name: "Your roles" }).getByText("Chief operating officer")).toBeVisible();
   });
 
   await test.step("approval is blocked without a name, then succeeds", async () => {

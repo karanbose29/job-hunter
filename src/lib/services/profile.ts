@@ -1,4 +1,5 @@
 import { addSkills, MAX_SKILL_LENGTH, MAX_SKILLS } from "@/lib/skills";
+import { missingPreferences, prefillFromCv } from "@/lib/prefill";
 import { CV_FORMATS, CV_FORMATS_LABEL, draftProfileFromText, extractCvText, inspectCv, MAX_CV_BYTES, sniffCvType } from "@/lib/cv/parse";
 import { emptyProfile, preferencesSchema, profileDataSchema, type Preferences, type ProfileData } from "@/lib/profile";
 import { listCvFiles } from "./account";
@@ -144,7 +145,7 @@ export async function uploadCv(ctx: Ctx, file: File): Promise<UploadOutcome> {
   const prefs = current.approved?.preferences ?? preferencesSchema.parse({});
   if (cv.text !== null) {
     const draft = draftProfileFromText(cv.text);
-    await writeDraft(ctx, draft.data, prefs, draft.warnings, cv.id);
+    await writeDraft(ctx, draft.data, prefillFromCv(prefs, draft.data), draft.warnings, cv.id);
     return { status: "parsed", message: "We read your CV and drafted a profile. Check every field before approving." };
   }
   const reason = "We kept your file, but could not find any text in it. It may be a scanned image. Please fill in your profile by hand. The file is private to you and is removed if you delete your account.";
@@ -175,6 +176,8 @@ export async function approveDraft(ctx: Ctx) {
   if (draft.data.facts.length === 0 && draft.data.skills.length === 0) {
     throw new UserError("Add at least one experience line or skill before approving.");
   }
+  const missing = missingPreferences(draft.preferences);
+  if (missing.length) throw new UserError(`Choose ${missing.map((m) => m === "roles" ? "the roles you want" : "where you want to work").join(" and ")} before approving. They decide which jobs you see.`);
   // Approval and the start of the free period happen together, in one database function.
   const res = await ctx.supabase.rpc("approve_profile_draft", { p_id: draft.id });
   if (res.error) throw new Error("approve profile: " + res.error.message);
@@ -212,6 +215,10 @@ export async function updatePreferences(ctx: Ctx, change: Partial<Preferences>):
     const parsed = preferencesSchema.safeParse({ ...approved.preferences, ...change });
     if (!parsed.success) throw new UserError("That is too long or not one of the choices.");
     const next = parsed.data;
+    // Hunt needs roles and a place to look: once chosen, they can be changed but not emptied.
+    for (const k of ["desired_roles", "locations"] as const) {
+      if (k in change && !next[k] && approved.preferences[k]) throw new UserError(k === "desired_roles" ? "Keep at least one role. They decide which jobs you see." : "Keep at least one location. It decides which jobs you see.");
+    }
     if ((Object.keys(next) as (keyof Preferences)[]).every((k) => next[k] === approved.preferences[k])) return null;
     rolesChanged = next.desired_roles !== approved.preferences.desired_roles;
     return { preferences: next };
