@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Fact, Preferences, ProfileData } from "@/lib/profile";
 import { cvTextOf } from "@/lib/skills";
-import { composeEducation, composeRole, describeRole, educationFields, groupEducation, groupExperience, roleFields, sectionOf, tidyDate, type EducationFields, type RoleFields } from "@/lib/profile-display";
+import { composeEducation, composeRole, describeRole, educationFields, groupEducation, groupExperience, isDatesLine, roleFields, sectionOf, tidyDate, type EducationFields, type RoleFields } from "@/lib/profile-display";
 import { PREF_FIELDS, PrefInput } from "./PrefInputs";
 import { SkillPicker } from "./Skills";
 import { EducationView, RoleRow, SectionHead, SkillsView } from "./ProfileView";
@@ -26,20 +26,54 @@ const FORM_ID = "profile-form";
 // Consecutive heading lines form one role; lines before the first heading have no role.
 function editGroups(ls: Line[]) {
   const out: { head: Line[]; lines: Line[] }[] = [];
-  let prevRole = false;
   for (const l of ls) {
     if (l.role) {
-      if (prevRole && !l.start) out[out.length - 1].head.push(l);
+      // A heading's later lines join it, even with a line about the employer between them.
+      const cur = out[out.length - 1];
+      if (!l.start && cur?.head.length) cur.head.push(l);
       else out.push({ head: [l], lines: [] });
     } else {
       if (!out.length) out.push({ head: [], lines: [] });
       out[out.length - 1].lines.push(l);
     }
-    prevRole = !!l.role;
   }
   return out;
 }
 let nextKey = 0;
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const YEARS = Array.from({ length: new Date().getFullYear() - 1959 }, (_, i) => String(new Date().getFullYear() - i));
+type RoleForm = RoleFields & { now: boolean };
+const blankRole = (): RoleForm => ({ title: "", company: "", city: "", from: "", to: "", now: false });
+const toForm = (texts: string[]): RoleForm => { const f = roleFields(texts); return { ...f, now: !!f.from && !f.to }; };
+/** "Sep 2010" → [7, 2010] for comparing; a year alone counts from its start. */
+const when = (d: string) => { const [a, b] = d.split(" "); return b ? Number(b) * 12 + MONTHS.indexOf(a) : Number(a) * 12; };
+
+/** A month (optional) and a year, as two lists, so every date is written the same way. */
+function MonthYear({ id, label, value, onChange, disabled, invalid, describedBy }: {
+  id: string; label: string; value: string; onChange: (v: string) => void; disabled?: boolean; invalid?: boolean; describedBy?: string;
+}) {
+  const start = tidyDate(value).split(" ");
+  const [month, setMonth] = useState(start.length === 2 ? start[0] : "");
+  const [year, setYear] = useState(start.length === 2 ? start[1] : start[0]);
+  const send = (m: string, y: string) => { setMonth(m); setYear(y); onChange(y ? (m ? `${m} ${y}` : y) : m); };
+  return (
+    <fieldset className="m-0 p-0 border-0 min-w-0" disabled={disabled}>
+      <legend className="label">{label}</legend>
+      <div className="grid grid-cols-2 gap-2">
+        <select id={`${id}-month`} className="select" aria-label={`${label} month`} value={month} onChange={(e) => send(e.target.value, year)}>
+          <option value="">Month</option>
+          {MONTHS.map((m) => <option key={m} value={m}>{m}</option>)}
+        </select>
+        <select id={`${id}-year`} className="select" aria-label={`${label} year`} value={year} aria-invalid={invalid || undefined} aria-describedby={describedBy}
+          onChange={(e) => send(month, e.target.value)}>
+          <option value="">Year</option>
+          {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
+        </select>
+      </div>
+    </fieldset>
+  );
+}
 
 function Icon({ level }: { level: Check["level"] }) {
   const color = level === "block" ? "var(--bad)" : level === "warn" ? "var(--warn-ink)" : "var(--muted)";
@@ -93,7 +127,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
   const [beforeMove, setBeforeMove] = useState<Line[] | null>(null);
   const [menu, setMenu] = useState<number | null>(null);
   // The open role's heading as fields, and the education entries as fields, while they are edited.
-  const [roleForm, setRoleForm] = useState<RoleFields | null>(null);
+  const [roleForm, setRoleForm] = useState<RoleForm | null>(null);
   const [eduForm, setEduForm] = useState<(EducationFields & { key: number; kind: Fact["kind"] })[] | null>(null);
   const [formErr, setFormErr] = useState<string | null>(null);
   const [errField, setErrField] = useState<string | null>(null);
@@ -196,7 +230,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
     setBeforeMove(null);
     if (sec === "experience" && typeof pick === "number") {
       const g = groupsNow().find((x) => keyOf(x) === pick);
-      setRoleForm(roleFields(g ? g.head.map((h) => h.text).filter((t) => t.trim()) : []));
+      setRoleForm(toForm(g ? g.head.map((h) => h.text).filter((t) => t.trim()) : []));
     } else setRoleForm(null);
     if (sec === "education") {
       const edu = lines.filter((l) => sectionOf(l.kind) === "education" && l.text.trim());
@@ -235,26 +269,21 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
       const g = groupsNow().find((x) => keyOf(x) === role);
       const gone = !g || g.head.every((h) => removed.has(h.key));
       if (!gone) {
-        const f = { ...roleForm, from: tidyDate(roleForm.from), to: roleForm.to.trim() ? tidyDate(roleForm.to) : "" };
-        const problem = !roleForm.title.trim() ? ["Add the job title.", "role-title"] : !roleForm.company.trim() ? ["Add the company.", "role-company"]
-          : !f.from ? ["Write when you started like Sep 2010, or just the year.", "role-from"]
-          : roleForm.to.trim() && !f.to ? ["Write when you left like Dec 2010, or leave it empty if you work there now.", "role-to"] : null;
-        if (problem) { setFormErr(problem[0]); setErrField(problem[1]); setFocusTarget(`#${problem[1]}`); return; }
-        const made = composeRole(f).map((text, i): Line => ({ key: nextKey++, kind: "experience", text, role: true, start: i === 0 }));
-        const heads = new Set(g.head.map((h) => h.key));
-        setLines((ls) => {
-          const at = ls.findIndex((l) => heads.has(l.key));
-          return [...ls.slice(0, at).filter((l) => !heads.has(l.key)), ...made, ...ls.slice(at).filter((l) => !heads.has(l.key))];
-        });
+        const done = finishRole(lines, g);
+        if (!done) return;
+        setLines(done.lines);
         // Back to this role's Edit button, which now carries the new first line's key.
-        back = `#edit-role-${made[0].key} || #add-role`;
+        back = `#edit-role-${done.key} || #add-role`;
       }
     }
     if (sec === "education" && eduForm) {
-      const bad = eduForm.find((e) => (e.from.trim() && !tidyDate(e.from)) || (e.to.trim() && !tidyDate(e.to)));
+      // A month needs a year, and an entry cannot end before it starts.
+      const noYear = (d: string) => d.trim() !== "" && !/\d{4}/.test(d);
+      const bad = eduForm.find((e) => noYear(e.from) || noYear(e.to) || (/\d{4}/.test(e.from) && /\d{4}/.test(e.to) && when(tidyDate(e.to)) < when(tidyDate(e.from))));
       if (bad) {
-        const field = bad.from.trim() && !tidyDate(bad.from) ? `edu-from-${bad.key}` : `edu-to-${bad.key}`;
-        setFormErr("Write years like 2012, or a month and year like Sep 2012."); setErrField(field); setFocusTarget(`#${field}`); return;
+        const field = noYear(bad.from) ? `edu-from-${bad.key}-year` : `edu-to-${bad.key}-year`;
+        setFormErr(noYear(bad.from) || noYear(bad.to) ? "Choose a year to go with the month." : "The end year is before the start year.");
+        setErrField(field); setFocusTarget(`#${field}`); return;
       }
       const made = eduForm.filter((e) => e.institution.trim() || e.qualification.trim())
         .map((e): Line => ({ key: nextKey++, kind: e.kind, text: composeEducation({ ...e, from: tidyDate(e.from), to: tidyDate(e.to) }) }));
@@ -274,6 +303,45 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
     if (back) setFocusTarget(back);
     setSaved({ sec, text: "Saving…" });
     setSaveTick((t) => t + 1); // sent once the hidden inputs hold the new lines
+  };
+  /** The open role's fields checked and written back as its heading lines; null, with the problem shown, if they are not right. */
+  const finishRole = (ls: Line[], g: { head: Line[] }, first = ""): { lines: Line[]; key: number } | null => {
+    if (!roleForm) return null;
+    const f: RoleFields = { ...roleForm, from: tidyDate(roleForm.from), to: roleForm.now ? "" : tidyDate(roleForm.to) };
+    const problem = !roleForm.title.trim() ? ["Add the job title.", "role-title"] : !roleForm.company.trim() ? ["Add the company.", "role-company"]
+      : !f.from || !/\d{4}/.test(f.from) ? ["Choose the year you started.", "role-from-year"]
+      : !roleForm.now && (!f.to || !/\d{4}/.test(f.to)) ? ["Choose the year you left, or tick I work here now.", "role-to-year"]
+      : f.to && when(f.to) < when(f.from) ? ["The end date is before the start date.", "role-to-year"] : null;
+    if (problem) { setFormErr(first + problem[0]); setErrField(problem[1]); setFocusTarget(`#${problem[1]}`); return null; }
+    const made = composeRole(f).map((text, i): Line => ({ key: nextKey++, kind: "experience", text, role: true, start: i === 0 }));
+    const heads = new Set(g.head.map((h) => h.key));
+    const at = ls.findIndex((l) => heads.has(l.key));
+    return { lines: [...ls.slice(0, at).filter((l) => !heads.has(l.key)), ...made, ...ls.slice(at).filter((l) => !heads.has(l.key))], key: made[0].key };
+  };
+  /**
+   * Start a new role from a line of the open one: that line becomes its title, and a "Company | City" line and a
+   * line of dates just below it, if there are, become the rest of its heading. The open role is kept first.
+   */
+  const startRoleAt = (g: { head: Line[]; lines: Line[] }, line: Line) => {
+    let ls = lines;
+    if (g.head.length) {
+      const done = finishRole(lines, g, "Finish this role first. ");
+      if (!done) return;
+      ls = done.lines;
+    }
+    const after = g.lines.slice(g.lines.indexOf(line) + 1).filter((l) => !removed.has(l.key));
+    const company = after.slice(0, 2).find((l) => l.text.includes("|"));
+    const dates = after.slice(0, 3).find((l) => isDatesLine(l.text));
+    const heading = new Set([company?.key, dates?.key]);
+    ls = ls.map((l) => (l.key === line.key ? { ...l, role: true, start: true } : heading.has(l.key) ? { ...l, role: true, start: false } : l));
+    setLines(ls);
+    setRole(line.key);
+    setRoleForm(toForm([line.text, company?.text ?? "", dates?.text ?? ""].filter(Boolean)));
+    setFormErr(null);
+    setErrField(null);
+    setSaved({ sec: "experience", text: "A new role starts from that line. Check its details, then save." });
+    touch();
+    setFocusTarget("#role-title");
   };
   const cancel = (sec: Sec) => {
     const b = before;
@@ -303,7 +371,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
     const head: Line = { key: nextKey++, kind: "experience", text: "", role: true, start: true };
     open("experience", undefined, head.key); // remembers the page before the new role, for Cancel
     insertAfter(lastOf("experience"), head, { key: nextKey++, kind: "experience", text: "" });
-    setRoleForm({ title: "", company: "", city: "", from: "", to: "" });
+    setRoleForm(blankRole());
     setFocusTarget("#role-title");
   };
   const lastOf = (sec: ReturnType<typeof sectionOf>) => {
@@ -389,7 +457,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
     setFocusTarget("#add-role");
   };
 
-  const lineRow = (line: Line, label: string) => {
+  const lineRow = (line: Line, label: string, splitFrom?: { head: Line[]; lines: Line[] }) => {
     if (removed.has(line.key)) {
       return (
         <p key={line.key} className="text-sm text-muted m-0 py-2 flex items-center gap-2" role="status">
@@ -401,7 +469,14 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
       <div key={line.key} className="profile-line">
         <label htmlFor={`line-${line.key}`} className="sr-only">{label}</label>
         <textarea id={`line-${line.key}`} className="textarea ta-grow" rows={1} value={line.text} onChange={(e) => setLine(line.key, e.target.value)} />
-        <button type="button" className="btn" aria-label={`Remove: ${line.text.slice(0, 40) || "empty line"}`} onClick={() => remove(line.key)}>Remove</button>
+        <span className="flex gap-2 justify-self-end">
+          {splitFrom && line.text.trim() && (
+            <button type="button" className="btn px-2.5" aria-label={`Start a new role here: ${line.text.slice(0, 40)}`} title="Start a new role here" onClick={() => startRoleAt(splitFrom, line)}>
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+            </button>
+          )}
+          <button type="button" className="btn" aria-label={`Remove: ${line.text.slice(0, 40) || "empty line"}`} onClick={() => remove(line.key)}>Remove</button>
+        </span>
       </div>
     );
   };
@@ -578,26 +653,40 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
                 const label = view.role ? [view.role.title, view.role.where].filter(Boolean).join(", ") || "this role" : "lines not under a role";
                 if (editing === "experience" && role === k) return (
                   <div key={k} data-role={k} className="fade-in border border-border/60 rounded-lg p-3 my-3">
+                    {saved?.sec === "experience" && <p className="text-sm text-muted m-0 mb-2" role="status">{saved.text}</p>}
                     {g.head.length > 0 && g.head.every((h) => removed.has(h.key)) ? (
                       <p className="m-0 flex flex-wrap items-center gap-2" role="status">This role will be removed when you save.
                         <button type="button" className="btn-link" onClick={() => { setRemoved((s) => { const n = new Set(s); for (const l of [...g.head, ...g.lines]) n.delete(l.key); return n; }); setFocusTarget("#role-title"); }}>Undo</button>
                       </p>
                     ) : g.head.length > 0 && roleForm ? (
                       <div className="grid gap-3 grid-cols-2">
-                        {([["title", "Job title", "e.g. Head of Operations", "col-span-2"], ["company", "Company", "", "col-span-2 sm:col-span-1"], ["city", "City (optional)", "", "col-span-2 sm:col-span-1"], ["from", "From", "e.g. Sep 2010", ""], ["to", "To", "Empty if you work here now", ""]] as const).map(([k2, label2, ph, span]) => (
+                        {([["title", "Job title", "e.g. Head of Operations", "col-span-2"], ["company", "Company", "", "col-span-2 sm:col-span-1"], ["city", "City (optional)", "", "col-span-2 sm:col-span-1"]] as const).map(([k2, label2, ph, span]) => (
                           <div key={k2} className={span}>
                             <label htmlFor={`role-${k2}`} className="label">{label2}</label>
-                            <input id={`role-${k2}`} className="input" placeholder={ph} value={roleForm[k2]} maxLength={k2 === "from" || k2 === "to" ? 20 : 120}
+                            <input id={`role-${k2}`} className="input" placeholder={ph} value={roleForm[k2]} maxLength={120}
                               aria-invalid={errField === `role-${k2}` || undefined} aria-describedby={errField === `role-${k2}` ? "role-err" : undefined}
                               onChange={(e) => { setRoleForm({ ...roleForm, [k2]: e.target.value }); touch(); }} />
                           </div>
                         ))}
+                        <div className="col-span-2 sm:col-span-1">
+                          <MonthYear id="role-from" label="From" value={roleForm.from} invalid={errField === "role-from-year"} describedBy={errField === "role-from-year" ? "role-err" : undefined}
+                            onChange={(v) => { setRoleForm((f) => f && { ...f, from: v }); touch(); }} />
+                        </div>
+                        <div className="col-span-2 sm:col-span-1">
+                          <MonthYear id="role-to" label="To" value={roleForm.to} disabled={roleForm.now} invalid={errField === "role-to-year"} describedBy={errField === "role-to-year" ? "role-err" : undefined}
+                            onChange={(v) => { setRoleForm((f) => f && { ...f, to: v }); touch(); }} />
+                          <label className="flex items-center gap-2 mt-2 text-sm">
+                            <input type="checkbox" id="role-now" checked={roleForm.now} onChange={(e) => { setRoleForm((f) => f && { ...f, now: e.target.checked }); touch(); }} />
+                            I work here now
+                          </label>
+                        </div>
                         {formErr && <p id="role-err" className="notice notice-err m-0 col-span-2" role="alert">{formErr}</p>}
                       </div>
                     ) : <p className="hint m-0">These lines are not under a role. Add the role they belong to, or remove them.</p>}
-                    {g.head.length === 0 && <button type="button" className="btn-link mt-2" onClick={() => { const head: Line = { key: nextKey++, kind: "experience", text: "", role: true, start: true }; insertBefore(g.lines[0].key, head); setRole(head.key); setRoleForm({ title: "", company: "", city: "", from: "", to: "" }); setFocusTarget("#role-title"); }}>Add the role they belong to</button>}
+                    {g.head.length === 0 && <button type="button" className="btn-link mt-2" onClick={() => { const head: Line = { key: nextKey++, kind: "experience", text: "", role: true, start: true }; insertBefore(g.lines[0].key, head); setRole(head.key); setRoleForm(blankRole()); setFocusTarget("#role-title"); }}>Add the role they belong to</button>}
                     <p className="label mt-4 mb-1">What you did</p>
-                    <div className="grid gap-2">{g.lines.map((l) => lineRow(l, "What you did"))}</div>
+                    <div className="grid gap-2">{g.lines.map((l) => lineRow(l, "What you did", g))}</div>
+                    <p className="hint mt-2 mb-0">If a line here is really the title of another role, press <span aria-hidden="true">(+)</span><span className="sr-only">Start a new role here</span> beside it.</p>
                     <div className="flex flex-wrap gap-x-4">
                       <button type="button" className="btn-link mt-2" onClick={() => insertAfter((g.lines.at(-1) ?? g.head.at(-1))!.key, { key: nextKey++, kind: "experience", text: "" })}>Add a line</button>
                       <button type="button" className="btn-link mt-2" onClick={() => { setRemoved((s) => { const n = new Set(s); for (const l of [...g.head, ...g.lines]) n.add(l.key); return n; }); touch(); }}>Remove {g.head.length ? "this role" : "these lines"}</button>
@@ -660,12 +749,18 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
                   return (
                     <fieldset key={e.key} className="border border-border/60 rounded-lg p-3 m-0 grid gap-3 grid-cols-2">
                       <legend className="label px-1">Entry {n + 1}</legend>
-                      {([["institution", "School, college or university", "col-span-2"], ["qualification", "Degree, course or certificate", "col-span-2"], ["from", "From", ""], ["to", "To", ""]] as const).map(([k2, label2, span]) => (
+                      {([["institution", "School, college or university", "col-span-2"], ["qualification", "Degree, course or certificate", "col-span-2"]] as const).map(([k2, label2, span]) => (
                         <div key={k2} className={span}>
                           <label htmlFor={`edu-${k2}-${e.key}`} className="label">{label2}</label>
-                          <input id={`edu-${k2}-${e.key}`} className="input" value={e[k2]} maxLength={k2 === "from" || k2 === "to" ? 20 : 200} placeholder={k2 === "from" ? "e.g. 2012" : k2 === "to" ? "e.g. 2013" : ""}
+                          <input id={`edu-${k2}-${e.key}`} className="input" value={e[k2]} maxLength={200}
                             aria-invalid={errField === `edu-${k2}-${e.key}` || undefined} aria-describedby={errField === `edu-${k2}-${e.key}` ? "edu-err" : undefined}
                             onChange={(ev) => set({ [k2]: ev.target.value })} />
+                        </div>
+                      ))}
+                      {(["from", "to"] as const).map((k2) => (
+                        <div key={k2} className="col-span-2 sm:col-span-1">
+                          <MonthYear id={`edu-${k2}-${e.key}`} label={k2 === "from" ? "From" : "To"} value={e[k2]} invalid={errField === `edu-${k2}-${e.key}-year`}
+                            describedBy={errField === `edu-${k2}-${e.key}-year` ? "edu-err" : undefined} onChange={(v) => set({ [k2]: v })} />
                         </div>
                       ))}
                       <button type="button" className="btn-link justify-self-start col-span-2" onClick={() => { setEduForm((all) => all!.filter((x) => x.key !== e.key)); touch(); setFocusTarget("#add-edu"); }}>Remove entry {n + 1}</button>

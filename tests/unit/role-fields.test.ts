@@ -74,3 +74,21 @@ describe("education as entries", () => {
     expect(groupEducation([composeEducation(fields)])).toEqual([e]);
   });
 });
+
+describe("a line about the employer inside a heading", () => {
+  it("keeps the role apart, with the line under it", () => {
+    const groups = groupExperience([
+      "Partner", "Example Digital | Delhi, India", "Aug 2016 - Dec 2019", "Built web shops for D2C brands",
+      "Global Director - Merchandising & Product", "Example Academies | Delhi, India",
+      "Example Academies is a social enterprise running low-cost schools in the K12 space.",
+      "Feb 2017 – Mar 2019", "Responsible for end-to-end sourcing and merchandise planning.",
+    ].map(f));
+    expect(groups.map((g) => roleFields(g.head.map((h) => h.text)))).toEqual([
+      { title: "Partner", company: "Example Digital", city: "Delhi, India", from: "Aug 2016", to: "Dec 2019" },
+      { title: "Global Director - Merchandising & Product", company: "Example Academies", city: "Delhi, India", from: "Feb 2017", to: "Mar 2019" },
+    ]);
+    expect(groups[1].lines.map((l) => l.text)).toEqual([
+      "Example Academies is a social enterprise running low-cost schools in the K12 space.", "Responsible for end-to-end sourcing and merchandise planning.",
+    ]);
+  });
+});
