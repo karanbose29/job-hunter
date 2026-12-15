@@ -1,4 +1,5 @@
 "use client";
+import { MonthYear } from "@/components/MonthYear";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { applyImprovementAction, previewImprovementAction } from "@/app/profile/actions";
@@ -147,14 +148,15 @@ export function ImproveCv({ keywords, current, target, ai, ask }: { keywords: Ke
             <div className="grid gap-3 sm:grid-cols-2 fade-in">
               <Field id="imp-title" label="Job title"><input id="imp-title" className="input" maxLength={80} required value={role.title} onChange={(e) => set({ title: e.target.value })} /></Field>
               <Field id="imp-company" label="Employer"><input id="imp-company" className="input" maxLength={80} required value={role.company} onChange={(e) => set({ company: e.target.value })} /></Field>
-              <Field id="imp-start" label="Started"><input id="imp-start" className="input" maxLength={30} required placeholder="Jan 2024" value={role.startDate} onChange={(e) => set({ startDate: e.target.value })} /></Field>
-              {!role.isCurrent && <Field id="imp-end" label="Left"><input id="imp-end" className="input" maxLength={30} required placeholder="Mar 2025" value={role.endDate} onChange={(e) => set({ endDate: e.target.value })} /></Field>}
+              <MonthYear id="imp-start" label="Started" required value={role.startDate} onChange={(v) => set({ startDate: v })} />
+              {!role.isCurrent && <MonthYear id="imp-end" label="Left" required value={role.endDate} onChange={(v) => set({ endDate: v })} />}
               <label className="flex items-center gap-2 sm:col-span-2 text-sm min-h-8"><input type="checkbox" className="w-[18px] h-[18px]" checked={role.isCurrent} onChange={(e) => set({ isCurrent: e.target.checked })} />I work here now</label>
               {current && (
                 <div className="sm:col-span-2">
-                  <Field id="imp-prev" label={`When did you leave ${current.company}?`} hint="Your CV shows it as your current job. Leave this blank if you still work there.">
-                    <input id="imp-prev" className="input sm:max-w-60" maxLength={30} placeholder="Dec 2023" aria-describedby="imp-prev-hint" value={role.previousRoleEnd} onChange={(e) => set({ previousRoleEnd: e.target.value })} />
-                  </Field>
+                  <div className="sm:max-w-80">
+                    <MonthYear id="imp-prev" label={`When did you leave ${current.company}?`} value={role.previousRoleEnd} onChange={(v) => set({ previousRoleEnd: v })}
+                      hint="Your CV shows it as your current job. Leave this blank if you still work there." />
+                  </div>
                 </div>
               )}
             </div>

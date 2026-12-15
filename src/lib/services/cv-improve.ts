@@ -323,9 +323,9 @@ export function mergeImprovement(profile: ProfileData, raw: ImproveInput, reply:
       addedRoles.push({ title: existing.role!.title, company: existing.role!.where, dates: existing.role!.dates, existing: true, lines });
     } else {
       const start = readMonth(r.startDate);
-      if (!start) throw new UserError("Add the month and year you started, like Jan 2024.");
+      if (!start) throw new UserError("Choose the year you started.");
       const end = r.isCurrent ? null : readMonth(r.endDate);
-      if (!r.isCurrent && !end) throw new UserError("Add the month and year you left, like Mar 2025, or say you still work there.");
+      if (!r.isCurrent && !end) throw new UserError("Choose the year you left, or tick I work here now.");
       const today = now.getUTCFullYear() * 12 + now.getUTCMonth();
       if (start.n > today || (end && end.n > today)) throw new UserError("Those dates are in the future. Add only a job you have started.");
       // A year on its own covers all of it, so "2024 to 2024" is fine.
@@ -333,7 +333,7 @@ export function mergeImprovement(profile: ProfileData, raw: ImproveInput, reply:
 
       const prior = groups.find(isCurrent);
       const left = input.previousRoleEnd ? readMonth(input.previousRoleEnd) : null;
-      if (input.previousRoleEnd && !left) throw new UserError("Write when your previous job ended like Dec 2023.");
+      if (input.previousRoleEnd && !left) throw new UserError("Choose the year your previous job ended.");
       if (left && prior) {
         const began = roleMonths(prior.role!.dates);
         if (left.n > today || (began && left.n + (left.text.length === 4 ? 11 : 0) < began.n)) throw new UserError("Check when your previous job ended: it must be after it started and not in the future.");
