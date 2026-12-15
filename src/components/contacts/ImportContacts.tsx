@@ -42,10 +42,11 @@ export function ImportContacts({ targets, userId, total, max }: { targets: { key
       if (parsed.rows.length > MAX_PEOPLE) { setProblem(`That file has ${people(parsed.rows.length)}. The most we can read is ${MAX_PEOPLE.toLocaleString("en-IN")}.`); return; }
       const rows = settleInferred(parsed.rows, targets);
       setFile({ ...parsed, rows });
-      // People with no company cannot refer anyone, and keeping only who is needed is kinder to them.
-      // ("Only people with a company" is offered only when some have none.)
+      // Only who is needed now: people at companies the candidate looks at. The rest with a company stay
+      // in the file kept on this device and are offered when their companies come up. With nobody
+      // there yet, people with a company ("Only people with a company" is offered only when some have none).
       const withCompany = rows.filter((r) => r.company).length;
-      setWhich(withCompany > 0 && withCompany < rows.length ? "company" : "all");
+      setWhich(rows.some((r) => atTarget(r.company, keys)) ? "matched" : withCompany > 0 && withCompany < rows.length ? "company" : "all");
     } catch (e) {
       setProblem(e instanceof ImportFileError ? e.message : `We couldn't read "${f.name}". If it is a folder, open it and choose the connections file inside. Otherwise choose it again, or export it again.`);
     } finally {
