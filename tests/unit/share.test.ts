@@ -4,7 +4,7 @@ import { afterSignIn, readShared } from "@/lib/share";
 // Synthetic share wordings in the shapes apps commonly use; no real postings.
 describe("Share to Job Hunter: reading what was shared", () => {
   it("reads 'job at Company: Title' with a link in the text", () => {
-    expect(readShared({ text: "Check out this job at Acme Pay: Senior Product Manager\nhttps://www.example.com/jobs/view/123?ref=share" })).toEqual({
+    expect(readShared({ text: "Check out this job at Acme Pay: Senior Product Manager\nhttps://www.example.com/jobs/view/123?ref=share" })).toMatchObject({
       title: "Senior Product Manager", company: "Acme Pay", source_url: "https://www.example.com/jobs/view/123?ref=share", description: "",
     });
   });
@@ -17,19 +17,19 @@ describe("Share to Job Hunter: reading what was shared", () => {
 
   it("prefers the url field, and drops a trailing source name", () => {
     expect(readShared({ title: "Product Manager at Acme Pay on LinkedIn", text: "see https://example.com/other", url: "https://example.com/right" }))
-      .toEqual({ title: "Product Manager", company: "Acme Pay", source_url: "https://example.com/right", description: "" });
+      .toMatchObject({ title: "Product Manager", company: "Acme Pay", source_url: "https://example.com/right", description: "" });
   });
 
   it("leaves the company blank when it cannot be told, and ignores unsafe links", () => {
-    expect(readShared({ text: "Great role for you https://user:pw@example.com/x" })).toEqual({ title: "Great role for you", company: "", source_url: "", description: "" });
+    expect(readShared({ text: "Great role for you https://user:pw@example.com/x" })).toMatchObject({ title: "Great role for you", company: "", source_url: "", description: "" });
     expect(readShared({ text: "javascript:alert(1)" }).source_url).toBe("");
-    expect(readShared({})).toEqual({ title: "", company: "", source_url: "", description: "" });
+    expect(readShared({})).toMatchObject({ title: "", company: "", source_url: "", description: "" });
   });
 
   it("keeps a long selection as the description and names the job from the page title", () => {
     const text = "Responsibilities - own the roadmap\n" + "Work with design at Example Corp and engineering. ".repeat(8);
     expect(readShared({ title: "(3) Product Manager | Acme Pay | LinkedIn", text, url: "https://example.com/j/4" }))
-      .toEqual({ title: "Product Manager", company: "Acme Pay", source_url: "https://example.com/j/4", description: text.trim() });
+      .toMatchObject({ title: "Product Manager", company: "Acme Pay", source_url: "https://example.com/j/4", description: text.trim() });
     // A short selection still helps name the job, and with no title a long text is all there is to go on.
     expect(readShared({ title: "Careers", text: "Data Analyst at Acme Pay" })).toMatchObject({ title: "Data Analyst", company: "Acme Pay", description: "" });
     expect(readShared({ text: "Data Analyst at Acme Pay\n" + "x ".repeat(200) })).toMatchObject({ title: "Data Analyst", description: "" });
@@ -43,5 +43,31 @@ describe("Share to Job Hunter: reading what was shared", () => {
     for (const bad of ["https://evil.example/share", "//evil.example", "/share/../account", "/sharex", "/track", "\\share", "/share?x=1\nLocation: evil", 5, null]) {
       expect(afterSignIn(bad)).toBeNull();
     }
+  });
+});
+
+describe("tab titles of job sites", () => {
+  const job = (title: string, url = "https://www.example.com/jobs/1") => readShared({ title, url });
+  it("reads LinkedIn's 'Company hiring Title in City', never taking the site as the company", () => {
+    expect(job("Acme Pay hiring Senior Product Manager in Bengaluru, Karnataka, India | LinkedIn", "https://www.linkedin.com/jobs/view/4012345/"))
+      .toMatchObject({ title: "Senior Product Manager", company: "Acme Pay", location: "Bengaluru, Karnataka", notAJob: null });
+    expect(job("(3) Senior Product Manager | Acme Pay | LinkedIn", "https://www.linkedin.com/jobs/search/?currentJobId=4012345"))
+      .toMatchObject({ title: "Senior Product Manager", company: "Acme Pay", notAJob: null });
+    // "hiring" in a title elsewhere is part of the title.
+    expect(job("Senior Hiring Manager at Acme Pay")).toMatchObject({ title: "Senior Hiring Manager", company: "Acme Pay" });
+  });
+  it("reads Naukri's 'Title - Company - experience - City'", () => {
+    expect(job("Senior Product Manager - Acme Pay - 5 to 8 years of experience - Bengaluru | Naukri.com", "https://www.naukri.com/job-listings-senior-product-manager-acme-pay-bengaluru-5-to-8-years-121225000123"))
+      .toMatchObject({ title: "Senior Product Manager", company: "Acme Pay", location: "Bengaluru", notAJob: null });
+    expect(job("Data Analyst - Kite Labs - 2-4 Yrs - Pune, Mumbai - Naukri.com")).toMatchObject({ title: "Data Analyst", company: "Kite Labs", location: "Pune, Mumbai" });
+  });
+  it("says when the link is a part of LinkedIn or Naukri that is not one job", () => {
+    expect(job("Inbox | Naukri.com", "https://www.naukri.com/mnjuser/inbox")).toMatchObject({ title: "", company: "", notAJob: "Naukri" });
+    expect(job("", "https://www.naukri.com/mnjuser/inbox")).toMatchObject({ notAJob: "Naukri" });
+    expect(job("Feed | LinkedIn", "https://www.linkedin.com/feed/")).toMatchObject({ title: "", notAJob: "LinkedIn" });
+    expect(job("Careers | Acme Pay", "https://careers.example.com/")).toMatchObject({ notAJob: null });
+  });
+  it("never takes a site's name alone as a title", () => {
+    expect(job("LinkedIn")).toMatchObject({ title: "", company: "" });
   });
 });
