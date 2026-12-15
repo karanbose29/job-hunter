@@ -23,6 +23,24 @@ export async function assessAction(formData: FormData) {
   await runAction(`/jobs/${jobId}`, "Fit check updated.", () => runAssessment(c, jobId));
 }
 
+/** Add the description a job was saved without (from the extension, say), then run the fit check on it. */
+export async function addDescriptionAction(formData: FormData) {
+  const c = await ctx();
+  const jobId = String(formData.get("job_id"));
+  const description = String(formData.get("description") ?? "").trim();
+  await runAction(`/jobs/${jobId}`, "Description saved and fit check updated.", async () => {
+    if (!description) throw new UserError("Paste the job description first.");
+    const found = await getJobWithApplication(c, jobId);
+    if (!found) throw new UserError("That job was not found.");
+    const j = found.job;
+    await updateJob(c, jobId, {
+      title: j.title, company: j.company, location: j.location ?? "", source_url: j.source_url ?? "",
+      compensation: j.compensation ?? "", description,
+    });
+    await runAssessment(c, jobId);
+  });
+}
+
 /** Save a request and return the exact text to copy. Called from the preparation panel. */
 export async function createRequestAction(jobId: string, factIds: string[], includeContact: boolean): Promise<{ ok: true; id: string; text: string } | { ok: false; error: string }> {
   const c = await ctx();

@@ -1,5 +1,5 @@
-// Shared by the background worker and the side panel. No page is read here except in
-// captureTab(), which runs only when the candidate clicks.
+// Shared by the background worker and the side panel. No page is read here except by
+// readPage(), which captureTab() runs only when the candidate clicks.
 
 export const BASES = { production: "https://job-hunter.tech", local: "http://localhost:3000" };
 
@@ -31,14 +31,51 @@ export function offLimits(url) {
 }
 
 /**
- * The tab's address, title and selected text. Chrome allows this only for a tab on which the
- * candidate clicked the toolbar icon or our right-click item ("activeTab"); otherwise it throws.
+ * Runs inside the page, on the candidate's click only: the address, the title, and the selected
+ * text or, with nothing selected, the job's description. The description comes from the
+ * page's own job listing data (schema.org JobPosting, which most job boards publish for search
+ * engines) or, failing that, from the description box of a known job board. Nothing else on
+ * the page is read. Self-contained: Chrome copies this function into the page on its own.
+ */
+export function readPage() {
+  const selected = String(getSelection() ?? "").trim();
+  const fromHtml = (html) => {
+    const lined = String(html).replace(/<(br|\/p|\/li|\/div|\/h[1-6]|\/ul|\/ol)\b[^>]*>/gi, "\n").replace(/<li\b[^>]*>/gi, "\n• ");
+    // An inert document: nothing in it loads or runs.
+    const text = new DOMParser().parseFromString(lined, "text/html").body.textContent ?? "";
+    return text.replace(/[ \t\u00a0]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
+  };
+  const fromData = () => {
+    const isPosting = (t) => t === "JobPosting" || (Array.isArray(t) && t.includes("JobPosting"));
+    const find = (d) => {
+      if (!d || typeof d !== "object") return null;
+      if (Array.isArray(d)) { for (const x of d) { const f = find(x); if (f) return f; } return null; }
+      if (isPosting(d["@type"]) && d.description) return d;
+      return find(d["@graph"]);
+    };
+    for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
+      try { const p = find(JSON.parse(s.textContent ?? "")); if (p) return fromHtml(p.description); } catch { /* not valid JSON: skip it */ }
+    }
+    return "";
+  };
+  const BOXES = ["#job-details", ".jobs-description__content", ".show-more-less-html__markup", "[class*='dang-inner-html']", "[class*='job-desc']"];
+  const fromBox = () => {
+    for (const sel of BOXES) {
+      const el = document.querySelector(sel);
+      const text = el && (el.innerText ?? el.textContent ?? "").trim();
+      if (text && text.length > 200) return text;
+    }
+    return "";
+  };
+  return { url: location.href, title: document.title, text: selected || fromData() || fromBox() };
+}
+
+/**
+ * The tab's address, title and description (see readPage). Chrome allows this only for a tab on
+ * which the candidate clicked the toolbar icon or our right-click item ("activeTab"); otherwise it throws.
  */
 export async function captureTab(tab) {
-  const [{ result }] = await chrome.scripting.executeScript({
-    target: { tabId: tab.id },
-    func: () => ({ url: location.href, title: document.title, text: String(getSelection() ?? "") }),
-  });
+  const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readPage });
   return result;
 }
 

@@ -116,7 +116,7 @@ async function Matches({ c, profile, queue, picked, automatic, ask, agentCanRun 
             <h2 id="by-hand" className="mr-auto">Prepare {byHand.job.title} at {byHand.job.company}</h2>
             <Link href="/hunt?view=matches" className="btn">Close</Link>
           </div>
-          <HandoffPanel key={byHand.job.id} jobId={byHand.job.id} company={byHand.job.company} facts={profile.data.facts.map((f) => ({ id: f.id, text: f.text }))} hasName={!!profile.data.full_name}
+          <HandoffPanel key={byHand.job.id} jobId={byHand.job.id} company={byHand.job.company} facts={profile.data.facts.map((f) => ({ id: f.id, kind: f.kind, text: f.text }))} hasName={!!profile.data.full_name}
             back={`/hunt?view=matches&job=${byHand.job.id}`} next={`/hunt?view=ready&job=${byHand.job.id}`} />
         </section>
       )}
@@ -249,7 +249,7 @@ async function Review({ c, profile, item, automatic, ask }: { c: Ctx; profile: P
           ) : (
             <details className="card">
               <summary className="cursor-pointer font-medium">No drafts yet. Prepare with your own AI app</summary>
-              <div className="mt-3"><HandoffPanel jobId={job.id} company={job.company} facts={profile.data.facts.map((f) => ({ id: f.id, text: f.text }))} hasName={!!profile.data.full_name} back={here} next={here} /></div>
+              <div className="mt-3"><HandoffPanel jobId={job.id} company={job.company} facts={profile.data.facts.map((f) => ({ id: f.id, kind: f.kind, text: f.text }))} hasName={!!profile.data.full_name} back={here} next={here} /></div>
             </details>
           ))}
       </section>
