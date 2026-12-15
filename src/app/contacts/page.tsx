@@ -2,13 +2,14 @@ import Link from "next/link";
 import { ContactFields } from "@/components/ContactFields";
 import { ContactsTable } from "@/components/contacts/ContactsTable";
 import { ImportContacts } from "@/components/contacts/ImportContacts";
+import { KeptMatches } from "@/components/contacts/KeptMatches";
 import { ReferralGraph } from "@/components/contacts/ReferralGraph";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireUser } from "@/lib/auth";
 import { pickFacts } from "@/lib/prep/drafts";
-import { listContacts } from "@/lib/services/crm";
+import { CONTACTS_MAX, listContacts } from "@/lib/services/crm";
 import { getApprovedProfile } from "@/lib/services/profile";
 import { companyParam, contactCounts, referralPaths, SOURCE_LABEL, targetCompanies, type AskProfile, type ImportSource } from "@/lib/services/referrals";
 import { removeImportedAction, saveContactAction } from "./actions";
@@ -53,6 +54,7 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
           <p className="hint">Only you see your contacts, and Job Hunter never messages anyone.</p>
         </div>
         <Flash ok={sp.ok} err={sp.err} />
+        {!importing && <KeptMatches targets={targets.map(({ key, name }) => ({ key, name }))} userId={user.id} />}
         {empty && importing && (
           <div className="card max-w-3xl"><ol className="list-decimal pl-5 space-y-1" aria-label="How referrals work">
             <li>Import your contacts, or add people one at a time.</li>
@@ -62,7 +64,7 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
         )}
         {importing && (
           <div className="max-w-3xl space-y-3">
-            <ImportContacts targets={targets.map(({ key, name }) => ({ key, name }))} />
+            <ImportContacts targets={targets.map(({ key, name }) => ({ key, name }))} userId={user.id} total={counts.total} max={CONTACTS_MAX} />
             {imported.map(([source, n]) => (
               <details key={source} className="text-sm">
                 <summary className="cursor-pointer">Remove contacts imported from {SOURCE_LABEL[source]} ({n.toLocaleString("en-IN")})</summary>

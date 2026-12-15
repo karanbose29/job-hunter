@@ -1,7 +1,8 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { importContactsAction } from "@/app/contacts/actions";
+import { forgetFile, keepFile, readKeptFile, type KeptFile } from "@/lib/kept-file";
 import { atTarget, ImportFileError, parseContactsFile, settleInferred, SOURCE_LABEL, type ParsedFile } from "@/lib/referrals";
 
 const MAX_MB = 20, MAX_PEOPLE = 20_000, PART = 1000;
@@ -9,7 +10,7 @@ type Which = "all" | "company" | "matched";
 const people = (n: number) => `${n.toLocaleString("en-IN")} ${n === 1 ? "person" : "people"}`;
 
 /** Read a contacts file in the browser, show what is in it, and import only the people chosen. */
-export function ImportContacts({ targets }: { targets: { key: string; name: string }[] }) {
+export function ImportContacts({ targets, userId, total, max }: { targets: { key: string; name: string }[]; userId: string; total: number; max: number }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<ParsedFile | null>(null);
@@ -18,6 +19,10 @@ export function ImportContacts({ targets }: { targets: { key: string; name: stri
   const [done, setDone] = useState<number | null>(null); // people sent so far, while importing
   const [reading, setReading] = useState<string | null>(null); // the name of the file being read
   const [over, setOver] = useState(false); // a file is being dragged over the box
+  const [keep, setKeep] = useState(true); // keep the file on this device, to find people when the search changes
+  const [kept, setKept] = useState<KeptFile | null>(null);
+  useEffect(() => { readKeptFile(userId).then(setKept, () => setKept(null)); }, [userId]);
+  const room = Math.max(0, max - total);
 
   const keys = new Set(targets.map((t) => t.key));
   const choices = file ? {
@@ -37,8 +42,10 @@ export function ImportContacts({ targets }: { targets: { key: string; name: stri
       if (parsed.rows.length > MAX_PEOPLE) { setProblem(`That file has ${people(parsed.rows.length)}. The most we can read is ${MAX_PEOPLE.toLocaleString("en-IN")}.`); return; }
       const rows = settleInferred(parsed.rows, targets);
       setFile({ ...parsed, rows });
-      // An address book is mostly people with no company, who cannot refer anyone.
-      setWhich(parsed.source === "linkedin_csv" || !rows.some((r) => r.company) ? "all" : "company");
+      // People with no company cannot refer anyone, and keeping only who is needed is kinder to them.
+      // ("Only people with a company" is offered only when some have none.)
+      const withCompany = rows.filter((r) => r.company).length;
+      setWhich(withCompany > 0 && withCompany < rows.length ? "company" : "all");
     } catch (e) {
       setProblem(e instanceof ImportFileError ? e.message : `We couldn't read "${f.name}". If it is a folder, open it and choose the connections file inside. Otherwise choose it again, or export it again.`);
     } finally {
@@ -49,7 +56,7 @@ export function ImportContacts({ targets }: { targets: { key: string; name: stri
   async function save() {
     if (!file || !choices) return;
     // People at matched companies first, so they are in if the list fills up.
-    const rows = [...choices[which]].sort((a, b) => Number(atTarget(b.company, keys)) - Number(atTarget(a.company, keys)));
+    const rows = [...choices[which]].sort((a, b) => Number(atTarget(b.company, keys)) - Number(atTarget(a.company, keys))).slice(0, room);
     const sum = { added: 0, filled: 0, unchanged: 0, noRoom: 0 };
     setProblem(null);
     for (let i = 0; i < rows.length; i += PART) {
@@ -61,6 +68,10 @@ export function ImportContacts({ targets }: { targets: { key: string; name: stri
     }
     const ok = [`${people(sum.added)} added.`, sum.filled > 0 && `${people(sum.filled)} updated.`, sum.unchanged > 0 && `${people(sum.unchanged)} already there.`, sum.noRoom > 0 && `${people(sum.noRoom)} left out because your list is full.`].filter(Boolean).join(" ");
     const untagged = which !== "company" && which !== "matched" && file.noCompanyColumn;
+    if (keep) {
+      const strip = ({ name, company, title, email, profile_url }: ParsedFile["rows"][number]) => ({ name, company, title, email, profile_url });
+      await keepFile(userId, { source: file.source, savedAt: new Date().toISOString(), rows: file.rows.filter((r) => r.company).map(strip) }).catch(() => undefined);
+    }
     router.push(`/contacts?${untagged ? "view=table&company=none&" : ""}ok=${encodeURIComponent(ok)}`);
     router.refresh();
   }
@@ -72,6 +83,12 @@ export function ImportContacts({ targets }: { targets: { key: string; name: stri
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
       onDrop={(e) => { e.preventDefault(); setOver(false); if (!busy) void read(e.dataTransfer.files[0]); }}>
       <h2 id="import-h">Import contacts</h2>
+      {kept && !file && (
+        <p className="text-sm m-0 flex flex-wrap items-center gap-x-2" role="status">
+          Kept on this device: your {SOURCE_LABEL[kept.source]} file, {people(kept.rows.length)} with a company, from {new Date(kept.savedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}.
+          <button type="button" className="btn-link p-0" onClick={() => { void forgetFile(userId).then(() => setKept(null)); }}>Forget it</button>
+        </p>
+      )}
       <p className="text-sm">Choose LinkedIn&apos;s connections file (Connections.csv or LinkedIn_Connections.csv), a Google Contacts CSV, or a .vcf file from your phone. The file is read in your browser. We save only names, companies, job titles, email addresses and LinkedIn links, for the people you choose. We never contact them.</p>
       <details className="text-sm">
         <summary className="cursor-pointer font-medium">How to get the file</summary>
@@ -102,8 +119,17 @@ export function ImportContacts({ targets }: { targets: { key: string; name: stri
               <label key={v} className="choice"><input type="radio" name="which" checked={which === v} onChange={() => setWhich(v)} /><span>{label} <span className="hint">({choices[v].length.toLocaleString("en-IN")})</span></span></label>
             ))}
           </fieldset>
+          {choices[which].length > room && (
+            <p className="notice notice-warn m-0">{room === 0
+              ? `Your list is full: you can keep ${max.toLocaleString("en-IN")} contacts. Remove some before importing more.`
+              : `You can keep ${max.toLocaleString("en-IN")} contacts, so ${people(room)} will be imported, people at companies you are looking at first.${keep ? " The rest stay in the file on this device, and we offer them when you look at their companies." : ""}`}</p>
+          )}
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={keep} onChange={(e) => setKeep(e.target.checked)} disabled={busy} />
+            <span>Keep the people with a company in this browser, on this device only, so we can offer the ones at companies you look at later. It is never uploaded; forget it here at any time.</span>
+          </label>
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>{busy ? "Importing…" : `Import ${people(choices[which].length)}`}</button>
+            <button type="button" className="btn btn-primary" disabled={busy || room === 0} onClick={save}>{busy ? "Importing…" : choices[which].length > room ? `Import ${room.toLocaleString("en-IN")} of ${people(choices[which].length)}` : `Import ${people(choices[which].length)}`}</button>
             <span className="hint" aria-live="polite">{busy && choices[which].length > PART ? `${done.toLocaleString("en-IN")} of ${choices[which].length.toLocaleString("en-IN")}` : ""}</span>
           </div>
         </>
