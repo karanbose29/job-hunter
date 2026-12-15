@@ -21,10 +21,17 @@ test("a visitor drops a CV and sees matched roles without an account", async ({ 
   await expect(page.getByText("Senior Product Manager, Product Analyst")).toBeVisible();
   await expect(page.getByRole("region", { name: "Matched roles" }).getByRole("listitem")).toHaveCount(matches.length);
   await expect(page.getByRole("link", { name: "Create Free Account" })).toHaveAttribute("href", "/login");
+  // Each role opens only after signing up, never the employer's site straight away.
+  const roleLinks = page.getByRole("region", { name: "Matched roles" }).getByRole("link");
+  await expect(roleLinks).toHaveCount(matches.length);
+  for (const href of await roleLinks.evaluateAll((as) => as.map((a) => a.getAttribute("href")))) expect(href).toBe("/login?from=preview");
   await expect(page.getByText("asha.rao@example.com")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Try another CV" }).click();
   await expect(page.getByRole("button", { name: "Choose your CV" })).toBeVisible();
+
+  await page.goto("/login?from=preview");
+  await expect(page.getByText("Create a free account to open these jobs.")).toBeVisible();
 });
 
 test("signed-in candidates go straight to their dashboard", async ({ page }) => {

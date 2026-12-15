@@ -124,7 +124,8 @@ function Results({ result, heading, agentReady, hosted, again }: {
               <li key={m.id} className="card space-y-2">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h2><a href={m.external_url} target="_blank" rel="noopener noreferrer" className="hover:underline">{m.title}<span className="sr-only"> (opens the employer&apos;s site)</span></a></h2>
+                    {/* The employer's page opens only after signing up: the job is then in Jobs, ready to prepare. */}
+                    <h2><Link href="/login?from=preview" className="hover:underline">{m.title}<span className="sr-only"> (create a free account to open it)</span></Link></h2>
                     <p className="text-sm text-muted">{[m.company, m.location, BOARDS[m.ats] ? `on ${BOARDS[m.ats]}` : null].filter(Boolean).join(" · ")}</p>
                   </div>
                   <p className="preview-score"><span className="sr-only">Match score </span><strong>{m.score}</strong><span className="hint">/100</span></p>
