@@ -40,8 +40,13 @@ test("edit the draft profile in place, save it and approve it", async ({ page })
   await test.step("edit one role at a time: Cancel puts it back, Save keeps it", async () => {
     const editAnalyst = experience.getByRole("button", { name: "Edit Product Analyst, Northwind Retail, Mumbai" });
     await editAnalyst.click();
-    // Only this role opens: its heading line and its two lines.
-    await expect(experience.getByRole("textbox")).toHaveCount(3);
+    // Only this role opens: its title, company, city and dates as fields, and its two lines.
+    await expect(experience.getByLabel("Job title")).toHaveValue("Product Analyst");
+    await expect(experience.getByLabel("Company")).toHaveValue("Northwind Retail");
+    await expect(experience.getByLabel("City (optional)")).toHaveValue("Mumbai");
+    await expect(experience.getByLabel("From")).toHaveValue("Jul 2017");
+    await expect(experience.getByLabel("To", { exact: true })).toHaveValue("Dec 2020");
+    await expect(experience.getByRole("textbox")).toHaveCount(7);
     await expect(experience.getByRole("button", { name: /^Edit (Product|Senior)/ })).toHaveCount(0);
     await experience.getByRole("button", { name: /Remove: Built SQL dashboards/ }).click();
     await experience.getByRole("button", { name: "Cancel" }).click();
@@ -322,9 +327,77 @@ test("lines not under a role get a role of their own", async ({ page }) => {
   await page.getByRole("button", { name: "Go to it" }).filter({ hasText: "Go to it" }).last().click();
   await expect(experience.getByText("These lines are not under a role.")).toBeVisible();
   await experience.getByRole("button", { name: "Add the role they belong to" }).click();
-  await page.keyboard.type("Partner, Example Search Fund, Pune, Jan 2024 - Present");
+  await expect(experience.getByLabel("Job title")).toBeFocused();
+  await page.keyboard.type("Partner");
+  await experience.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(experience.getByRole("alert")).toHaveText("Add the company.");
+  await expect(experience.getByLabel("Company")).toBeFocused();
+  await page.keyboard.type("Example Search Fund");
+  await experience.getByLabel("City (optional)").fill("Pune");
+  await experience.getByLabel("From").fill("january 2024");
   await experience.getByRole("button", { name: "Save", exact: true }).click();
   await expect(experience.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
   await expect(experience.getByRole("button", { name: "Edit Partner, Example Search Fund, Pune" })).toBeFocused();
   await expect(page.getByText("Some experience lines are not under a role.")).toHaveCount(0);
+});
+
+test("a CV with each role on three lines reads as separate roles and education entries, and a draft can be discarded", async ({ page }) => {
+  await signIn(page, await newUser());
+  await page.goto("/profile");
+  // Invented, in the layout of a real CV: title, then "Employer | City", then dates; two roles have no lines.
+  const cv = ["Asha Rao", "Operations leader", "Delhi | asha.rao@example.com", "", "Experience",
+    "Head of Operations", "Example Apparel Ltd | Delhi, India", "Nov 2018 - Present", "• Built the team from 3 to 150 people",
+    "Plant Operations", "Example Power S.A. | Athens, Greece", "May 2008 - Jul 2008",
+    "Sales & Marketing", "Example Travels Limited | Agra, India", "Sep 2004 - Apr 2006", "",
+    "Education", "Example Business School, Singapore", "Master of Business Administration (MBA), Finance", "Example University", "Bachelors in Engineering (B.E), Production (2006 - 2010)", "2012 - 2013",
+    "", "Skills", "Operations, Hiring"].join("\n");
+  await page.getByLabel(/CV file/).setInputFiles({ name: "cv.txt", mimeType: "text/plain", buffer: Buffer.from(cv) });
+  await page.getByRole("button", { name: "Upload and read CV" }).click();
+  const experience = page.getByRole("region", { name: "Experience" });
+  await expect.poll(() => experience.getByRole("button", { name: /^Edit / }).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")))).toEqual([
+    "Edit Head of Operations, Example Apparel Ltd, Delhi, India", "Edit Plant Operations, Example Power S.A., Athens, Greece", "Edit Sales & Marketing, Example Travels Limited, Agra, India",
+  ]);
+  await expect(experience.getByText("May 2008 to Jul 2008")).toBeVisible();
+  const education = page.getByRole("region", { name: "Education and certifications" });
+  await expect(education.getByText("2012 to 2013")).toBeVisible();
+  await expect(education.getByText("2006 to 2010")).toBeVisible();
+
+  await test.step("change a role's dates in its fields; a wrong date is refused", async () => {
+    await experience.getByRole("button", { name: "Edit Plant Operations, Example Power S.A., Athens, Greece" }).click();
+    await experience.getByLabel("To", { exact: true }).fill("summer");
+    await experience.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(experience.getByRole("alert")).toContainText("Write when you left like Dec 2010");
+    await expect(experience.getByLabel("To", { exact: true })).toBeFocused();
+    await experience.getByLabel("To", { exact: true }).fill("aug 2008");
+    await experience.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(experience.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+    await expect(experience.getByText("May 2008 to Aug 2008")).toBeVisible();
+    await expect(experience.getByRole("button", { name: "Edit Plant Operations, Example Power S.A., Athens, Greece" })).toBeFocused();
+    await page.reload();
+    await expect(experience.getByText("May 2008 to Aug 2008")).toBeVisible();
+    await expect(experience.getByRole("button", { name: /^Edit / })).toHaveCount(3);
+  });
+
+  await test.step("education entries are edited as fields", async () => {
+    await education.getByRole("button", { name: "Edit education" }).click();
+    await expect(education.getByLabel("School, college or university").first()).toHaveValue("Example Business School, Singapore");
+    await expect(education.getByLabel("Degree, course or certificate").first()).toHaveValue("Master of Business Administration (MBA), Finance");
+    await expect(education.getByLabel("From").first()).toHaveValue("2012");
+    await education.getByLabel("To").first().fill("2014");
+    await education.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(education.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+    await expect(education.getByText("2012 to 2014")).toBeVisible();
+    await expect(education.getByText("2006 to 2010")).toBeVisible();
+  });
+
+  await test.step("discard the draft", async () => {
+    await page.getByRole("button", { name: "Discard this draft" }).click();
+    await expect(page.getByRole("button", { name: "Discard draft" })).toBeFocused();
+    await page.getByRole("button", { name: "Keep it" }).click();
+    await expect(page.getByRole("button", { name: "Discard this draft" })).toBeFocused();
+    await page.getByRole("button", { name: "Discard this draft" }).click();
+    await page.getByRole("button", { name: "Discard draft" }).click();
+    await expect(page.getByText("Draft discarded.")).toBeVisible();
+    await expect(page.getByLabel(/CV file/)).toBeAttached();
+  });
 });
