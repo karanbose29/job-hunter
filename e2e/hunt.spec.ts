@@ -201,3 +201,16 @@ test("a match like an earlier package offers to adapt it, or to start fresh", as
   expect(sent.at(-1)).toMatchObject({ donorApplicationId: app.id });
   await expect(page.getByRole("article", { name: "Head of Onboarding" })).toContainText("adapted from your Beta Pay package");
 });
+
+test("each card on Jobs shows its fit check, with strengths and gaps on request", async ({ page }) => {
+  const { u } = await candidate(["Head of Onboarding"]);
+  await signIn(page, u);
+  await page.goto("/sources");
+  const card = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Head of Onboarding" }) });
+  const fit = card.getByTestId("card-fit");
+  await expect(fit).toContainText(/Fit check: \d+% (Strong|Partial|Low) match · \d+ of \d+ requirements shown in your profile/);
+  await expect(fit.getByRole("heading", { name: /Strengths with evidence/ })).toBeHidden();
+  await fit.getByText("See strengths and gaps").click();
+  await expect(fit.getByRole("heading", { name: /Strengths with evidence \(\d+\)/, level: 4 })).toBeVisible();
+  await expect(fit).toContainText(FACT);
+});

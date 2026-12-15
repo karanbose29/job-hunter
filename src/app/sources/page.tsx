@@ -15,6 +15,8 @@ import { hasRoles, rolePhrases, rolesFor } from "@/lib/fit/match";
 import { deliverForMe, deliveryDue, fillCatalogIfStale, lastDelivery } from "@/lib/services/catalog";
 import { anonClient } from "@/lib/supabase/anon";
 import { getApprovedProfile } from "@/lib/services/profile";
+import { assessFit, fitScore } from "@/lib/fit/assess";
+import { FitDetails, fitTone } from "@/components/FitDetails";
 import { addSourceAction, checkSourceAction, dismissAction, followChannelAction, removeSourceAction, saveFoundAction } from "./actions";
 
 export const metadata = { title: "Jobs · Job Hunter" };
@@ -150,7 +152,7 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
           ) : <p className="card hint">Jobs that match your profile will appear here.</p>
         ) : (
           <ul className="space-y-2">
-            {feed.rows.map((f) => <FoundRow key={f.id} f={f} source={f.source_id ? bySource.get(f.source_id) : undefined} back={here} />)}
+            {feed.rows.map((f) => <FoundRow key={f.id} f={f} source={f.source_id ? bySource.get(f.source_id) : undefined} back={here} profile={profile} />)}
           </ul>
         )}
         <Pager path="/sources" param="page" older={feed.older} newer={feed.newer} current={sp} label="Jobs for you" />
@@ -242,7 +244,13 @@ function SourceRow({ s, roles, profileSince }: { s: JobSource; roles: string; pr
   );
 }
 
-function FoundRow({ f, source, back }: { f: FoundJob; source?: JobSource; back: string }) {
+function FoundRow({ f, source, back, profile }: { f: FoundJob; source?: JobSource; back: string; profile: Awaited<ReturnType<typeof getApprovedProfile>> }) {
+  // The same fit check a saved job gets, worked out here and not stored: plain wording comparison, no AI.
+  const fit = profile ? assessFit(profile.data, profile.preferences, {
+    title: f.title, company: f.company, location: f.location,
+    description: f.catalog_jobs?.details || [f.department, f.summary].filter(Boolean).join("\n"),
+  }) : null;
+  const score = fit ? fitScore(fit) : null;
   const credit = channelByUrl(source?.feed_url);
   const facts = [f.location, f.workplace ? WORKPLACE[f.workplace] : "", f.employment_type, f.department, f.compensation].filter(Boolean);
   return (
@@ -256,6 +264,17 @@ function FoundRow({ f, source, back }: { f: FoundJob; source?: JobSource; back: 
         <p className="text-sm"><span className="text-ok font-medium">Your skills it asks for:</span> {f.match.skills.slice(0, 6).join(", ")}{f.match.skills.length > 6 ? ` +${f.match.skills.length - 6} more` : ""}</p>
       )}
       {f.match && <MatchLine m={f.match} />}
+      {fit && (
+        <div className="text-sm space-y-1" data-testid="card-fit">
+          <p className="m-0">
+            <span className="text-secondary">Fit check: </span>
+            {score
+              ? <><span className={`font-semibold ${fitTone(score.percent)}`}>{score.percent}%</span> <span className="font-semibold">{score.label}</span><span className="hint"> · {score.matched} of {score.checked} requirements shown in your profile</span></>
+              : <span className="hint">No requirements could be checked in this posting.</span>}
+          </p>
+          {score && <FitDetails result={fit} level={4} />}
+        </div>
+      )}
       {f.summary && <p className="text-sm hint line-clamp-3">{f.summary}</p>}
       {f.gone_at && <p className="text-sm notice notice-warn">{source?.feed_url ? "No longer in this feed since" : "No longer listed on the board since"} {date(f.gone_at)}.</p>}
       <div className="flex flex-wrap items-center gap-2">

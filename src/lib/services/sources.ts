@@ -25,6 +25,8 @@ export type FoundJob = {
   published_at: string | null; first_seen_at: string; last_seen_at: string; gone_at: string | null;
   dismissed_at: string | null; saved_job_id: string | null;
   match: Match | null; match_level: MatchLevel | null; match_profile_version: string | null;
+  /** The catalog's full text of the posting, when it came from the catalog (listFound only). */
+  catalog_jobs?: { details: string } | null;
 };
 
 const addInput = z.object({
@@ -194,7 +196,8 @@ export async function listFound(ctx: Ctx, filter: FeedFilter, cursor?: string, d
   const term = (filter.q ?? "").replace(/[^\p{L}\p{N} +#.&/-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
   const search = term ? ["title", "company", "location", "department"].map((c) => `${c}.ilike.${JSON.stringify(`%${term}%`)}`).join(",") : null;
   return keysetPage<FoundJob>("first_seen_at", FEED_PAGE, cursor, dir, ({ or, ascending, limit }) => {
-    let q = ctx.supabase.from("found_jobs").select("*").eq("user_id", ctx.userId);
+    // With the catalog's full text, for the fit check on each card.
+    let q = ctx.supabase.from("found_jobs").select("*, catalog_jobs(details)").eq("user_id", ctx.userId);
     const show = filter.show ?? "open";
     if (show === "open") q = q.is("dismissed_at", null).is("gone_at", null).is("saved_job_id", null);
     if (show === "saved") q = q.not("saved_job_id", "is", null);

@@ -21,6 +21,7 @@ import { ASKING, contactsAt } from "@/lib/services/referrals";
 import { getApprovedProfile } from "@/lib/services/profile";
 import { OUTCOME_LABEL, STAGE_LABEL } from "@/lib/services/types";
 import { ASSESSMENT_METHOD, fitScore } from "@/lib/fit/assess";
+import { FitDetails, fitTone } from "@/components/FitDetails";
 import { addNoteAction, followedUpAction, nextActionAction, roundAction } from "@/app/track/actions";
 import { addDescriptionAction, assessAction } from "./actions";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -110,37 +111,13 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
         <div className="space-y-3 text-sm">
           {score ? (
             <p className="m-0" data-testid="fit-score">
-              <span className={`text-2xl font-semibold ${score.percent >= 70 ? "text-ok" : score.percent >= 40 ? "" : "text-warn"}`}>{score.percent}%</span>
+              <span className={`text-2xl font-semibold ${fitTone(score.percent)}`}>{score.percent}%</span>
               {" "}<span className="font-semibold">{score.label}</span>
             </p>
           ) : <p className="m-0 font-semibold">No requirements could be checked.</p>}
           {score && <p className="m-0 text-secondary">{score.matched} of {score.checked} requirements shown in your profile.</p>}
           {assessment.result.stretch.is_stretch && <p className="notice notice-warn">{assessment.result.stretch.note}</p>}
-          <details className="space-y-3">
-            <summary className="link cursor-pointer">See strengths and gaps</summary>
-            <div className="pt-2">
-              <h3 className="font-semibold text-ok">Strengths with evidence ({assessment.result.strengths.length})</h3>
-              <ul className="list-disc pl-5 space-y-1">
-                {assessment.result.strengths.map((s, i) => (
-                  <li key={i}>{s.requirement}<br /><span className="hint">Evidence: {s.evidence.map((e) => e.text).join(" | ")}</span></li>
-                ))}
-              </ul>
-            </div>
-            <div>
-              <h3 className="font-semibold text-warn">Gaps ({assessment.result.gaps.length})</h3>
-              <ul className="list-disc pl-5 space-y-1">
-                {assessment.result.gaps.map((g, i) => <li key={i}>{g.requirement}<br /><span className="hint">{g.note}</span></li>)}
-              </ul>
-            </div>
-            {assessment.result.unknowns.length > 0 && (
-              <div>
-                <h3 className="font-semibold">Unknown</h3>
-                <ul className="list-disc pl-5 space-y-1">
-                  {assessment.result.unknowns.map((u, i) => <li key={i}><strong>{u.topic}:</strong> {u.note}</li>)}
-                </ul>
-              </div>
-            )}
-          </details>
+          <FitDetails result={assessment.result} />
           <p className="hint">Compares the wording of this description with your approved facts. It is not a prediction of whether you will be hired.</p>
         </div>
       )}
@@ -178,7 +155,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
         <Link href={tabHref("overview") + "#fit"} className="summary-strip-cell">
           <span className="hint block">Fit check</span>
           {score ? (
-            <span className="font-semibold"><span className={score.percent >= 70 ? "text-ok" : score.percent >= 40 ? "" : "text-warn"}>{score.percent}%</span> {score.label}</span>
+            <span className="font-semibold"><span className={fitTone(score.percent)}>{score.percent}%</span> {score.label}</span>
           ) : <span className="font-semibold">{assessment ? "Nothing to check" : "Not checked yet"}</span>}
         </Link>
         {app ? (
