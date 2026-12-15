@@ -203,6 +203,7 @@ test("a match like an earlier package offers to adapt it, or to start fresh", as
 });
 
 test("each card on Jobs shows its fit check, with strengths and gaps on request", async ({ page }) => {
+  test.skip(env.JOB_SOURCES_ENABLED !== "1", "Needs the job list turned on (JOB_SOURCES_ENABLED=1 in .env.local).");
   const { u } = await candidate(["Head of Onboarding"]);
   await signIn(page, u);
   await page.goto("/sources");
