@@ -39,6 +39,7 @@ export type Role = { title: string; where: string; dates: string };
 export type RoleGroup<F extends Pick<Fact, "kind" | "text">> = { head: F[]; role: Role | null; lines: F[] };
 
 const DATES_ONLY = new RegExp(`^\\s*(?:${MONTH})?${YEAR}(?:\\s*(?:-|–|—|to)\\s*(?:(?:${MONTH})?${YEAR}|present|now|current))?\\s*$`, "i");
+export const isDatesLine = (t: string) => DATES_ONLY.test(t);
 const fmtDates = (d: string) => d.replace(/\s*(?:-|–|—)\s*/, " to ").replace(/present|current/i, "now");
 const tidy = (t: string) => t.replace(/^[\s,|]+|[\s,|–—-]+$/g, "");
 const pipeless = (t: string) => t.split("|").map((x) => x.trim()).filter(Boolean).join(", ");
@@ -83,33 +84,36 @@ export function describeRole(texts: string[]): Role {
  * - "Title" then "Employer | City Jan 2021 - Present";
  * - "Title" then "Employer | City" then "Jan 2021 - Present";
  * - "Title Jan 2021 - Present" then "Employer | City";
- * - "Title Jan 2021 - Present" then "Employer", or the employer first, when one line names a job.
+ * - "Title Jan 2021 - Present" then "Employer", or the employer first, when one line names a job;
+ * - "Title" then "Employer | City", then one line about the employer, then the dates.
  * Projects have a heading of their own, with no dates.
- * Returns the index ranges [start, end] of each heading, in order.
+ * Returns the lines of each heading, in order. A line about the employer inside one is not part of it.
  */
-function findHeads(texts: string[]): [number, number][] {
-  const heads: [number, number][] = [];
+function findHeads(texts: string[]): number[][] {
+  const heads: number[][] = [];
   let floor = 0; // lines before this belong to an earlier heading
   const free = (j: number) => j >= floor && j < texts.length && heady(texts[j]) && !RANGE.test(texts[j]);
   for (let i = 0; i < texts.length; i++) {
     const t = texts[i];
     const m = t.match(RANGE);
     if (t === PROJECTS_HEADING) {
-      heads.push([i, i]);
+      heads.push([i]);
       floor = i + 1;
       continue;
     }
     if (!m || m.index === undefined || t.length > 120) continue;
     const rest = tidy(t.slice(0, m.index) + " " + t.slice(m.index + m[0].length));
-    let head: [number, number] | null = null;
-    if (!t.includes("|") && isRoleLine(t)) head = [i, i];
+    let head: number[] | null = null;
+    if (!t.includes("|") && isRoleLine(t)) head = [i];
     else if (!rest) {
       // Dates on their own line: the heading is the line or two above.
-      if (free(i - 1) && texts[i - 1].includes("|")) head = free(i - 2) && !texts[i - 2].includes("|") ? [i - 2, i] : [i - 1, i];
+      const about = i - 1 >= floor && !texts[i - 1].includes("|") && (!heady(texts[i - 1]) || texts[i - 1].trim().split(/\s+/).length > 6);
+      if (free(i - 1) && texts[i - 1].includes("|")) head = free(i - 2) && !texts[i - 2].includes("|") ? [i - 2, i - 1, i] : [i - 1, i];
+      else if (about && free(i - 2) && texts[i - 2].includes("|")) head = free(i - 3) && !texts[i - 3].includes("|") ? [i - 3, i - 2, i] : [i - 2, i];
       else if (free(i - 1)) head = [i - 1, i];
     } else if (rest.includes("|")) {
       // "Employer | City dates": the title is usually the line above.
-      head = free(i - 1) && !texts[i - 1].includes("|") ? [i - 1, i] : [i, i];
+      head = free(i - 1) && !texts[i - 1].includes("|") ? [i - 1, i] : [i];
     } else if (free(i + 1) && texts[i + 1].includes("|") && heady(rest)) {
       // "Title dates" followed by "Employer | City".
       head = [i, i + 1];
@@ -119,8 +123,8 @@ function findHeads(texts: string[]): [number, number][] {
     }
     if (head) {
       heads.push(head);
-      floor = head[1] + 1;
-      i = head[1];
+      floor = head[head.length - 1] + 1;
+      i = head[head.length - 1];
     }
   }
   return heads;
@@ -130,19 +134,18 @@ function findHeads(texts: string[]): [number, number][] {
 export function groupExperience<F extends Pick<Fact, "kind" | "text">>(facts: F[]): RoleGroup<F>[] {
   const xs = facts.filter((f) => sectionOf(f.kind) === "experience");
   const heads = findHeads(xs.map((f) => f.text));
+  const headOf = new Map(heads.flatMap((h, n) => h.map((i) => [i, n] as const)));
   const out: RoleGroup<F>[] = [];
-  let h = 0;
   for (let i = 0; i < xs.length; i++) {
-    if (h < heads.length && heads[h][0] === i) {
-      const head = xs.slice(i, heads[h][1] + 1);
-      out.push({ head, role: describeRole(head.map((f) => f.text)), lines: [] });
-      i = heads[h][1];
-      h++;
-    } else {
+    const n = headOf.get(i);
+    if (n !== undefined && heads[n][0] === i) out.push({ head: [xs[i]], role: null, lines: [] });
+    else if (n !== undefined) out[out.length - 1].head.push(xs[i]);
+    else {
       if (out.length === 0) out.push({ head: [], role: null, lines: [] });
       out[out.length - 1].lines.push(xs[i]);
     }
   }
+  for (const g of out) if (g.head.length) g.role = describeRole(g.head.map((f) => f.text));
   return out;
 }
 

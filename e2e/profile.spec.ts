@@ -44,9 +44,12 @@ test("edit the draft profile in place, save it and approve it", async ({ page })
     await expect(experience.getByLabel("Job title")).toHaveValue("Product Analyst");
     await expect(experience.getByLabel("Company")).toHaveValue("Northwind Retail");
     await expect(experience.getByLabel("City (optional)")).toHaveValue("Mumbai");
-    await expect(experience.getByLabel("From")).toHaveValue("Jul 2017");
-    await expect(experience.getByLabel("To", { exact: true })).toHaveValue("Dec 2020");
-    await expect(experience.getByRole("textbox")).toHaveCount(7);
+    await expect(experience.getByLabel("From month")).toHaveValue("Jul");
+    await expect(experience.getByLabel("From year")).toHaveValue("2017");
+    await expect(experience.getByLabel("To month")).toHaveValue("Dec");
+    await expect(experience.getByLabel("To year")).toHaveValue("2020");
+    await expect(experience.getByLabel("I work here now")).not.toBeChecked();
+    await expect(experience.getByRole("textbox")).toHaveCount(5);
     await expect(experience.getByRole("button", { name: /^Edit (Product|Senior)/ })).toHaveCount(0);
     await experience.getByRole("button", { name: /Remove: Built SQL dashboards/ }).click();
     await experience.getByRole("button", { name: "Cancel" }).click();
@@ -334,7 +337,13 @@ test("lines not under a role get a role of their own", async ({ page }) => {
   await expect(experience.getByLabel("Company")).toBeFocused();
   await page.keyboard.type("Example Search Fund");
   await experience.getByLabel("City (optional)").fill("Pune");
-  await experience.getByLabel("From").fill("january 2024");
+  await experience.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(experience.getByRole("alert")).toHaveText("Choose the year you started.");
+  await expect(experience.getByLabel("From year")).toBeFocused();
+  await experience.getByLabel("From month").selectOption("Jan");
+  await experience.getByLabel("From year").selectOption("2024");
+  await experience.getByLabel("I work here now").check();
+  await expect(experience.getByLabel("To year")).toBeDisabled();
   await experience.getByRole("button", { name: "Save", exact: true }).click();
   await expect(experience.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
   await expect(experience.getByRole("button", { name: "Edit Partner, Example Search Fund, Pune" })).toBeFocused();
@@ -347,6 +356,10 @@ test("a CV with each role on three lines reads as separate roles and education e
   // Invented, in the layout of a real CV: title, then "Employer | City", then dates; two roles have no lines.
   const cv = ["Asha Rao", "Operations leader", "Delhi | asha.rao@example.com", "", "Experience",
     "Head of Operations", "Example Apparel Ltd | Delhi, India", "Nov 2018 - Present", "• Built the team from 3 to 150 people",
+    "Advisor", "Example Advisory | Delhi, India", "Advised two founders on sourcing",
+    "Global Director - Merchandising & Product", "Example Academies | Delhi, India",
+    "Example Academies is a social enterprise running low-cost schools in the K12 space.", "Feb 2017 – Mar 2019",
+    "• Responsible for end-to-end sourcing",
     "Plant Operations", "Example Power S.A. | Athens, Greece", "May 2008 - Jul 2008",
     "Sales & Marketing", "Example Travels Limited | Agra, India", "Sep 2004 - Apr 2006", "",
     "Education", "Example Business School, Singapore", "Master of Business Administration (MBA), Finance", "Example University", "Bachelors in Engineering (B.E), Production (2006 - 2010)", "2012 - 2013",
@@ -355,35 +368,61 @@ test("a CV with each role on three lines reads as separate roles and education e
   await page.getByRole("button", { name: "Upload and read CV" }).click();
   const experience = page.getByRole("region", { name: "Experience" });
   await expect.poll(() => experience.getByRole("button", { name: /^Edit / }).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")))).toEqual([
-    "Edit Head of Operations, Example Apparel Ltd, Delhi, India", "Edit Plant Operations, Example Power S.A., Athens, Greece", "Edit Sales & Marketing, Example Travels Limited, Agra, India",
+    "Edit Head of Operations, Example Apparel Ltd, Delhi, India", "Edit Global Director - Merchandising & Product, Example Academies, Delhi, India", "Edit Plant Operations, Example Power S.A., Athens, Greece", "Edit Sales & Marketing, Example Travels Limited, Agra, India",
   ]);
   await expect(experience.getByText("May 2008 to Jul 2008")).toBeVisible();
+  // The line about the employer, between its company and its dates, stays under that role.
+  await expect(experience.getByRole("listitem").filter({ hasText: "Example Academies is a social enterprise" })).toBeVisible();
   const education = page.getByRole("region", { name: "Education and certifications" });
   await expect(education.getByText("2012 to 2013")).toBeVisible();
   await expect(education.getByText("2006 to 2010")).toBeVisible();
 
   await test.step("change a role's dates in its fields; a wrong date is refused", async () => {
     await experience.getByRole("button", { name: "Edit Plant Operations, Example Power S.A., Athens, Greece" }).click();
-    await experience.getByLabel("To", { exact: true }).fill("summer");
+    await experience.getByLabel("To year").selectOption("2007");
     await experience.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(experience.getByRole("alert")).toContainText("Write when you left like Dec 2010");
-    await expect(experience.getByLabel("To", { exact: true })).toBeFocused();
-    await experience.getByLabel("To", { exact: true }).fill("aug 2008");
+    await expect(experience.getByRole("alert")).toHaveText("The end date is before the start date.");
+    await expect(experience.getByLabel("To year")).toBeFocused();
+    await experience.getByLabel("To month").selectOption("Aug");
+    await experience.getByLabel("To year").selectOption("2008");
     await experience.getByRole("button", { name: "Save", exact: true }).click();
     await expect(experience.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
     await expect(experience.getByText("May 2008 to Aug 2008")).toBeVisible();
     await expect(experience.getByRole("button", { name: "Edit Plant Operations, Example Power S.A., Athens, Greece" })).toBeFocused();
     await page.reload();
     await expect(experience.getByText("May 2008 to Aug 2008")).toBeVisible();
-    await expect(experience.getByRole("button", { name: /^Edit / })).toHaveCount(3);
+    await expect(experience.getByRole("button", { name: /^Edit / })).toHaveCount(4);
+  });
+
+  await test.step("(+) starts a new role from a line the reader put under another role", async () => {
+    await experience.getByRole("button", { name: "Edit Head of Operations, Example Apparel Ltd, Delhi, India" }).click();
+    await experience.getByRole("button", { name: "Start a new role here: Advisor" }).click();
+    await expect(experience.getByRole("status").filter({ hasText: "A new role starts from that line." })).toBeVisible();
+    await expect(experience.getByLabel("Job title")).toHaveValue("Advisor");
+    await expect(experience.getByLabel("Company")).toHaveValue("Example Advisory");
+    await expect(experience.getByLabel("City (optional)")).toHaveValue("Delhi, India");
+    await expect(experience.getByRole("textbox", { name: "What you did" })).toHaveCount(1);
+    await experience.getByLabel("From year").selectOption("2020");
+    await experience.getByLabel("To year").selectOption("2021");
+    await experience.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(experience.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+    await expect(experience.getByText("2020 to 2021")).toBeVisible();
+    await page.reload();
+    await expect(experience.getByRole("button", { name: /^Edit / })).toHaveCount(5);
+    await expect(experience.getByRole("button", { name: "Edit Advisor, Example Advisory, Delhi, India" })).toBeVisible();
+    await expect(experience.getByRole("listitem").filter({ hasText: "Advised two founders on sourcing" })).toBeVisible();
   });
 
   await test.step("education entries are edited as fields", async () => {
     await education.getByRole("button", { name: "Edit education" }).click();
     await expect(education.getByLabel("School, college or university").first()).toHaveValue("Example Business School, Singapore");
     await expect(education.getByLabel("Degree, course or certificate").first()).toHaveValue("Master of Business Administration (MBA), Finance");
-    await expect(education.getByLabel("From").first()).toHaveValue("2012");
-    await education.getByLabel("To").first().fill("2014");
+    await expect(education.getByLabel("From year").first()).toHaveValue("2012");
+    await expect(education.getByLabel("From month").first()).toHaveValue("");
+    await education.getByLabel("To year").first().selectOption("2011");
+    await education.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(education.getByRole("alert")).toHaveText("The end year is before the start year.");
+    await education.getByLabel("To year").first().selectOption("2014");
     await education.getByRole("button", { name: "Save", exact: true }).click();
     await expect(education.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
     await expect(education.getByText("2012 to 2014")).toBeVisible();
