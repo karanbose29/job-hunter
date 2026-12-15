@@ -60,8 +60,8 @@ test("a candidate imports LinkedIn connections and drafts a referral request", a
   // A phone export: the company comes from the work address, and people with none are left out.
   await page.getByRole("link", { name: "Import contacts" }).click();
   await page.getByLabel("Contacts file").setInputFiles({ name: "contacts.vcf", mimeType: "text/vcard", buffer: Buffer.from("BEGIN:VCARD\nVERSION:3.0\nFN:Asha Rao\nEMAIL:asha@nowhere.com\nEND:VCARD\nBEGIN:VCARD\nVERSION:3.0\nFN:Mum\nEMAIL:mum@gmail.com\nEND:VCARD\n") });
-  // Asha's work address puts her at Nowhere Inc, a company being looked at, so only she is chosen.
-  await expect(page.getByLabel("Only people at companies you are looking at now")).toBeChecked();
+  // Asha's work address puts her at Nowhere Inc, a company being looked at, so only she comes in.
+  await expect(page.getByText("1 person works at companies you are looking at.")).toBeVisible();
   await page.getByRole("button", { name: "Import 1 person" }).click();
   await expect(page.getByText("1 person added.")).toBeVisible();
   await expect(page.getByRole("button", { name: /Nowhere Inc/ })).toBeVisible();
@@ -77,7 +77,7 @@ test("Choose a file opens the file picker, a file can be dropped, and a folder o
   await card.getByText("Choose a file", { exact: true }).click();
   await (await chooser).setFiles({ name: "LinkedIn_Connections.csv", mimeType: "text/csv", buffer: Buffer.from(`${NOTES}First Name,Last Name,URL,Email Address,Company,Position,Connected On\nPriya,Nair,https://www.linkedin.com/in/priya-nair,,Kite Labs,PM,12 Nov 2024\n`) });
   await expect(card.getByText(/LinkedIn: 1 person/)).toBeVisible();
-  await expect(card.getByRole("button", { name: "Import 1 person" })).toBeVisible();
+  await expect(card.getByText("None of them work at companies you are looking at yet.")).toBeVisible();
 
   // An empty file, as a folder named like a zip arrives.
   await page.getByLabel("Contacts file").setInputFiles({ name: "Basic_LinkedInDataExport.zip", mimeType: "application/zip", buffer: Buffer.from("") });
@@ -91,7 +91,7 @@ test("Choose a file opens the file picker, a file can be dropped, and a folder o
   });
   await card.dispatchEvent("dragover", { dataTransfer: data });
   await card.dispatchEvent("drop", { dataTransfer: data });
-  await expect(card.getByRole("button", { name: "Import 1 person" })).toBeVisible();
+  await expect(card.getByText(/Phone or vCard: 1 person/)).toBeVisible();
   await expect(card.getByRole("alert")).toHaveCount(0);
 });
 
@@ -106,9 +106,10 @@ test("the file kept on this device offers people at companies the candidate look
   await page.goto("/contacts");
   await page.getByLabel("Contacts file").setInputFiles({ name: "LinkedIn_Connections.csv", mimeType: "text/csv", buffer: Buffer.from(`${NOTES}First Name,Last Name,URL,Email Address,Company,Position,Connected On\nPriya,Nair,https://www.linkedin.com/in/priya-nair,,Kite Labs,PM,12 Nov 2024\nRahul,Mehta,https://www.linkedin.com/in/rahulm,,Nowhere Co,Engineer,01 Jan 2023\nAsha,Rao,https://www.linkedin.com/in/asha-rao,,,,01 Jan 2023\n`) });
   // People with a company are chosen at first.
-  // People at companies the candidate looks at are chosen at first; the rest stay in the kept file.
-  await expect(page.getByRole("radio", { name: /Only people at companies you are looking at now/ })).toBeChecked();
-  await expect(page.getByLabel(/Keep the people with a company in this browser/)).toBeChecked();
+  // Only people at companies the candidate looks at come in; there is nothing to choose. The rest stay in the kept file.
+  await expect(page.getByRole("radio")).toHaveCount(0);
+  await expect(page.getByText("1 person works at companies you are looking at.")).toBeVisible();
+  await expect(page.getByLabel(/Remember my other contacts on this device/)).toBeChecked();
   await page.getByRole("button", { name: "Import 1 person" }).click();
   await expect(page.getByText("1 person added.")).toBeVisible();
   await expect(page.getByRole("heading", { name: /you know at companies you are looking at/ })).toHaveCount(0);
@@ -145,13 +146,23 @@ test("the import warns before the 2,000 limit and imports only what fits", async
   const u = await newUser();
   const client = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, { auth: { persistSession: false } });
   const { data } = await client.auth.signInWithPassword(u);
+  for (const company of ["Kite Labs", "Nowhere Co"]) expect((await client.rpc("add_job", { p_title: "PM", p_company: company, p_location: null, p_source_url: null, p_compensation: null, p_description: "", p_request_id: crypto.randomUUID() })).error).toBeNull();
   expect((await client.from("contacts").insert(Array.from({ length: 1999 }, (_, i) => ({ user_id: data.user!.id, name: `Person ${i}`, company: "Somewhere" })))).error).toBeNull();
   await signIn(page, u);
   await page.goto("/contacts?import=1");
   await page.getByLabel("Contacts file").setInputFiles({ name: "contacts.vcf", mimeType: "text/vcard", buffer: Buffer.from("BEGIN:VCARD\nVERSION:3.0\nFN:Asha Rao\nORG:Kite Labs\nEND:VCARD\nBEGIN:VCARD\nVERSION:3.0\nFN:Ravi Iyer\nORG:Nowhere Co\nEND:VCARD\n") });
-  // Everyone has a company, so Everyone is the choice made.
-  await expect(page.getByRole("radio", { name: /Everyone/ })).toBeChecked();
   await expect(page.getByText("You can keep 2,000 contacts, so 1 person will be imported")).toBeVisible();
   await page.getByRole("button", { name: "Import 1 of 2 people" }).click();
   await expect(page.getByText("1 person added.")).toBeVisible();
+});
+
+test("a file with nobody at the companies being looked at is kept for later", async ({ page }) => {
+  await signIn(page, await newUser());
+  await page.goto("/contacts");
+  await page.getByLabel("Contacts file").setInputFiles({ name: "LinkedIn_Connections.csv", mimeType: "text/csv", buffer: Buffer.from(`${NOTES}First Name,Last Name,URL,Email Address,Company,Position,Connected On\nPriya,Nair,https://www.linkedin.com/in/priya-nair,,Kite Labs,PM,12 Nov 2024\n`) });
+  await expect(page.getByText("None of them work at companies you are looking at yet.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Import/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Keep for later" }).click();
+  await expect(page.getByText(/Kept on this device. When you save a job/)).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Kept on this device: your LinkedIn file, 1 person with a company" })).toBeVisible();
 });
