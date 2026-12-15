@@ -39,13 +39,17 @@ export default async function SharePage({ searchParams }: PageProps<"/share">) {
       ) : (
         <form action={addJobAction} className="card space-y-3">
           <input type="hidden" name="request_id" value={randomUUID()} />
-          <p className="hint text-sm">Check the title and company, then save. {shared.description ? "" : "You can add the description later from the job page."}</p>
+          {shared.notAJob ? (
+            <p className="notice notice-warn m-0" role="status">This page does not look like a job on {shared.notAJob}. Open the job itself, then send it again. Or fill in the job here.</p>
+          ) : (
+            <p className="hint text-sm">{shared.title && shared.company ? "Filled in from the page's title. Check it, then save." : "Check the title and company, then save."} {shared.description ? "" : "You can add the description later from the job page."}</p>
+          )}
           <div><label htmlFor="title" className="label">Job title *</label><input id="title" name="title" required maxLength={300} defaultValue={shared.title} className="input w-full" /></div>
-          <div><label htmlFor="company" className="label">Company *</label><input id="company" name="company" required maxLength={300} defaultValue={shared.company} className="input w-full" autoFocus={!shared.company} /></div>
-          <div><label htmlFor="location" className="label">Location</label><input id="location" name="location" maxLength={300} className="input w-full" placeholder="Bengaluru (Hybrid)" /></div>
+          <div><label htmlFor="company" className="label">Company *</label><input id="company" name="company" required maxLength={300} defaultValue={shared.company} className="input w-full" autoFocus={!!shared.title && !shared.company} /></div>
+          <div><label htmlFor="location" className="label">Location</label><input id="location" name="location" maxLength={300} defaultValue={shared.location} className="input w-full" placeholder="Bengaluru (Hybrid)" /></div>
           <div>
             <label htmlFor="source_url" className="label">Link</label>
-            <input id="source_url" name="source_url" type="url" defaultValue={shared.source_url} className="input w-full" />
+            <input id="source_url" name="source_url" type="url" defaultValue={shared.notAJob ? "" : shared.source_url} className="input w-full" />
             <p className="hint text-sm">Saved as a reference only. Job Hunter does not open or read the page.</p>
           </div>
           {shared.description && (

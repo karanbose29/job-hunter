@@ -3,7 +3,11 @@
  * other app, or a browser): usually a line of text and a link. We use only what the candidate
  * shared, never the page behind the link. Returns best guesses for the candidate to check.
  */
-export type Shared = { title: string; company: string; source_url: string; description: string };
+export type Shared = {
+  title: string; company: string; location: string; source_url: string; description: string;
+  /** The link is to a part of a job site that is not one job, such as an inbox or a search. */
+  notAJob: string | null;
+};
 
 /** Text longer than this, shared with a title, is the posting itself (selected on the page), not a line naming the job. */
 const DESCRIPTION_FROM = 300;
@@ -24,13 +28,34 @@ function safeUrl(raw: string): string {
   }
 }
 
-/** Title and company from the usual share wordings; blank when they cannot be told apart. */
-function titleAndCompany(line: string): { title: string; company: string } {
-  // Browser tab titles may start with an unread count, or (Greenhouse) with "Job Application for".
-  const t = clean(line.replace(/^\(\d+\+?\)\s*/, "").replace(/^Job application for\s+/i, "").replace(/\s*(?:on|via)\s+(?:LinkedIn|Naukri(?:\.com)?|Indeed|Instahyre|Foundit|Glassdoor)\b.*$/i, ""));
-  if (!t) return { title: "", company: "" };
+const SITES = String.raw`LinkedIn|Naukri(?:\.com)?|Indeed(?:\.com)?|Instahyre|Foundit(?:\.in)?|Glassdoor|iimjobs(?:\.com)?|Wellfound|Cutshort|Hirist(?:\.tech)?`;
+/** "5 to 8 years of experience", "5-8 Yrs": a part of a job site's tab title that is not the title, company or city. */
+const EXPERIENCE = /\b\d+\s*(?:-|to)\s*\d+\s*(?:yrs?|years?)\b|\byears? of experience\b|\bfresher\b/i;
+
+/** Title, company and city from the usual share wordings and tab titles; blank when they cannot be told apart. */
+function titleAndCompany(line: string): { title: string; company: string; location: string } {
+  // Browser tab titles may start with an unread count, or (Greenhouse) with "Job Application for",
+  // and end with the site's name, which is never the employer.
+  const linkedin = /[-|–—]\s*LinkedIn\s*$/i.test(line.trim());
+  const t = clean(line.replace(/^\(\d+\+?\)\s*/, "").replace(/^Job application for\s+/i, "")
+    .replace(new RegExp(String.raw`\s*(?:on|via)\s+(?:${SITES})\b.*$`, "i"), "")
+    .replace(new RegExp(String.raw`\s*[-|–—]\s*(?:${SITES})\s*$`, "i"), ""));
+  if (!t || new RegExp(String.raw`^(?:${SITES})$`, "i").test(t)) return { title: "", company: "", location: "" };
+  const where = (s?: string) => clean((s ?? "").replace(/,\s*India$/i, ""));
+  // LinkedIn's tab title: "Acme Pay hiring Senior Product Manager in Bengaluru, Karnataka, India | LinkedIn"
+  const h = linkedin ? t.match(/^(.+?) hiring (?:an? )?(.+?)(?: in (.+))?$/i) : null;
+  if (h && !/\bis$/i.test(h[1])) return { company: clean(h[1]), title: clean(h[2]), location: where(h[3]) };
+  // Naukri: "Senior Product Manager - Acme Pay - 5 to 8 years of experience - Bengaluru"
+  const parts = t.split(/\s+[-|–—]\s+/);
+  const exp = parts.findIndex((x) => EXPERIENCE.test(x));
+  if (parts.length >= 3 && exp >= 2) return { title: clean(parts[0]), company: clean(parts[1]), location: where(parts.slice(exp + 1).join(", ")) };
+  return { ...titleAndCompanyOnly(t), location: "" };
+}
+
+function titleAndCompanyOnly(t: string): { title: string; company: string } {
+  let m: RegExpMatchArray | null;
   // "Check out this job at Acme Pay: Product Manager"
-  let m = t.match(/\bjob (?:at|with) (.+?)\s*:\s*(.+)$/i);
+  m = t.match(/\bjob (?:at|with) (.+?)\s*:\s*(.+)$/i);
   if (m) return { company: clean(m[1]), title: clean(m[2]) };
   // "Acme Pay is hiring a Product Manager" / "Acme Pay is hiring: Product Manager"
   m = t.match(/^(.+?) is hiring(?: for)?(?: an?)?\s*:?\s+(.+)$/i);
@@ -52,13 +77,30 @@ export function readShared(p: { title?: string; text?: string; url?: string }): 
   const description = title.trim() && text.length > DESCRIPTION_FROM ? text.trim() : "";
   const words = [description ? "" : text, title].map((s) => s.replace(new RegExp(URL_RE, "gi"), " ")).map((s) => s.split(/\n+/).map(clean).filter(Boolean));
   const lines = [...words[0], ...words[1]];
-  let best = { title: "", company: "" };
+  let best = { title: "", company: "", location: "" };
   for (const line of lines) {
     const g = titleAndCompany(line);
     if (g.title && g.company) { best = g; break; }
     if (!best.title && g.title) best = g;
   }
-  return { title: best.title.slice(0, 300), company: best.company.slice(0, 300), source_url, description };
+  const notAJob = notJobPage(source_url);
+  if (notAJob) return { title: "", company: "", location: "", source_url, description, notAJob };
+  return { title: best.title.slice(0, 300), company: best.company.slice(0, 300), location: best.location.slice(0, 300), source_url, description, notAJob };
+}
+
+/**
+ * For LinkedIn and Naukri, whose job pages have a known form: the site's name when the link is to
+ * something else (an inbox, a feed, a search), so the candidate can open the job and send it again.
+ */
+export function notJobPage(url: string): string | null {
+  let u: URL;
+  try { u = new URL(url); } catch { return null; }
+  const host = u.hostname.replace(/^www\./, "");
+  if (host === "linkedin.com" || host.endsWith(".linkedin.com")) {
+    return /^\/jobs\/view\//.test(u.pathname) || u.searchParams.has("currentJobId") ? null : "LinkedIn";
+  }
+  if (host === "naukri.com" || host.endsWith(".naukri.com")) return /job-listings-/.test(u.pathname) ? null : "Naukri";
+  return null;
 }
 
 /**

@@ -17,6 +17,20 @@ test("a job shared to Job Hunter is saved in one tap", async ({ page }) => {
   await expect(page.getByText("Acme Pay").first()).toBeVisible();
 });
 
+test("a page sent from a LinkedIn job is filled in from its tab title; an inbox is turned back", async ({ page }) => {
+  await signIn(page, await newUser());
+  await page.goto("/share?" + new URLSearchParams({ title: "Acme Pay hiring Senior Product Manager in Bengaluru, Karnataka, India | LinkedIn", text: "", url: "https://www.linkedin.com/jobs/view/4012345/" }));
+  await expect(page.getByText("Filled in from the page's title. Check it, then save.")).toBeVisible();
+  await expect(page.getByLabel("Job title *")).toHaveValue("Senior Product Manager");
+  await expect(page.getByLabel("Company *")).toHaveValue("Acme Pay");
+  await expect(page.getByLabel("Location")).toHaveValue("Bengaluru, Karnataka");
+
+  await page.goto("/share?" + new URLSearchParams({ title: "", text: "", url: "https://www.naukri.com/mnjuser/inbox" }));
+  await expect(page.getByRole("status")).toHaveText("This page does not look like a job on Naukri. Open the job itself, then send it again. Or fill in the job here.");
+  await expect(page.getByLabel("Job title *")).toHaveValue("");
+  await expect(page.getByLabel("Link")).toHaveValue("");
+});
+
 test("a job shared while signed out comes back after signing in", async ({ page }) => {
   const user = await newUser();
   await page.goto(shared);
