@@ -60,7 +60,8 @@ test("a candidate imports LinkedIn connections and drafts a referral request", a
   // A phone export: the company comes from the work address, and people with none are left out.
   await page.getByRole("link", { name: "Import contacts" }).click();
   await page.getByLabel("Contacts file").setInputFiles({ name: "contacts.vcf", mimeType: "text/vcard", buffer: Buffer.from("BEGIN:VCARD\nVERSION:3.0\nFN:Asha Rao\nEMAIL:asha@nowhere.com\nEND:VCARD\nBEGIN:VCARD\nVERSION:3.0\nFN:Mum\nEMAIL:mum@gmail.com\nEND:VCARD\n") });
-  await expect(page.getByLabel("Only people with a company")).toBeChecked();
+  // Asha's work address puts her at Nowhere Inc, a company being looked at, so only she is chosen.
+  await expect(page.getByLabel("Only people at companies you are looking at now")).toBeChecked();
   await page.getByRole("button", { name: "Import 1 person" }).click();
   await expect(page.getByText("1 person added.")).toBeVisible();
   await expect(page.getByRole("button", { name: /Nowhere Inc/ })).toBeVisible();
@@ -105,8 +106,8 @@ test("the file kept on this device offers people at companies the candidate look
   await page.goto("/contacts");
   await page.getByLabel("Contacts file").setInputFiles({ name: "LinkedIn_Connections.csv", mimeType: "text/csv", buffer: Buffer.from(`${NOTES}First Name,Last Name,URL,Email Address,Company,Position,Connected On\nPriya,Nair,https://www.linkedin.com/in/priya-nair,,Kite Labs,PM,12 Nov 2024\nRahul,Mehta,https://www.linkedin.com/in/rahulm,,Nowhere Co,Engineer,01 Jan 2023\nAsha,Rao,https://www.linkedin.com/in/asha-rao,,,,01 Jan 2023\n`) });
   // People with a company are chosen at first.
-  await expect(page.getByRole("radio", { name: /Only people with a company/ })).toBeChecked();
-  await page.getByRole("radio", { name: /Only people at companies you are looking at now/ }).check();
+  // People at companies the candidate looks at are chosen at first; the rest stay in the kept file.
+  await expect(page.getByRole("radio", { name: /Only people at companies you are looking at now/ })).toBeChecked();
   await expect(page.getByLabel(/Keep the people with a company in this browser/)).toBeChecked();
   await page.getByRole("button", { name: "Import 1 person" }).click();
   await expect(page.getByText("1 person added.")).toBeVisible();
