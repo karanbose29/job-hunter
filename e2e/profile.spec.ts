@@ -33,22 +33,60 @@ test("edit the draft profile in place, save it and approve it", async ({ page })
     await expect(page.getByRole("heading", { level: 2 }).filter({ hasText: /^(What you are looking for|Skills|Experience)$/ }))
       .toHaveText(["What you are looking for", "Skills", "Experience"]);
     await expect(experience.getByText("Senior Product Manager", { exact: true })).toBeVisible();
-    await expect(experience.getByText("Lumen Payments, Bengaluru")).toBeVisible();
+    await expect(experience.getByText("Lumen Payments, Bengaluru", { exact: true })).toBeVisible();
     await expect(experience.getByText("Jan 2021 to now")).toBeVisible();
   });
 
-  await test.step("remove a line, undo, remove again, add a line", async () => {
-    await page.getByRole("button", { name: "Edit experience" }).click();
+  await test.step("edit one role at a time: Cancel puts it back, Save keeps it", async () => {
+    const editAnalyst = experience.getByRole("button", { name: "Edit Product Analyst, Northwind Retail, Mumbai" });
+    await editAnalyst.click();
+    // Only this role opens: its heading line and its two lines.
+    await expect(experience.getByRole("textbox")).toHaveCount(3);
+    await expect(experience.getByRole("button", { name: /^Edit (Product|Senior)/ })).toHaveCount(0);
+    await experience.getByRole("button", { name: /Remove: Built SQL dashboards/ }).click();
+    await experience.getByRole("button", { name: "Cancel" }).click();
+    await expect(editAnalyst).toBeFocused();
+    await expect(experience.getByText("Built SQL dashboards in Looker for category managers")).toBeVisible();
+    await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+
+    await editAnalyst.click();
     await experience.getByRole("button", { name: /Remove: Built SQL dashboards/ }).click();
     await experience.getByRole("button", { name: "Undo" }).click();
     await expect(experience.getByRole("button", { name: /Remove: Built SQL dashboards/ })).toBeVisible();
     await experience.getByRole("button", { name: /Remove: Built SQL dashboards/ }).click();
-    await experience.getByRole("button", { name: "Add a line" }).last().click();
+    await experience.getByRole("button", { name: "Add a line" }).click();
     await page.keyboard.type("Wrote the weekly category report");
-    await experience.getByRole("button", { name: "Done" }).click();
-    await expect(page.getByRole("button", { name: "Edit experience" })).toBeFocused();
+    await experience.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(experience.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+    await expect(editAnalyst).toBeFocused();
     await expect(experience.getByText("Built SQL dashboards")).toHaveCount(0);
-    await expect(page.getByText("Unsaved changes")).toBeVisible();
+    await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+  });
+
+  await test.step("move a role to the top, with the buttons; it stays after a reload", async () => {
+    await experience.getByRole("button", { name: "Move roles" }).click();
+    await experience.getByRole("button", { name: "Move Product Analyst, Northwind Retail, Mumbai up" }).click();
+    await expect(experience.getByRole("status").filter({ hasText: "Moved Product Analyst, Northwind Retail, Mumbai up, to place 1 of 2." })).toBeAttached();
+    await expect(experience.getByRole("button", { name: "Move Product Analyst, Northwind Retail, Mumbai down" })).toBeFocused();
+    await experience.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(experience.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+    await expect.poll(() => experience.getByRole("button", { name: /^Edit (Product|Senior)/ }).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label"))))
+      .toEqual(["Edit Product Analyst, Northwind Retail, Mumbai", "Edit Senior Product Manager, Lumen Payments, Bengaluru"]);
+    await page.reload();
+    await expect.poll(() => experience.getByRole("button", { name: /^Edit (Product|Senior)/ }).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label"))))
+      .toEqual(["Edit Product Analyst, Northwind Retail, Mumbai", "Edit Senior Product Manager, Lumen Payments, Bengaluru"]);
+    await expect(experience.getByText("Wrote the weekly category report")).toBeVisible();
+    await expect(experience.getByText("Built SQL dashboards")).toHaveCount(0);
+
+    // Dragging moves too; Cancel puts the order back.
+    await experience.getByRole("button", { name: "Move roles" }).click();
+    const rows = experience.getByRole("list", { name: "Roles in order" }).getByRole("listitem");
+    await rows.nth(1).dragTo(rows.nth(0));
+    await expect(rows.nth(0)).toContainText("Senior Product Manager");
+    await experience.getByRole("button", { name: "Cancel" }).click();
+    await expect(experience.getByRole("button", { name: "Move roles" })).toBeFocused();
+    await expect.poll(() => experience.getByRole("button", { name: /^Edit (Product|Senior)/ }).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label"))))
+      .toEqual(["Edit Product Analyst, Northwind Retail, Mumbai", "Edit Senior Product Manager, Lumen Payments, Bengaluru"]);
   });
 
   await test.step("edit preferences and save the draft", async () => {
@@ -258,4 +296,23 @@ test("improve an approved CV, check the changes, save and download it", async ({
   const experience = page.getByRole("region", { name: "Experience" });
   await expect(experience.getByText("Jan 2021 to Dec 2023")).toBeVisible();
   await expect(experience.getByText("Jan 2024 to now")).toBeVisible();
+});
+
+test("lines not under a role get a role of their own", async ({ page }) => {
+  await signIn(page, await newUser());
+  await page.goto("/profile");
+  const cv = ["Asha Rao", "Product Manager", "Pune | asha.rao@example.com", "", "Experience",
+    "Partner, search fund work on the side",
+    "Product Manager, Lumen Payments, Pune, Jan 2021 - Present", "Owned the onboarding roadmap"].join("\n");
+  await page.getByLabel(/CV file/).setInputFiles({ name: "cv.txt", mimeType: "text/plain", buffer: Buffer.from(cv) });
+  await page.getByRole("button", { name: "Upload and read CV" }).click();
+  const experience = page.getByRole("region", { name: "Experience" });
+  await page.getByRole("button", { name: "Go to it" }).filter({ hasText: "Go to it" }).last().click();
+  await expect(experience.getByText("These lines are not under a role.")).toBeVisible();
+  await experience.getByRole("button", { name: "Add the role they belong to" }).click();
+  await page.keyboard.type("Partner, Example Search Fund, Pune, Jan 2024 - Present");
+  await experience.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(experience.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+  await expect(experience.getByRole("button", { name: "Edit Partner, Example Search Fund, Pune" })).toBeFocused();
+  await expect(page.getByText("Some experience lines are not under a role.")).toHaveCount(0);
 });

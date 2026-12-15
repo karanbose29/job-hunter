@@ -112,6 +112,15 @@ export async function applyImprovementAction(input: unknown, choice: unknown): P
   return changeInPlace(() => applyImprovement(c, input, choice));
 }
 
+/** Save the draft from one section's Save button, without leaving the page. */
+export async function saveDraftQuietAction(formData: FormData): Promise<{ error?: string }> {
+  const c = await ctx();
+  return changeInPlace(async () => {
+    const { data, prefs } = readForm(formData);
+    await saveDraft(c, data, prefs);
+  });
+}
+
 export async function saveDraftAction(formData: FormData) {
   const c = await ctx();
   const intent = String(formData.get("intent") ?? "save");

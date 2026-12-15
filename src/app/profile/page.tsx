@@ -16,7 +16,7 @@ import { getProfileState } from "@/lib/services/profile";
 import { currentRole, matchedPostings, missingKeywords } from "@/lib/services/cv-improve";
 import { currentEngine, getHostedQuota } from "@/lib/services/hunt";
 import { sourcesEnabled } from "@/lib/services/sources";
-import { manualDraftAction, saveDraftAction, uploadCvAction } from "./actions";
+import { manualDraftAction, saveDraftAction, saveDraftQuietAction, uploadCvAction } from "./actions";
 
 function ReplaceCv({ on, hasApproved }: { on: "draft" | "approved"; hasApproved: boolean }) {
   return (
@@ -53,6 +53,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
           data={draft.data} prefs={draft.preferences} warnings={draft.warnings} version={draft.version}
           fromCv={!!draft.source_cv_id} hasApproved={!!approved}
           action={saveDraftAction}
+          quietSave={saveDraftQuietAction}
           replaceCv={<ReplaceCv on="draft" hasApproved={!!approved} />}
         />
       </section>
