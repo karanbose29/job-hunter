@@ -19,3 +19,14 @@ test("only the pressed button says Working", async ({ page }) => {
   await expect(page.locator("main").getByRole("button", { name: "Working…" })).toHaveCount(1);
   await expect(page.locator("main").getByRole("button", { name: "Sign in", exact: true })).toBeDisabled();
 });
+
+test("the sign-in page leads with Google and drops the header's Sign in link", async ({ page }) => {
+  await page.goto("/login");
+  await expect(page.getByRole("heading", { name: "Sign in to Job Hunter" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Sign in" })).toHaveCount(0);
+  const google = page.getByRole("button", { name: "Continue with Google" });
+  await expect(google.locator("svg")).toHaveCount(1);
+  // Google comes before the email form.
+  const [g, email] = await Promise.all([google.boundingBox(), page.getByLabel("Email").boundingBox()]);
+  expect(g!.y).toBeLessThan(email!.y);
+});
