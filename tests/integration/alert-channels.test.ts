@@ -38,7 +38,7 @@ const rewind = (id: string) => admin.from("job_sources").update({ last_checked_a
 async function withProfile(): Promise<U> {
   const u = await makeUser();
   await startManualDraft(u);
-  await saveDraft(u, profileDataSchema.parse({ full_name: "Synthetic Candidate", headline: "Product Manager", location: "Bengaluru", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "Product manager for payments, 2018 to 2026" }] }), preferencesSchema.parse({ locations: "Bengaluru" }));
+  await saveDraft(u, profileDataSchema.parse({ full_name: "Synthetic Candidate", headline: "Product Manager", location: "Bengaluru", skills: ["SQL"], facts: [{ id: "F1", kind: "experience", text: "Product manager for payments, 2018 to 2026" }] }), preferencesSchema.parse({ desired_roles: "Product Manager", locations: "Bengaluru" }));
   await approveDraft(u);
   return u;
 }

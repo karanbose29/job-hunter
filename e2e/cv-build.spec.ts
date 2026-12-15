@@ -72,6 +72,12 @@ test("a candidate with no CV answers five questions and downloads a Word CV", as
   await page.getByRole("button", { name: /things to check/ }).click(); // a drawer on a phone
   await expect(page.locator("#checks-drawer").getByText(/in your own words/)).toBeVisible();
   await page.locator("#checks-drawer").getByRole("button", { name: "Close" }).click();
+  // The questions have no city, so approval waits for one; the roles come from the job title.
+  await expect(page.getByRole("list", { name: "Your roles" })).toContainText("Senior product manager");
+  await page.getByRole("button", { name: "Approve profile" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Choose where you want to work." })).toBeVisible();
+  await page.getByLabel("Locations", { exact: true }).fill("Pune");
+  await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Approve profile" }).click();
   await expect(page).toHaveURL(/\/(track|sources)/);
 

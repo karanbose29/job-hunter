@@ -96,7 +96,8 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
   if (kept.length > 0 && skills.length === 0 && !warnings.some((w) => /skill/i.test(w))) {
     checks.push({ level: "warn", text: "No skills yet. Add your key skills.", sec: "skills", field: "skills" });
   }
-  if (!prefs.desired_roles.trim()) checks.push({ level: "info", text: "No roles chosen yet. They decide which jobs you see.", sec: "prefs", field: "desired_roles" });
+  if (!prefs.desired_roles.trim()) checks.push({ level: "block", text: "Choose the roles you want. They decide which jobs you see.", sec: "prefs", field: "desired_roles" });
+  if (!prefs.locations.trim()) checks.push({ level: "block", text: "Choose where you want to work.", sec: "prefs", field: "locations" });
   const toCheck = checks.filter((c) => c.level !== "info").length;
 
   // Warn before leaving with unsaved edits; a save or approval clears the flag first.
@@ -262,7 +263,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
 
           <section id="looking-for" className="profile-sheet pref-sheet scroll-mt-4" aria-labelledby="h-prefs">
             <SectionHead id="h-prefs" title="What you are looking for" />
-            <p className="hint m-0 mb-3">Choose from each list, or choose Other to type your own.</p>
+            <p className="hint m-0 mb-3">Roles and locations are required. Choose from each list, or choose Other to type your own.</p>
             <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(220px,1fr))]">
               {PREF_FIELDS.map((f) => (
                 <div key={f.key} className={f.key === "work_arrangement" || f.key === "notice_period" ? "" : "col-span-full"}>

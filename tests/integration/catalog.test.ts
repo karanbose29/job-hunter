@@ -135,9 +135,13 @@ describe("Jobs for you", () => {
     await deliverForMe(pm, { force: true });
     expect((await pm.supabase.from("catalog_deliveries").select("delivered_at").single()).data!.delivered_at).not.toBe(before);
 
-    // Without desired roles nothing is delivered.
+    // Without desired roles nothing is delivered. Approval now needs roles, so this is a profile
+    // approved before that rule: the draft is approved directly, as it was then.
     const none = await makeUser();
-    await approved(none, "");
+    await startManualDraft(none);
+    await saveDraft(none, profileDataSchema.parse({ full_name: "Synthetic Candidate", location: "Bengaluru", facts: [{ id: "F1", kind: "experience", text: "Product manager for payments, 2018 to 2026" }] }), preferencesSchema.parse({}));
+    const draftId = (await none.supabase.from("profile_versions").select("id").eq("status", "draft").single()).data!.id;
+    expect((await none.supabase.rpc("approve_profile_draft", { p_id: draftId })).error).toBeNull();
     await deliverForMe(none);
     expect(await ours(none)).toEqual([]);
 
