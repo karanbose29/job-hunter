@@ -78,6 +78,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         <div className="mt-5 space-y-4">
           <Flash ok={sp.ok} err={sp.err} />
           {next && <p className="notice">Sign in to save the job you shared.</p>}
+          {!next && sp.from === "preview" && <p className="notice">Create a free account to open these jobs. Then add your CV once more, and they appear in Jobs with new ones as they open.</p>}
           {providers.length > 0 && (
             <>
               <form action={signInWithProvider} className="space-y-2.5">
