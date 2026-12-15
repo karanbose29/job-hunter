@@ -1,9 +1,10 @@
-import { BASES, captureTab, getSite, matchPackage, offLimits, openShare } from "./lib.js";
+import { BASES, captureTab, getSite, isWebPage, matchPackage, offLimits, openShare } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 let site = "production";
 let data = null;
 let chosen = null;
+let matched = null; // { id, how } for the page in front, or null
 let request = 0;
 const base = () => BASES[site];
 
@@ -15,7 +16,7 @@ function el(tag, props = {}, ...children) {
 }
 
 function copyButton(text, what) {
-  const button = el("button", { type: "button", textContent: "Copy" });
+  const button = el("button", { type: "button", className: "small", textContent: "Copy" });
   button.setAttribute("aria-label", `Copy ${what}`);
   let timer;
   button.addEventListener("click", async () => {
@@ -32,8 +33,22 @@ function copyButton(text, what) {
   });
   return button;
 }
-const copyItem = (tag, heading, text) =>
-  el(tag, { className: "item" }, el("div", { className: "row" }, el("h2", { textContent: heading }), copyButton(text, heading)), el("p", { className: "text", textContent: text, tabIndex: 0 }));
+/** One copyable line: its heading, the first lines of its text (all of it on request), and Copy. */
+function copyItem(tag, heading, text) {
+  const body = el("p", { className: "text", textContent: text });
+  const parts = [el("h3", { textContent: heading }), body];
+  if (text.length > 90 || text.includes("\n")) {
+    const more = el("button", { type: "button", className: "more", textContent: "Show all" });
+    more.setAttribute("aria-label", `Show all of ${heading}`);
+    more.addEventListener("click", () => {
+      const full = body.classList.toggle("full");
+      more.textContent = full ? "Show less" : "Show all";
+      more.setAttribute("aria-label", `${full ? "Show less" : "Show all"} of ${heading}`);
+    });
+    parts.push(more);
+  }
+  return el(tag, { className: "item" }, el("div", { className: "item-text" }, ...parts), copyButton(text, heading));
+}
 const link = (text, path) => el("a", { textContent: text, href: base() + path, target: "_blank", rel: "noopener" });
 
 // ---------- save the current page ----------
@@ -43,6 +58,20 @@ const activeTab = async () => (await chrome.tabs.query({ active: true, currentWi
 function clipNote(text) {
   $("clip-note").textContent = text;
   $("clip-note").hidden = !text;
+}
+
+/** The card at the top: the page in front, as far as Chrome lets the panel see it. Nothing is read from the page itself. */
+async function showPage() {
+  const tab = await activeTab();
+  let title = "Open a job's page", site = "Then click the Job Hunter icon in the toolbar.", letter = "?";
+  if (tab?.url && isWebPage(tab.url)) {
+    const host = new URL(tab.url).hostname.replace(/^www\./, "");
+    if (offLimits(tab.url)) site = "This page is never read. Open a job's page instead.";
+    else { title = tab.title || host; site = host; letter = host[0]; }
+  }
+  $("page-title").textContent = title;
+  $("page-site").textContent = site;
+  $("page-letter").textContent = letter;
 }
 
 async function clip() {
@@ -71,6 +100,7 @@ function show(state, message = "") {
   $("status").textContent = message;
   $("status").hidden = !message;
   for (const id of ["signed-out", "empty", "ready"]) $(id).hidden = id !== state;
+  if (state !== "ready") $("ready-count").textContent = "";
   if (state !== "ready" && state !== "empty") $("answers").hidden = true;
 }
 
@@ -100,29 +130,59 @@ async function load(message = "") {
   data = res.body;
   renderAnswers();
   if (data.packages.length === 0) {
-    show("empty", [message, "Nothing is ready yet. Prepare a job on Hunt and it appears here."].filter(Boolean).join(" "));
+    show("empty", [message, "Nothing is ready yet. Here is how a job gets here:"].filter(Boolean).join(" "));
     return;
   }
   if (!data.packages.some((p) => p.id === chosen)) chosen = data.packages[0].id;
-  $("pick").replaceChildren(...data.packages.map((p) => el("option", { value: p.id, textContent: `${p.title}, ${p.company}` })));
+  $("ready-count").textContent = String(data.packages.length);
   show("ready", message);
-  renderPackage();
+  matched = null;
+  renderApps();
   await followTab();
 }
 
-function renderPackage() {
-  const p = data.packages.find((x) => x.id === chosen);
-  $("pick").value = chosen;
-  $("match").hidden = true;
+const chevron = () => {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("chevron");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", "m6 9 6 6 6-6");
+  svg.append(path);
+  return svg;
+};
+
+/** Every ready application as a card. The chosen one is open, with what can be copied from it. */
+function renderApps(focus = false) {
+  $("ready").replaceChildren(...data.packages.map((p) => {
+    const open = p.id === chosen;
+    const head = el("button", { type: "button", className: "app-head" },
+      el("span", { className: "app-name" }, el("strong", { textContent: p.title }), el("span", { textContent: p.company })));
+    head.setAttribute("aria-expanded", String(open));
+    if (matched?.id === p.id) head.append(el("span", { className: matched.how === "page" ? "chip" : "chip site", textContent: matched.how === "page" ? "This page" : "This site" }));
+    head.append(chevron());
+    head.addEventListener("click", () => { if (!open) { chosen = p.id; renderApps(true); } });
+    const card = el("li", { className: open ? "app open" : "app" }, head);
+    if (open) card.append(appBody(p));
+    return card;
+  }));
+  if (focus) $("ready").querySelector(".app.open .app-head")?.focus();
+}
+
+function appBody(p) {
   const review = `/hunt?view=ready&job=${p.id}`;
-  const links = el("div", { className: "links" }, ...p.documents.map((d) => link(`Download ${d.label}`, d.path)), link("Open in Job Hunter", review));
-  $("package").replaceChildren(
-    ...(p.cover_note ? [copyItem("div", "Tailored cover note", p.cover_note)] : []),
-    ...(p.tailored_summary ? [copyItem("div", "Tailored CV highlights", p.tailored_summary)] : []),
-    ...(p.drafts ? [el("p", { className: "note" }, `${p.drafts} ${p.drafts === 1 ? "draft needs" : "drafts need"} your approval before you can copy ${p.drafts === 1 ? "it" : "them"}. `, link("Review", review))]
-      : p.cover_note || p.tailored_summary ? [] : [el("p", { className: "note" }, "This application has nothing approved to copy yet. ", link("Prepare it", review))]),
-    links,
-  );
+  const parts = [];
+  // "This page" on the card says enough; the same site may be another job, so that gets a warning.
+  if (matched?.id === p.id && matched.how === "site") parts.push(el("p", { className: "note", textContent: "Chosen because it is on this site. Check it is the right job before copying." }));
+  if (p.cover_note) parts.push(copyItem("div", "Tailored cover note", p.cover_note));
+  if (p.tailored_summary) parts.push(copyItem("div", "Tailored CV highlights", p.tailored_summary));
+  if (p.drafts) parts.push(el("p", { className: "note" }, `${p.drafts} ${p.drafts === 1 ? "draft needs" : "drafts need"} your approval before you can copy ${p.drafts === 1 ? "it" : "them"}. `, link("Review", review)));
+  else if (!p.cover_note && !p.tailored_summary) parts.push(el("p", { className: "note" }, "This application has nothing approved to copy yet. ", link("Prepare it", review)));
+  parts.push(el("div", { className: "app-links" }, ...p.documents.map((d) => link(`Download ${d.label}`, d.path)), link("Open in Job Hunter", review)));
+  const applied = el("button", { type: "button", className: "small", textContent: "Mark as applied" });
+  applied.addEventListener("click", () => markApplied(p, applied));
+  parts.push(el("div", { className: "app-foot" }, el("p", { textContent: "Submitted the form yourself?" }), applied));
+  return el("div", { className: "app-body" }, ...parts);
 }
 
 function renderAnswers() {
@@ -133,29 +193,26 @@ function renderAnswers() {
   $("answers-note").hidden = !left;
 }
 
-/** Choose the package for the page in front, when Chrome lets us see its address. */
+/** Open the application for the page in front, when Chrome lets us see its address. */
 async function followTab() {
+  void showPage();
   if (!data?.packages.length) return;
   const match = matchPackage(data.packages, (await activeTab())?.url);
-  if (!match) { $("match").hidden = true; return; }
-  if (match.id !== chosen) {
-    chosen = match.id;
-    renderPackage();
-  }
-  $("match").textContent = match.how === "page" ? "Chosen to match the page you are on." : "Chosen because it is on this site. Check it is the right job before copying.";
-  $("match").hidden = false;
+  if (match?.id === matched?.id && match?.how === matched?.how && (!match || match.id === chosen)) return;
+  matched = match;
+  if (match) chosen = match.id;
+  renderApps();
 }
 
-async function markApplied() {
-  const p = data.packages.find((x) => x.id === chosen);
-  $("applied").disabled = true;
+async function markApplied(p, button) {
+  button.disabled = true;
   try {
     const res = await api("/api/extension/mark-applied", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jobId: p.id }) });
     await load(res.ok ? `${p.title}, ${p.company}: marked as applied. You can change it on Track.` : res.body?.error ?? "That did not save. Please try again.");
   } catch {
     show("ready", "That did not save. Check your connection and try again.");
   } finally {
-    $("applied").disabled = false;
+    button.disabled = false;
   }
 }
 
@@ -171,8 +228,11 @@ function switchSite(next) {
 
 $("clip").addEventListener("click", clip);
 $("refresh").addEventListener("click", () => load());
-$("applied").addEventListener("click", markApplied);
-$("pick").addEventListener("change", (e) => { chosen = e.target.value; renderPackage(); });
+$("settings-toggle").addEventListener("click", (e) => {
+  const open = $("settings").hidden;
+  $("settings").hidden = !open;
+  e.currentTarget.setAttribute("aria-expanded", String(open));
+});
 $("site").addEventListener("change", async (e) => {
   await chrome.storage.local.set({ site: e.target.value });
   await switchSite(e.target.value);
@@ -189,4 +249,5 @@ chrome.tabs.onUpdated.addListener((_, change, tab) => {
   else void followTab();
 });
 
+void showPage();
 await switchSite(await getSite());

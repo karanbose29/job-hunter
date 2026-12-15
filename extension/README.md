@@ -12,8 +12,8 @@ It needs Chrome 116 or later. After changing a file here, press the reload arrow
 
 ## Use it
 
-- **Save a job:** on the job's page, click the Job Hunter icon, then **Send Current Page to Hunt**. Or right-click the page and choose **Send job to Job Hunter**. The job's description goes with it (up to about 4,000 characters; fewer in Hindi and other non-Latin scripts). If the wrong text comes through, select the description first: what you select is sent instead. You check the details in Job Hunter before saving.
-- **Apply:** click the icon on the application page. If it is a Ready job's page, that application is chosen; otherwise choose it from the list. Copy what you need, submit the form, then press **Mark as Applied**.
+- **Save a job:** on the job's page, click the Job Hunter icon. The panel shows the page's title and site; press **Save to board**. Or right-click the page and choose **Send job to Job Hunter**. The job's description goes with it (up to about 4,000 characters; fewer in Hindi and other non-Latin scripts). If the wrong text comes through, select the description first: what you select is sent instead. You check the details in Job Hunter before saving.
+- **Apply:** click the icon on the application page. If it is a Ready job's page, that application opens, marked "This page"; otherwise open it from the list. Copy what you need, submit the form, then press **Mark as applied**.
 
 Click the icon once on each new page you want to save or have recognised: Chrome shows the extension nothing about a page until you do.
 
@@ -21,14 +21,14 @@ Only approved wording and verified answers appear. Drafts and unchecked answers 
 
 ## Local development
 
-Choose **Local Dev** at the bottom of the panel. Sign in at `http://localhost:3000`, not `http://127.0.0.1:3000`: Chrome keeps a separate sign-in for each address.
+Open the panel's settings (the gear, top right) and choose **Local Dev**. Sign in at `http://localhost:3000`, not `http://127.0.0.1:3000`: Chrome keeps a separate sign-in for each address.
 
 ## Limits kept on purpose
 
-- No content scripts, no access to all sites, nothing read in the background. Only when you click: the page's address, its title, and the text you selected or, with nothing selected, the job's description (from the job listing data the page publishes for search engines, or a known job board's description box). Nothing else on the page is read.
+- No content scripts, no access to all sites, nothing read in the background. The page's address and title are shown in the panel only for a tab where you clicked the icon (Chrome shows nothing else), and stay in the panel. Only when you press **Save to board** (or the right-click item) does it read the text you selected or, with nothing selected, the job's description (from the job listing data the page publishes for search engines, or a known job board's description box). Nothing else on the page is read.
 - ChatGPT, Claude and Gemini pages are never read.
 - It never fills in or submits a form.
 
 There is no build step. `lib.js` holds the shared helpers, `background.js` the toolbar icon and right-click item, and `sidepanel.*` the panel. `manifest.json` has a public `key` that keeps the extension's id the same on every computer; the server accepts only that id. Tests: `tests/unit/extension.test.ts`, `tests/integration/extension.test.ts`, `e2e/extension.spec.ts`.
 
-`background.js` opens the panel from the icon's click event instead of `openPanelOnActionClick: true`. With that setting Chrome opens the panel but does not let it see the page, so **Send Current Page to Hunt** could not work.
+`background.js` opens the panel from the icon's click event instead of `openPanelOnActionClick: true`. With that setting Chrome opens the panel but does not let it see the page, so **Save to board** could not work.

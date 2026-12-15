@@ -46,7 +46,7 @@ export default async function SharePage({ searchParams }: PageProps<"/share">) {
           )}
           <div><label htmlFor="title" className="label">Job title *</label><input id="title" name="title" required maxLength={300} defaultValue={shared.title} className="input w-full" /></div>
           <div><label htmlFor="company" className="label">Company *</label><input id="company" name="company" required maxLength={300} defaultValue={shared.company} className="input w-full" autoFocus={!!shared.title && !shared.company} /></div>
-          <div><label htmlFor="location" className="label">Location</label><input id="location" name="location" maxLength={300} defaultValue={shared.location} className="input w-full" placeholder="Bengaluru (Hybrid)" /></div>
+          <div><label htmlFor="location" className="label">Location</label><input id="location" name="location" maxLength={300} defaultValue={shared.location} className="input w-full" placeholder="For example, Bengaluru (hybrid)" /></div>
           <div>
             <label htmlFor="source_url" className="label">Link</label>
             <input id="source_url" name="source_url" type="url" defaultValue={shared.notAJob ? "" : shared.source_url} className="input w-full" />

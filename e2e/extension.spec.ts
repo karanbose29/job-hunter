@@ -116,7 +116,8 @@ test("the side panel saves the page in front, and copies only approved wording",
   await test.step("on the job's page, its package is chosen", async () => {
     await page.bringToFront();
     await clickIcon(jobUrl);
-    await expect.poll(panelText).toContain("Chosen to match the page you are on.");
+    await expect.poll(panelText).toContain("This page"); // the chip on its card
+    expect(await panelText()).toContain("Product Lead | Acme Pay | Careers"); // the page card
     const text = await panelText();
     expect(text).toContain("My approved note <b>for Acme</b>"); // shown as text, never as HTML
     expect(text).toContain("1 draft needs your approval");
@@ -124,7 +125,7 @@ test("the side panel saves the page in front, and copies only approved wording",
     expect(text).not.toContain("Unchecked wording");
   });
 
-  await test.step("Send Current Page opens the share page with the title, link and selection", async () => {
+  await test.step("Save to board opens the share page with the title, link and selection", async () => {
     await page.evaluate(() => getSelection()!.selectAllChildren(document.getElementById("about")!));
     const opened = context.waitForEvent("page");
     await inPanel("document.getElementById('clip').click()");
@@ -166,7 +167,8 @@ test("the side panel saves the page in front, and copies only approved wording",
   await panel.setViewportSize({ width: 360, height: 800 });
   await panel.goto(`chrome-extension://${id}/sidepanel.html`);
   await test.step("copy, then mark as applied", async () => {
-    await panel.getByLabel("Application").selectOption(here);
+    await panel.getByRole("button", { name: /Product Lead/ }).click();
+    await expect(panel.getByRole("button", { name: /Product Lead/ })).toHaveAttribute("aria-expanded", "true");
     await panel.getByRole("button", { name: "Copy Tailored cover note" }).click();
     await expect(panel.getByText("Copied!")).toBeVisible();
     expect(await panel.evaluate(() => navigator.clipboard.readText())).toBe("My approved note <b>for Acme</b>");
@@ -174,9 +176,9 @@ test("the side panel saves the page in front, and copies only approved wording",
     const href = await panel.getByRole("link", { name: "Download Cover letter (Word)" }).getAttribute("href");
     expect((await context.request.get(href!)).headers()["content-type"]).toContain("wordprocessingml");
 
-    await panel.getByRole("button", { name: "Mark as Applied" }).click();
+    await panel.getByRole("button", { name: "Mark as applied" }).click();
     await expect(panel.getByRole("status").filter({ hasText: "Product Lead, Acme Pay: marked as applied." })).toBeVisible();
-    await expect(panel.getByLabel("Application").getByRole("option")).toHaveText(["Data Analyst, Acme Pay"]);
+    await expect(panel.getByRole("list", { name: "Applications" }).getByRole("listitem")).toHaveText([/^Data Analyst/]);
     const row = await client.from("applications").select("stage, applied_at").eq("job_id", here).single();
     expect(row.data).toMatchObject({ stage: "applied", applied_at: expect.any(String) });
   });

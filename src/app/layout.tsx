@@ -4,6 +4,7 @@ import Link from "next/link";
 import { AccountMenu } from "@/components/AccountMenu";
 import { InstallBar } from "@/components/InstallBar";
 import { Logo } from "@/components/Logo";
+import { SignInLink } from "@/components/SignInLink";
 import { MainNav } from "@/components/MainNav";
 import { INSTALL_SCRIPT } from "@/lib/install-script";
 import { sourcesEnabled } from "@/lib/services/sources";
@@ -54,7 +55,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             <Link href={signedIn ? "/dashboard" : "/"} aria-label="Job Hunter, home" className={`rounded-md ${signedIn ? "max-[340px]:hidden" : ""}`}><Logo compact={signedIn} /></Link>
             {signedIn && <MainNav jobs={sourcesEnabled()} />}
             {signedIn && <AccountMenu initials={initials} name={name} email={email} signOut={signOutAction} />}
-            {!signedIn && <Link href="/login" className="btn ml-auto">Sign in</Link>}
+            {!signedIn && <SignInLink />}
           </nav>
         </header>
         <main className={`mx-auto w-full ${width} flex-1 px-4 py-6`}>

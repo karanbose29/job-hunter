@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { Flash } from "@/components/Flash";
+import { ProviderLogo } from "@/components/ProviderLogo";
 import { SubmitButton } from "@/components/SubmitButton";
 import { createClient } from "@/lib/supabase/server";
 import { PROVIDERS, enabledProviders, isProvider } from "@/lib/auth-providers";
@@ -70,38 +71,46 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const providers = await enabledProviders();
   const next = afterSignIn(sp.next);
   return (
-    <section className="max-w-sm space-y-4">
-      <h1>Sign in or create an account</h1>
-      <Flash ok={sp.ok} err={sp.err} />
-      {next && <p className="notice">Sign in to save the job you shared.</p>}
-      <form className="card space-y-3">
-        {next && <input type="hidden" name="next" value={next} />}
-        <div>
-          <label htmlFor="email" className="label">Email</label>
-          <input id="email" name="email" type="email" autoComplete="email" required className="input" />
+    <section className="mx-auto w-full max-w-[400px] sm:pt-6">
+      <div className="card sm:p-6!">
+        <h1 className="text-2xl leading-tight">Sign in to Job Hunter</h1>
+        <p className="mt-1 text-sm text-secondary">New here? The same form creates your account.</p>
+        <div className="mt-5 space-y-4">
+          <Flash ok={sp.ok} err={sp.err} />
+          {next && <p className="notice">Sign in to save the job you shared.</p>}
+          {providers.length > 0 && (
+            <>
+              <form action={signInWithProvider} className="space-y-2.5">
+                {providers.map((p) => (
+                  <SubmitButton key={p} name="provider" value={p} className={`btn btn-lg w-full justify-center${p === "google" ? " btn-google" : ""}`}>
+                    <ProviderLogo provider={p} />
+                    Continue with {PROVIDERS[p]}
+                  </SubmitButton>
+                ))}
+              </form>
+              <p className="or-divider hint">or use email</p>
+            </>
+          )}
+          <form className="space-y-3">
+            {next && <input type="hidden" name="next" value={next} />}
+            <div>
+              <label htmlFor="email" className="label">Email</label>
+              <input id="email" name="email" type="email" autoComplete="email" required className="input min-h-11" />
+            </div>
+            <div>
+              <label htmlFor="password" className="label">Password</label>
+              <input id="password" name="password" type="password" autoComplete="current-password" minLength={8} required className="input min-h-11" />
+              <p className="hint mt-1">At least 8 characters.</p>
+            </div>
+            <div className="space-y-2.5 pt-1">
+              <SubmitButton formAction={signIn} className="btn btn-lg btn-primary w-full justify-center">Sign in</SubmitButton>
+              <SubmitButton formAction={signUp} className="btn btn-lg w-full justify-center">Create account</SubmitButton>
+            </div>
+          </form>
+          <p className="hint"><Link href="/forgot-password" className="link">Forgot your password?</Link></p>
         </div>
-        <div>
-          <label htmlFor="password" className="label">Password</label>
-          <input id="password" name="password" type="password" autoComplete="current-password" minLength={8} required className="input" />
-          <p className="hint mt-1">At least 8 characters.</p>
-        </div>
-        <div className="flex gap-2">
-          <SubmitButton formAction={signIn} className="btn btn-primary">Sign in</SubmitButton>
-          <SubmitButton formAction={signUp}>Create account</SubmitButton>
-        </div>
-      </form>
-      {providers.length > 0 && (
-        <form action={signInWithProvider} className="space-y-2">
-          <p className="hint text-center">or</p>
-          {providers.map((p) => (
-            <SubmitButton key={p} name="provider" value={p} className="btn w-full">
-              Continue with {PROVIDERS[p]}
-            </SubmitButton>
-          ))}
-        </form>
-      )}
-      <p className="hint"><Link href="/forgot-password" className="link">Forgot your password?</Link></p>
-      <p className="hint">By creating an account you agree to the <Link href="/terms" className="link">terms</Link> and our <Link href="/privacy" className="link">privacy notice</Link>.</p>
+      </div>
+      <p className="hint mt-4 px-1">By creating an account you agree to the <Link href="/terms" className="link">terms</Link> and our <Link href="/privacy" className="link">privacy notice</Link>.</p>
     </section>
   );
 }
