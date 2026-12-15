@@ -148,22 +148,115 @@ export function groupExperience<F extends Pick<Fact, "kind" | "text">>(facts: F[
 
 export type EducationItem = { text: string; sub: string; dates: string };
 
+const INSTITUTION = /\b(?:university|universit[eé]|school|college|institute|institution|academy|polytechnic|iim|iit|nit|bits|ntu|nus|lse|insead|essec|hec)\b/i;
+const QUALIFICATION = /\b(?:master|masters|bachelor|bachelors|mba|msc|m\.?sc|bsc|b\.?sc|ba|ma|b\.?e|b\.?tech|m\.?tech|bcom|b\.?com|mcom|phd|ph\.?d|doctorate|diploma|certificate|certification|pgdm|pgdbm|llb|llm|ca|cfa|cpa|acca|frm|degree|hsc|ssc|class (?:x|xii)|12th|10th)\b/i;
+const isInstitution = (t: string) => INSTITUTION.test(t) && !QUALIFICATION.test(t);
+const PAREN_DATES = new RegExp(`\\s*\\(\\s*((?:${MONTH})?${YEAR}(?:\\s*(?:-|–|—|to)\\s*(?:(?:${MONTH})?${YEAR}|present|now|current))?)\\s*\\)\\s*$`, "i");
+
+/** An entry's own dates, at its end or in brackets there: "B.E, Production (2006 - 2010)". */
+function ownDates(t: string): { text: string; dates: string } {
+  const p = t.match(PAREN_DATES);
+  if (p && p.index !== undefined && p.index > 0) return { text: t.slice(0, p.index).replace(/[,\s]+$/, ""), dates: fmtDates(p[1]) };
+  const s = splitTrailingDates(t);
+  return { text: s.text, dates: s.dates ? fmtDates(s.dates) : "" };
+}
+
 /**
- * Education lines as entries. CVs often put the school, the degree and the dates on separate lines,
- * sometimes with every date at the end. When the counts line up, lines are paired in order; otherwise
- * each line is its own entry, with any dates at its end split off.
+ * Education lines as entries. CVs often put the school and the degree on separate lines, with the
+ * dates beside them, on a line of their own, or all together at the end. A school's line is paired
+ * with the degree line after it. An entry's own dates stay with it; dates on lines of their own go,
+ * in order, to the entries that have none.
  */
 export function groupEducation(texts: string[]): EducationItem[] {
-  const dateLines = texts.filter((t) => DATES_ONLY.test(t));
-  const entries = texts.filter((t) => !DATES_ONLY.test(t));
-  const d = dateLines.map((t) => fmtDates(t.trim()));
-  if (d.length > 0 && entries.length === 2 * d.length) {
-    return d.map((dates, i) => ({ text: entries[2 * i], sub: entries[2 * i + 1], dates }));
+  const dateLines = texts.filter((t) => DATES_ONLY.test(t)).map((t) => fmtDates(t.trim()));
+  const rest = texts.filter((t) => !DATES_ONLY.test(t));
+  const out: EducationItem[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const a = ownDates(rest[i]);
+    const next = rest[i + 1];
+    // A school without its own dates, then a line that is not another school: one entry.
+    if (!a.dates && isInstitution(a.text) && next !== undefined && !isInstitution(next)) {
+      const b = ownDates(next);
+      out.push({ text: a.text, sub: b.text, dates: b.dates });
+      i++;
+    } else out.push({ text: a.text, sub: "", dates: a.dates });
   }
-  if (d.length > 0 && entries.length === d.length) {
-    return entries.map((text, i) => ({ text, sub: "", dates: d[i] }));
+  let d = 0;
+  for (const e of out) if (!e.dates && d < dateLines.length) e.dates = dateLines[d++];
+  // Dates left over have no entry to go with: show them rather than drop them.
+  while (d < dateLines.length) out.push({ text: "", sub: "", dates: dateLines[d++] });
+  return out;
+}
+
+export type EducationFields = { institution: string; qualification: string; from: string; to: string };
+
+/** An education entry as fields for the editor. */
+export function educationFields(e: EducationItem): EducationFields {
+  const [from = "", to = ""] = e.dates.split(/\s+to\s+/);
+  if (e.sub) {
+    const [institution, qualification] = isInstitution(e.text) || !isInstitution(e.sub) ? [e.text, e.sub] : [e.sub, e.text];
+    return { institution, qualification, from, to };
   }
-  return texts.map((t) => (DATES_ONLY.test(t) ? { text: "", sub: "", dates: fmtDates(t.trim()) } : { ...splitTrailingDates(t), sub: "" }));
+  // One line: "MBA, Nanyang Business School, Singapore". The school is the first part naming one.
+  const parts = e.text.split(",").map((x) => x.trim()).filter(Boolean);
+  const at = parts.findIndex((x) => INSTITUTION.test(x) && !QUALIFICATION.test(x));
+  if (at <= 0) return at === 0 ? { institution: parts.join(", "), qualification: "", from, to } : { institution: "", qualification: e.text, from, to };
+  return { institution: parts.slice(at).join(", "), qualification: parts.slice(0, at).join(", "), from, to };
+}
+
+/** Fields back into the one line stored: "MBA, Nanyang Business School, 2012 - 2013". */
+export function composeEducation(f: EducationFields): string {
+  const dates = f.from.trim() ? (f.to.trim() ? `${f.from.trim()} - ${f.to.trim()}` : f.from.trim()) : "";
+  return [f.qualification, f.institution, dates].map((x) => x.trim()).filter(Boolean).join(", ");
+}
+
+export type RoleFields = { title: string; company: string; city: string; from: string; to: string };
+
+/** A role heading's lines as fields for the editor. `to` is "" for a role held now. */
+export function roleFields(texts: string[]): RoleFields {
+  const role = describeRole(texts);
+  const joined = texts.join(" ");
+  const m = joined.match(RANGE);
+  let from = "", to = "";
+  if (m) {
+    const [a, b = ""] = m[0].split(/\s*(?:-|–|—|\bto\b)\s*/i);
+    from = tidyDate(a);
+    to = /present|now|current/i.test(b) ? "" : tidyDate(b);
+  }
+  // "Employer | City" was joined as "Employer, City": the employer is the line before the bar when there is one.
+  const barLine = texts.find((t) => t.includes("|"));
+  let company = "", city = "";
+  if (barLine) {
+    const parts = barLine.replace(RANGE, "").split("|").map((x) => tidy(x)).filter(Boolean);
+    if (parts.length > 1 || !role.title || tidy(barLine.replace(RANGE, "")) !== role.title) { company = parts[0] ?? ""; city = parts.slice(1).join(", "); }
+  }
+  if (!company) {
+    const [first = "", ...others] = role.where.split(",").map((x) => x.trim()).filter(Boolean);
+    company = first;
+    city = others.join(", ");
+  }
+  if (company === role.title) company = "";
+  return { title: role.title, company, city, from, to };
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "september 2010", "Sep. 2010", "2010" → "Sep 2010", "2010"; "" if it is not a month and year or a year. */
+export function tidyDate(t: string): string {
+  const m = t.trim().match(/^(?:([a-z]{3})[a-z]*\.?\s*)?((?:19|20)\d{2})$/i);
+  if (!m) return "";
+  const month = m[1] ? MONTHS.find((x) => x.toLowerCase() === m[1].toLowerCase()) : undefined;
+  if (m[1] && !month) return "";
+  return month ? `${month} ${m[2]}` : m[2];
+}
+
+/**
+ * Fields back into heading lines the CV reader already knows: the title, then "Employer | City",
+ * then the dates on a line of their own. Every reader of roles (the CV, Prepare, matching) groups
+ * them as before.
+ */
+export function composeRole(f: RoleFields): string[] {
+  const dates = `${f.from.trim()} - ${f.to.trim() || "Present"}`;
+  return [f.title.trim(), f.city.trim() ? `${f.company.trim()} | ${f.city.trim()}` : `${f.company.trim()} |`, dates];
 }
 
 /** "MBA, IIM Kozhikode, 2015 - 2017" → text "MBA, IIM Kozhikode" and dates "2015 to 2017". */

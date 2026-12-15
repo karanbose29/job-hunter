@@ -169,6 +169,13 @@ export async function saveDraft(ctx: Ctx, data: ProfileData, preferences: Prefer
   );
 }
 
+/** Throw away the draft. An approved profile, if there is one, stays in use; approved versions are never deleted here. */
+export async function discardDraft(ctx: Ctx) {
+  const { draft } = await getProfileState(ctx);
+  if (!draft) throw new UserError("There is no draft to discard.");
+  must(await ctx.supabase.from("profile_versions").delete().eq("id", draft.id).eq("status", "draft").select("id").single(), "discard draft");
+}
+
 export async function approveDraft(ctx: Ctx) {
   const { draft } = await getProfileState(ctx);
   if (!draft) throw new UserError("There is no draft to approve.");

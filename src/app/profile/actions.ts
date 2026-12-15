@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
 import { FACT_KINDS, preferencesSchema, profileDataSchema, renumberFacts, type Fact } from "@/lib/profile";
 import { splitSkills } from "@/lib/skills";
-import { approveDraft, saveDraft, startManualDraft, updatePreferences, updateSkills, uploadCv } from "@/lib/services/profile";
+import { approveDraft, discardDraft, saveDraft, startManualDraft, updatePreferences, updateSkills, uploadCv } from "@/lib/services/profile";
 import { recheckChannels, sourcesEnabled } from "@/lib/services/sources";
 import { UserError } from "@/lib/services/types";
 import { applyImprovement, previewImprovement, type ImprovePreview } from "@/lib/services/cv-improve";
@@ -110,6 +110,11 @@ export async function previewImprovementAction(input: unknown, opts: { useAi: bo
 export async function applyImprovementAction(input: unknown, choice: unknown): Promise<{ error?: string }> {
   const c = await ctx();
   return changeInPlace(() => applyImprovement(c, input, choice));
+}
+
+export async function discardDraftAction() {
+  const c = await ctx();
+  await runAction("/profile", "Draft discarded.", () => discardDraft(c));
 }
 
 /** Save the draft from one section's Save button, without leaving the page. */
