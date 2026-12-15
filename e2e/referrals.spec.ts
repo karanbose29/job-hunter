@@ -65,3 +65,31 @@ test("a candidate imports LinkedIn connections and drafts a referral request", a
   await expect(page.getByText("1 person added.")).toBeVisible();
   await expect(page.getByRole("button", { name: /Nowhere Inc/ })).toBeVisible();
 });
+
+test("Choose a file opens the file picker, a file can be dropped, and a folder or empty file is explained", async ({ page }) => {
+  await signIn(page, await newUser());
+  await page.goto("/contacts");
+  const card = page.getByRole("region", { name: "Import contacts" });
+
+  // Clicking the visible button opens the picker, also with scripts turned off (it is a label for the file input).
+  const chooser = page.waitForEvent("filechooser");
+  await card.getByText("Choose a file", { exact: true }).click();
+  await (await chooser).setFiles({ name: "LinkedIn_Connections.csv", mimeType: "text/csv", buffer: Buffer.from(`${NOTES}First Name,Last Name,URL,Email Address,Company,Position,Connected On\nPriya,Nair,https://www.linkedin.com/in/priya-nair,,Kite Labs,PM,12 Nov 2024\n`) });
+  await expect(card.getByText(/LinkedIn: 1 person/)).toBeVisible();
+  await expect(card.getByRole("button", { name: "Import 1 person" })).toBeVisible();
+
+  // An empty file, as a folder named like a zip arrives.
+  await page.getByLabel("Contacts file").setInputFiles({ name: "Basic_LinkedInDataExport.zip", mimeType: "application/zip", buffer: Buffer.from("") });
+  await expect(card.getByRole("alert")).toContainText("is empty, or it is a folder");
+
+  // Dropping a file on the box reads it too.
+  const data = await page.evaluateHandle(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(["BEGIN:VCARD\nVERSION:3.0\nFN:Asha Rao\nORG:Kite Labs\nEND:VCARD\n"], "contacts.vcf", { type: "text/vcard" }));
+    return dt;
+  });
+  await card.dispatchEvent("dragover", { dataTransfer: data });
+  await card.dispatchEvent("drop", { dataTransfer: data });
+  await expect(card.getByRole("button", { name: "Import 1 person" })).toBeVisible();
+  await expect(card.getByRole("alert")).toHaveCount(0);
+});
