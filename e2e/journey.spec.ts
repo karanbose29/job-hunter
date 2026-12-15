@@ -49,12 +49,16 @@ test("a candidate goes from CV to a confirmed application", async ({ page, conte
 
   await test.step("run the fit check", async () => {
     await page.getByRole("button", { name: "Check fit" }).click();
+    await expect(page.getByTestId("fit-score")).toHaveText(/\d+% (Strong|Partial|Low) match/);
+    await expect(page.getByRole("heading", { name: /Strengths with evidence/ })).toBeHidden();
+    await page.getByText("See strengths and gaps").click();
     await expect(page.getByRole("heading", { name: /Strengths with evidence \(\d+\)/ })).toBeVisible();
     await expect(page.getByRole("heading", { name: /Gaps \(\d+\)/ })).toBeVisible();
   });
 
   let requestId = "";
   await test.step("create and copy the request for the candidate's own AI app", async () => {
+    await expect(page.getByRole("group", { name: /Facts to share/ })).not.toContainText(/\bF\d+\b/);
     await page.getByRole("button", { name: "Create request" }).click();
     await page.getByRole("button", { name: "Copy request" }).click();
     await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();

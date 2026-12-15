@@ -166,3 +166,18 @@ export function assessFit(profile: ProfileData, prefs: Preferences, job: JobInpu
   }
   return result;
 }
+
+export type FitScore = { percent: number; label: "Strong match" | "Partial match" | "Low match"; matched: number; checked: number };
+
+/**
+ * One headline for a fit check: the share of the job's checked requirements that your approved facts show.
+ * Unknowns are left out. Null when nothing could be checked.
+ */
+export function fitScore(a: Pick<Assessment, "strengths" | "gaps">): FitScore | null {
+  const matched = a.strengths.length;
+  const checked = matched + a.gaps.length;
+  if (checked === 0) return null;
+  const percent = Math.round((matched / checked) * 100);
+  const label = percent >= 70 ? "Strong match" : percent >= 40 ? "Partial match" : "Low match";
+  return { percent, label, matched, checked };
+}

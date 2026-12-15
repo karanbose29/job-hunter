@@ -19,7 +19,7 @@ import { cvForDocument, latestAssessment, listDocuments } from "@/lib/services/d
 import { ASKING, contactsAt } from "@/lib/services/referrals";
 import { getApprovedProfile } from "@/lib/services/profile";
 import { OUTCOME_LABEL, STAGE_LABEL } from "@/lib/services/types";
-import { ASSESSMENT_METHOD } from "@/lib/fit/assess";
+import { ASSESSMENT_METHOD, fitScore } from "@/lib/fit/assess";
 import { addNoteAction, followedUpAction, nextActionAction, roundAction } from "@/app/track/actions";
 import { assessAction } from "./actions";
 
@@ -60,6 +60,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   const back = `/jobs/${id}`;
   const outdated = assessment && profile && assessment.profile_version_id !== profile.id;
   const oldMethod = assessment && assessment.result.method !== ASSESSMENT_METHOD;
+  const score = assessment ? fitScore(assessment.result) : null;
 
   return (
     <section className="space-y-6">
@@ -92,13 +93,22 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
             {!outdated && oldMethod && <p className="notice notice-warn">This check was made with an earlier, less careful version of the fit check. Run it again.</p>}
             {assessment && (
               <div className="space-y-3 text-sm">
-                <p className="hint">Compares the wording of this description with your approved facts. It is not a prediction of whether you will be hired.</p>
+                {score ? (
+                  <p className="m-0" data-testid="fit-score">
+                    <span className={`text-2xl font-semibold ${score.percent >= 70 ? "text-ok" : score.percent >= 40 ? "" : "text-warn"}`}>{score.percent}%</span>
+                    {" "}<span className="font-semibold">{score.label}</span>
+                    <span className="hint"> · {score.matched} of {score.checked} requirements shown in your profile</span>
+                  </p>
+                ) : <p className="m-0 font-semibold">No requirements could be checked.</p>}
                 {assessment.result.stretch.is_stretch && <p className="notice notice-warn">{assessment.result.stretch.note}</p>}
-                <div>
+                <p className="hint">Compares the wording of this description with your approved facts. It is not a prediction of whether you will be hired.</p>
+                <details className="space-y-3">
+                <summary className="link cursor-pointer">See strengths and gaps</summary>
+                <div className="pt-2">
                   <h3 className="font-semibold text-ok">Strengths with evidence ({assessment.result.strengths.length})</h3>
                   <ul className="list-disc pl-5 space-y-1">
                     {assessment.result.strengths.map((s, i) => (
-                      <li key={i}>{s.requirement}<br /><span className="hint">Evidence: {s.evidence.map((e) => `${e.fact_id ? e.fact_id + ": " : ""}${e.text}`).join(" | ")}</span></li>
+                      <li key={i}>{s.requirement}<br /><span className="hint">Evidence: {s.evidence.map((e) => e.text).join(" | ")}</span></li>
                     ))}
                   </ul>
                 </div>
@@ -116,6 +126,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                     </ul>
                   </div>
                 )}
+                </details>
               </div>
             )}
           </section>
@@ -123,7 +134,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
           {profile && (
             <section className="card space-y-3" aria-labelledby="prep">
               <h2 id="prep">Prepare with your own AI app</h2>
-              <HandoffPanel jobId={id} company={job.company} facts={profile.data.facts.map((f) => ({ id: f.id, text: f.text }))} hasName={!!profile.data.full_name} />
+              <HandoffPanel jobId={id} company={job.company} facts={profile.data.facts.map((f) => ({ id: f.id, kind: f.kind, text: f.text }))} hasName={!!profile.data.full_name} />
             </section>
           )}
 

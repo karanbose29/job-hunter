@@ -2,13 +2,14 @@
 import { useState, useTransition } from "react";
 import type { Fact } from "@/lib/profile";
 import { createRequestAction, importAction } from "@/app/jobs/[id]/actions";
+import { factBlocks } from "@/lib/fact-groups";
 
 /**
  * Route A: the candidate copies a request into their own AI app and pastes the answer back.
  * Each request is saved first, with exactly the facts chosen here; the reply must name it.
  */
 export function HandoffPanel({ jobId, company, facts, hasName, back, next }: {
-  jobId: string; company: string; facts: Pick<Fact, "id" | "text">[]; hasName: boolean;
+  jobId: string; company: string; facts: Pick<Fact, "id" | "kind" | "text">[]; hasName: boolean;
   /** Where to go if the reply cannot be imported, and once it is. The job's page when not given. */
   back?: string; next?: string;
 }) {
@@ -28,6 +29,9 @@ export function HandoffPanel({ jobId, company, facts, hasName, back, next }: {
     setTaken(false);
   }
   const toggle = (id: string) => changed(() => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id])));
+  // A role heading stands for one or more facts (title, employer, dates): ticking it ticks them all.
+  const toggleAll = (ids: string[]) => changed(() => setSelected((s) => (ids.every((i) => s.includes(i)) ? s.filter((x) => !ids.includes(x)) : [...new Set([...s, ...ids])])));
+  const blocks = factBlocks(facts);
 
   function create() {
     setError(null);
@@ -70,11 +74,26 @@ export function HandoffPanel({ jobId, company, facts, hasName, back, next }: {
             <input type="checkbox" checked={includeContact} onChange={(e) => { const v = e.target.checked; changed(() => setIncludeContact(v)); }} /> Include my name
           </label>
         )}
-        {facts.map((f) => (
-          <label key={f.id} className="flex gap-2 text-sm">
-            <input type="checkbox" checked={selected.includes(f.id)} onChange={() => toggle(f.id)} />
-            <span><strong>{f.id}</strong> {f.text}</span>
-          </label>
+        {blocks.map((b) => (
+          <div key={b.title} className="pt-2">
+            <p className="label m-0">{b.title}</p>
+            {b.rows.map((r, i) => (
+              <div key={i} className={r.heading ? "pt-1.5" : ""}>
+                {r.heading && (
+                  <label className="flex gap-2 text-sm font-semibold">
+                    <input type="checkbox" checked={r.heading.ids.every((x) => selected.includes(x))} onChange={() => toggleAll(r.heading!.ids)} />
+                    <span>{r.heading.text}</span>
+                  </label>
+                )}
+                {r.items.map((f) => (
+                  <label key={f.id} className={`flex gap-2 text-sm ${r.heading ? "pl-5" : ""}`}>
+                    <input type="checkbox" checked={selected.includes(f.id)} onChange={() => toggle(f.id)} />
+                    <span>{f.text}</span>
+                  </label>
+                ))}
+              </div>
+            ))}
+          </div>
         ))}
       </fieldset>
 
