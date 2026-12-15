@@ -160,6 +160,21 @@ describe("reading the page on click", () => {
     const r = readPage();
     expect(r.text).toBe("Own the P&L.\n• 12+ years in retail");
     expect(r.title).toMatch(/^VP Hardlines/);
+    expect(r).toMatchObject({ company: "", place: "" });
+    vi.unstubAllGlobals();
+  });
+
+  it("takes the employer and towns from the listing data, but not a job board or a confidential employer", () => {
+    const posting = (org: unknown) => JSON.stringify({ "@type": "JobPosting", description: long, hiringOrganization: org, jobLocation: [{ address: { addressLocality: "New Delhi" } }, { address: { addressLocality: "Mumbai" } }], jobLocationType: "TELECOMMUTE" });
+    page({ ld: [posting({ "@type": "Organization", name: "Orbit Retail" })] });
+    expect(readPage()).toMatchObject({ company: "Orbit Retail", place: "New Delhi, Mumbai, Remote" });
+    page({ ld: [posting({ name: "Confidential" })] });
+    expect(readPage().company).toBe("");
+    page({ ld: [posting("Naukri.com")] });
+    expect(readPage().company).toBe("");
+    const q = Object.fromEntries(new URL(shareUrl("https://job-hunter.tech", { url: "https://www.naukri.com/job-listings-x-1", title: "VP", text: "", company: "Orbit Retail", place: "Mumbai" })).searchParams);
+    expect(q).toMatchObject({ company: "Orbit Retail", place: "Mumbai" });
+    expect(new URL(shareUrl("https://job-hunter.tech", { url: "https://x.example/1", title: "VP", text: "" })).searchParams.has("company")).toBe(false);
     vi.unstubAllGlobals();
   });
 

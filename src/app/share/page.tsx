@@ -17,7 +17,7 @@ export default async function SharePage({ searchParams }: PageProps<"/share">) {
   const sp = await searchParams;
   await requireUser();
   const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
-  const shared = readShared({ title: one("title"), text: one("text"), url: one("url") });
+  const shared = readShared({ title: one("title"), text: one("text"), url: one("url"), company: one("company"), place: one("place") });
   const nothing = !shared.title && !shared.source_url;
   return (
     <section className="max-w-xl space-y-4">

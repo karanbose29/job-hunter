@@ -14,6 +14,15 @@ describe("fit check", () => {
     expect(extractRequirements(description)).toContain("5+ years of product management experience");
   });
 
+  it("reads a short posting with no bullets sentence by sentence, skipping its headings", () => {
+    const short = "Grow revenue by building partner alliances and expanding key accounts.\nRequired Candidate profile\nMBA with 15+ Yrs exp leading sales in a software company.\nStrong negotiation, team building and client relations.";
+    expect(extractRequirements(short)).toEqual([
+      "MBA with 15+ Yrs exp leading sales in a software company.",
+      "Grow revenue by building partner alliances and expanding key accounts.",
+      "Strong negotiation, team building and client relations.",
+    ]);
+  });
+
   it("backs strengths with approved facts and lists gaps honestly", () => {
     const r = assessFit(profile, prefs, job);
     const strength = (s: string) => r.strengths.find((x) => x.requirement.includes(s));

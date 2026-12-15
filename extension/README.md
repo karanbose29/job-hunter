@@ -12,7 +12,7 @@ It needs Chrome 116 or later. After changing a file here, press the reload arrow
 
 ## Use it
 
-- **Save a job:** on the job's page, click the Job Hunter icon. The panel shows the page's title and site; press **Save to board**. Or right-click the page and choose **Send job to Job Hunter**. The job's description goes with it (up to about 4,000 characters; fewer in Hindi and other non-Latin scripts). If the wrong text comes through, select the description first: what you select is sent instead. You check the details in Job Hunter before saving.
+- **Save a job:** on the job's page, click the Job Hunter icon. The panel shows the page's title and site; press **Save to board**. Or right-click the page and choose **Send job to Job Hunter**. The job's description goes with it, and its company and location when the page's job listing data names them (up to about 4,000 characters; fewer in Hindi and other non-Latin scripts). If the wrong text comes through, select the description first: what you select is sent instead. You check the details in Job Hunter before saving.
 - **Apply:** click the icon on the application page. If it is a Ready job's page, that application opens, marked "This page"; otherwise open it from the list. Copy what you need, submit the form, then press **Mark as applied**.
 
 Click the icon once on each new page you want to save or have recognised: Chrome shows the extension nothing about a page until you do.

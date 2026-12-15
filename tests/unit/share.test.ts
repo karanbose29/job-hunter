@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterSignIn, readShared } from "@/lib/share";
+import { afterSignIn, isPlace, readShared } from "@/lib/share";
 
 // Synthetic share wordings in the shapes apps commonly use; no real postings.
 describe("Share to Job Hunter: reading what was shared", () => {
@@ -61,6 +61,19 @@ describe("tab titles of job sites", () => {
       .toMatchObject({ title: "Senior Product Manager", company: "Acme Pay", location: "Bengaluru", notAJob: null });
     expect(job("Data Analyst - Kite Labs - 2-4 Yrs - Pune, Mumbai - Naukri.com")).toMatchObject({ title: "Data Analyst", company: "Kite Labs", location: "Pune, Mumbai" });
   });
+  it("reads a Naukri title with no company: the city is the location, not the employer", () => {
+    expect(job("Chief Revenue Officer - Delhi / NCR,Mumbai (All Areas) - 15 to 25 years - Naukri.com", "https://www.naukri.com/job-listings-chief-revenue-officer-delhi-ncr-mumbai-15-to-25-years-151225000002"))
+      .toMatchObject({ title: "Chief Revenue Officer", company: "", location: "Delhi / NCR,Mumbai (All Areas)" });
+    expect(job("Head of Sales - Remote - 8 to 12 years - Naukri.com")).toMatchObject({ company: "", location: "Remote" });
+    expect(isPlace("Delhi / NCR, Mumbai (All Areas)")).toBe(true);
+    expect(isPlace("Delhivery")).toBe(false);
+  });
+
+  it("prefers the company and place our extension read from the page's listing data", () => {
+    expect(readShared({ title: "Chief Revenue Officer - Delhi / NCR - 15 to 25 years - Naukri.com", text: "", url: "https://www.naukri.com/job-listings-x-151225000003", company: "Orbit Retail", place: "New Delhi, Mumbai" }))
+      .toMatchObject({ title: "Chief Revenue Officer", company: "Orbit Retail", location: "New Delhi, Mumbai" });
+  });
+
   it("says when the link is a part of LinkedIn or Naukri that is not one job", () => {
     expect(job("Inbox | Naukri.com", "https://www.naukri.com/mnjuser/inbox")).toMatchObject({ title: "", company: "", notAJob: "Naukri" });
     expect(job("", "https://www.naukri.com/mnjuser/inbox")).toMatchObject({ notAJob: "Naukri" });

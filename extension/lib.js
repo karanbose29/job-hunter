@@ -13,8 +13,10 @@ export const getBase = async () => BASES[await getSite()];
 const URL_MAX = 5500; // The sign-in page carries a /share address of up to 6,000 characters.
 
 /** Job Hunter's share page for a job: the candidate checks the details there and saves it. */
-export function shareUrl(base, { url = "", title = "", text = "" }) {
-  const build = (t) => `${base}/share?${new URLSearchParams({ url: url.slice(0, 2000), title: title.slice(0, 300), text: t })}`;
+export function shareUrl(base, { url = "", title = "", text = "", company = "", place = "" }) {
+  // Company and place only when the page's listing data named them; the app reads the tab title otherwise.
+  const known = Object.fromEntries(Object.entries({ company: company.trim().slice(0, 200), place: place.trim().slice(0, 200) }).filter(([, v]) => v));
+  const build = (t) => `${base}/share?${new URLSearchParams({ url: url.slice(0, 2000), title: title.slice(0, 300), ...known, text: t })}`;
   let t = text.trim().slice(0, 4000).toWellFormed();
   while (t && build(t).length > URL_MAX) t = t.slice(0, Math.floor(t.length * 0.9)).toWellFormed();
   return build(t);
@@ -45,19 +47,31 @@ export function readPage() {
     const text = new DOMParser().parseFromString(lined, "text/html").body.textContent ?? "";
     return text.replace(/[ \t\u00a0]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
   };
-  const fromData = () => {
+  // The page's JobPosting listing data, if it publishes one.
+  const posting = (() => {
     const isPosting = (t) => t === "JobPosting" || (Array.isArray(t) && t.includes("JobPosting"));
     const find = (d) => {
       if (!d || typeof d !== "object") return null;
       if (Array.isArray(d)) { for (const x of d) { const f = find(x); if (f) return f; } return null; }
-      if (isPosting(d["@type"]) && d.description) return d;
+      if (isPosting(d["@type"])) return d;
       return find(d["@graph"]);
     };
     for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
-      try { const p = find(JSON.parse(s.textContent ?? "")); if (p) return fromHtml(p.description); } catch { /* not valid JSON: skip it */ }
+      try { const p = find(JSON.parse(s.textContent ?? "")); if (p) return p; } catch { /* not valid JSON: skip it */ }
     }
-    return "";
-  };
+    return null;
+  })();
+  const str = (v) => (typeof v === "string" ? v.trim() : "");
+  const fromData = () => (posting && posting.description ? fromHtml(posting.description) : "");
+  const org = posting && posting.hiringOrganization;
+  // Recruiters and confidential postings often name no employer, or name the job board itself.
+  const company = (() => { const n = str(typeof org === "string" ? org : org && org.name); return /^(?:confidential|naukri(?:\.com)?|linkedin)$/i.test(n) ? "" : n; })();
+  const place = (() => {
+    const list = posting ? [posting.jobLocation].flat().filter(Boolean) : [];
+    const towns = list.map((l) => str(l.address && (typeof l.address === "string" ? l.address : l.address.addressLocality))).filter(Boolean);
+    const remote = posting && /TELECOMMUTE/i.test(str(posting.jobLocationType));
+    return [...new Set([...towns, ...(remote ? ["Remote"] : [])])].join(", ");
+  })();
   const BOXES = ["#job-details", ".jobs-description__content", ".show-more-less-html__markup", "[class*='dang-inner-html']", "[class*='job-desc']"];
   const fromBox = () => {
     for (const sel of BOXES) {
@@ -67,7 +81,7 @@ export function readPage() {
     }
     return "";
   };
-  return { url: location.href, title: document.title, text: selected || fromData() || fromBox() };
+  return { url: location.href, title: document.title, text: selected || fromData() || fromBox(), company, place };
 }
 
 /**
