@@ -294,8 +294,10 @@ test("improve an approved CV, check the changes, save and download it", async ({
   await panel.getByRole("radio", { name: "I have a job that is not on my CV" }).check();
   await panel.getByLabel("Job title").fill("Head of Product");
   await panel.getByLabel("Employer", { exact: true }).fill("Kite Labs");
-  await panel.getByLabel("Started").fill("Jan 2024");
-  await panel.getByLabel("When did you leave Lumen Payments, Bengaluru?").fill("Dec 2023");
+  await panel.getByLabel("Started month").selectOption("Jan");
+  await panel.getByLabel("Started year").selectOption("2024");
+  await panel.getByLabel("When did you leave Lumen Payments, Bengaluru? month").selectOption("Dec");
+  await panel.getByLabel("When did you leave Lumen Payments, Bengaluru? year").selectOption("2023");
   await panel.getByLabel("What did you do and achieve there?").fill("Launched a UPI checkout used by 40 merchants");
   await panel.getByRole("checkbox").nth(1).check(); // the first suggested skill, after "I work here now"
   await panel.getByLabel("Other new skills or tools").fill("Figma");

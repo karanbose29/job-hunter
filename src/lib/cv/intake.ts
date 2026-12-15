@@ -31,7 +31,7 @@ export function cvDate(raw: string): string | null {
 
 const line = (max: number) => z.string().trim().max(max).transform((s) => s.replace(/\s+/g, " "));
 const block = (max: number) => z.string().trim().max(max);
-const date = z.string().trim().max(20).refine((d) => cvDate(d) !== null, "Write dates like Jan 2021 or 2021.");
+const date = z.string().trim().max(20).refine((d) => cvDate(d) !== null, "Choose a year for each date, with the month if you know it.");
 
 export const roleSchema = z.object({
   title: line(80).pipe(z.string().min(1, "Add a job title.")),

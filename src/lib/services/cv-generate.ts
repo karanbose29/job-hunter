@@ -118,7 +118,7 @@ function read(raw: unknown): { intake: Intake; src: Sources } {
   if (!parsed.success) {
     const { path, message } = parsed.error.issues[0];
     const job = path[0] === "roles" && typeof path[1] === "number" ? `Job ${path[1] + 1}: ` : "";
-    throw new UserError(`${job}${/^(Add|Paste|Keep|Write)/.test(message) ? message : "Something you entered is too long or missing. Check it and try again."}`);
+    throw new UserError(`${job}${/^(Add|Paste|Keep|Write|Choose)/.test(message) ? message : "Something you entered is too long or missing. Check it and try again."}`);
   }
   const src = sourcesOf(parsed.data);
   if (src.lines.length === 0) throw new UserError("There is nothing to build a CV from yet.");

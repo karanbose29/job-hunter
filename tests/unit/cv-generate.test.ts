@@ -139,7 +139,7 @@ describe("the one free build", () => {
   });
   it("is not taken for a form that is not filled in", async () => {
     const { a, deps, ctx } = account();
-    await expect(buildCv(ctx, { intake: { ...guided, roles: [{ ...guided.roles[0], start: "soon" }] } }, deps)).rejects.toThrow("Job 1: Write dates like Jan 2021 or 2021.");
+    await expect(buildCv(ctx, { intake: { ...guided, roles: [{ ...guided.roles[0], start: "soon" }] } }, deps)).rejects.toThrow("Job 1: Choose a year for each date, with the month if you know it.");
     await expect(buildCv(ctx, { intake: { mode: "text", text: "short" } }, deps)).rejects.toThrow(/Paste more/);
     expect(a.free_cv_builds_used).toBe(0);
   });

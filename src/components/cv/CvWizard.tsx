@@ -1,4 +1,5 @@
 "use client";
+import { MonthYear } from "@/components/MonthYear";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -94,8 +95,8 @@ export function CvWizard({ state, lastCv }: { state: CvBuildState; lastCv: strin
         if (!r.title.trim()) return `${job}Add a job title.`;
         if (!r.company.trim()) return `${job}Add the company.`;
         const start = cvDate(r.start);
-        if (!start || start === "Present") return `${job}Write the start date like Jan 2021 or 2021.`;
-        if (!r.current && !cvDate(r.end)) return `${job}Write the end date like Jan 2023 or 2023, or tick "I work here now".`;
+        if (!start || start === "Present") return `${job}Choose the year you started.`;
+        if (!r.current && !cvDate(r.end)) return `${job}Choose the year you left, or tick "I work here now".`;
         if (!r.notes.trim()) return `${job}Add a few words about what you did.`;
       }
     }
@@ -264,8 +265,8 @@ export function CvWizard({ state, lastCv }: { state: CvBuildState; lastCv: strin
                     <div className="grid gap-3 sm:grid-cols-2">
                       <Field id={`t${r.key}`} label="Job title"><input id={`t${r.key}`} className="input" maxLength={80} value={r.title} onChange={(e) => setRole(r.key, { title: e.target.value })} /></Field>
                       <Field id={`c${r.key}`} label="Company"><input id={`c${r.key}`} className="input" maxLength={80} value={r.company} onChange={(e) => setRole(r.key, { company: e.target.value })} /></Field>
-                      <Field id={`s${r.key}`} label="Started"><input id={`s${r.key}`} className="input" maxLength={20} placeholder="Jan 2021" value={r.start} onChange={(e) => setRole(r.key, { start: e.target.value })} /></Field>
-                      <Field id={`e${r.key}`} label="Ended"><input id={`e${r.key}`} className="input" maxLength={20} placeholder={r.current ? "" : "Mar 2023"} disabled={r.current} value={r.current ? "Present" : r.end} onChange={(e) => setRole(r.key, { end: e.target.value })} /></Field>
+                      <MonthYear id={`s${r.key}`} label="Started" value={r.start} onChange={(v) => setRole(r.key, { start: v })} />
+                      <MonthYear id={`e${r.key}`} label="Ended" disabled={r.current} value={r.current ? "" : r.end} onChange={(v) => setRole(r.key, { end: v })} />
                       <label className="flex items-center gap-2 text-sm sm:col-start-2"><input type="checkbox" checked={r.current} onChange={(e) => setRole(r.key, { current: e.target.checked })} /> I work here now</label>
                     </div>
                     <Field id={`l${r.key}`} label="City (optional)"><input id={`l${r.key}`} className="input" maxLength={60} value={r.location} onChange={(e) => setRole(r.key, { location: e.target.value })} /></Field>

@@ -24,17 +24,19 @@ test("a candidate with no CV answers five questions and downloads a Word CV", as
   await expect(page.getByRole("heading", { name: "Your work history" })).toBeFocused();
   await page.getByLabel("Job title").fill("Product Manager");
   await page.getByLabel("Company").fill("Acme Pay");
-  await page.getByLabel("Started").fill("soon");
+  // Dates are chosen from a month and a year list; a month alone is not enough.
+  await page.getByLabel("Started month").selectOption("Jan");
   await page.getByLabel("What did you do?").fill("ran onboarding for merchants\nworked with 4 engineers, call me on +91 98765 43210");
   await next.click();
-  await expect(alert).toContainText("Write the start date like Jan 2021");
-  await page.getByLabel("Started").fill("01/2021");
+  await expect(alert).toContainText("Choose the year you started");
+  await page.getByLabel("Started year").selectOption("2021");
   await page.getByRole("button", { name: "Add an earlier job" }).click();
   const second = page.getByRole("group", { name: "Job 2" });
   await second.getByLabel("Job title").fill("Analyst");
   await second.getByLabel("Company").fill("Beta Foods");
-  await second.getByLabel("Started").fill("2017");
-  await second.getByLabel("Ended").fill("Dec 2020");
+  await second.getByLabel("Started year").selectOption("2017");
+  await second.getByLabel("Ended month").selectOption("Dec");
+  await second.getByLabel("Ended year").selectOption("2020");
   await second.getByLabel("What did you do?").fill("made weekly sales reports");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   await next.click();
