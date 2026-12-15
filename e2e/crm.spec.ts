@@ -11,7 +11,7 @@ test("a candidate adds a referrer and a task to a job, then finishes the task", 
   const jobId = (r.data as { job: { id: string } }).job.id;
 
   await signIn(page, u);
-  await page.goto(`/jobs/${jobId}`);
+  await page.goto(`/jobs/${jobId}?tab=activity`);
   const people = page.getByRole("region", { name: "People" });
   await people.getByText("Add someone").click();
   await people.getByLabel("Name").fill("Priya Nair");
@@ -20,8 +20,11 @@ test("a candidate adds a referrer and a task to a job, then finishes the task", 
   await people.getByRole("button", { name: "Add" }).click();
   await expect(page.getByText("Added to this job.")).toBeVisible();
   await expect(people).toContainText("Referrer: Not asked yet");
-  // Drafts can be addressed to her; nothing is sent by Job Hunter.
+  // The summary names her; drafts on the Prepare tab can be addressed to her. Nothing is sent by Job Hunter.
+  await expect(page.getByRole("group", { name: "Summary" })).toContainText("Priya Nair, Referrer");
+  await page.goto(`/jobs/${jobId}?tab=prepare`);
   await expect(page.getByRole("link", { name: "Email Priya Nair", includeHidden: true }).first()).toHaveAttribute("href", /^mailto:priya\.n@example\.com\?/);
+  await page.goto(`/jobs/${jobId}?tab=activity`);
 
   await people.getByText("Change").click();
   await people.getByLabel("Referral").selectOption("agreed");
@@ -29,6 +32,7 @@ test("a candidate adds a referrer and a task to a job, then finishes the task", 
   await expect(people).toContainText("Referrer: Agreed to refer");
 
   const tasks = page.getByRole("region", { name: "Tasks" });
+  await tasks.getByText("Add a task").click();
   await tasks.getByLabel("New task").fill("Send Priya my CV");
   await tasks.getByRole("button", { name: "Add task" }).click();
   await expect(tasks).toContainText("Send Priya my CV");

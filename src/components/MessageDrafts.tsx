@@ -9,7 +9,7 @@ import { resetMessageAction, saveMessageAction } from "@/app/jobs/[id]/actions";
  * Drafts for this application. They start from the approved profile (facts quoted as written) and
  * are the candidate's to edit. Job Hunter never sends them: Copy, or open in their own email app.
  */
-export function MessageDrafts({ jobId, drafts, approved, recipients = [] }: { jobId: string; drafts: MessageDraft[]; approved: boolean; recipients?: { name: string; email: string }[] }) {
+export function MessageDrafts({ jobId, drafts, approved, recipients = [], back }: { jobId: string; drafts: MessageDraft[]; approved: boolean; recipients?: { name: string; email: string }[]; back?: string }) {
   return (
     <section id="messages" className="space-y-3" aria-labelledby="messages-h">
       <h2 id="messages-h">Messages</h2>
@@ -27,6 +27,7 @@ export function MessageDrafts({ jobId, drafts, approved, recipients = [] }: { jo
             <form action={saveMessageAction} className="space-y-2 mt-3">
               <input type="hidden" name="job_id" value={jobId} />
               <input type="hidden" name="kind" value={d.kind} />
+              {back && <input type="hidden" name="back" value={back} />}
               <div><label htmlFor={`subj-${d.kind}`} className="label">Subject</label><input id={`subj-${d.kind}`} name="subject" defaultValue={d.subject} maxLength={300} className="input w-full" /></div>
               <div><label htmlFor={`body-${d.kind}`} className="label">Message</label><textarea id={`body-${d.kind}`} name="body" defaultValue={d.body} maxLength={6000} rows={12} className="textarea w-full" /></div>
               {gaps.length > 0 && <p className="text-sm notice notice-warn">Fill in before sending: {gaps.join(", ")}</p>}

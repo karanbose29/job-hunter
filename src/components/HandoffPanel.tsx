@@ -8,8 +8,10 @@ import { factBlocks } from "@/lib/fact-groups";
  * Route A: the candidate copies a request into their own AI app and pastes the answer back.
  * Each request is saved first, with exactly the facts chosen here; the reply must name it.
  */
-export function HandoffPanel({ jobId, company, facts, hasName, back, next }: {
+export function HandoffPanel({ jobId, company, facts, hasName, back, next, foldFacts = false }: {
   jobId: string; company: string; facts: Pick<Fact, "id" | "kind" | "text">[]; hasName: boolean;
+  /** Keep the facts list closed behind "Choose facts" until asked for: every fact is ticked to start with. */
+  foldFacts?: boolean;
   /** Where to go if the reply cannot be imported, and once it is. The job's page when not given. */
   back?: string; next?: string;
 }) {
@@ -59,6 +61,38 @@ export function HandoffPanel({ jobId, company, facts, hasName, back, next }: {
     setTaken(true);
   }
 
+  const factsList = (
+    <fieldset className="card space-y-1 max-h-64 overflow-auto">
+      <legend className="label px-1">Facts to share ({selected.length}/{facts.length})</legend>
+      {hasName && (
+        <label className="flex gap-2 text-sm">
+          <input type="checkbox" checked={includeContact} onChange={(e) => { const v = e.target.checked; changed(() => setIncludeContact(v)); }} /> Include my name
+        </label>
+      )}
+      {blocks.map((b) => (
+        <div key={b.title} className="pt-2">
+          <p className="label m-0">{b.title}</p>
+          {b.rows.map((r, i) => (
+            <div key={i} className={r.heading ? "pt-1.5" : ""}>
+              {r.heading && (
+                <label className="flex gap-2 text-sm font-semibold">
+                  <input type="checkbox" checked={r.heading.ids.every((x) => selected.includes(x))} onChange={() => toggleAll(r.heading!.ids)} />
+                  <span>{r.heading.text}</span>
+                </label>
+              )}
+              {r.items.map((f) => (
+                <label key={f.id} className={`flex gap-2 text-sm ${r.heading ? "pl-5" : ""}`}>
+                  <input type="checkbox" checked={selected.includes(f.id)} onChange={() => toggle(f.id)} />
+                  <span>{f.text}</span>
+                </label>
+              ))}
+            </div>
+          ))}
+        </div>
+      ))}
+    </fieldset>
+  );
+
   return (
     <div className="space-y-4">
       <ol className="list-decimal pl-5 space-y-1 text-sm">
@@ -67,35 +101,12 @@ export function HandoffPanel({ jobId, company, facts, hasName, back, next }: {
         <li>Paste the whole reply back here. We check it against the facts in that request before you approve anything.</li>
       </ol>
       <p className="hint">Your AI app&apos;s own privacy settings apply to what you paste there. Job Hunter does not send anything to it.</p>
-      <fieldset className="card space-y-1 max-h-64 overflow-auto">
-        <legend className="label px-1">Facts to share ({selected.length}/{facts.length})</legend>
-        {hasName && (
-          <label className="flex gap-2 text-sm">
-            <input type="checkbox" checked={includeContact} onChange={(e) => { const v = e.target.checked; changed(() => setIncludeContact(v)); }} /> Include my name
-          </label>
-        )}
-        {blocks.map((b) => (
-          <div key={b.title} className="pt-2">
-            <p className="label m-0">{b.title}</p>
-            {b.rows.map((r, i) => (
-              <div key={i} className={r.heading ? "pt-1.5" : ""}>
-                {r.heading && (
-                  <label className="flex gap-2 text-sm font-semibold">
-                    <input type="checkbox" checked={r.heading.ids.every((x) => selected.includes(x))} onChange={() => toggleAll(r.heading!.ids)} />
-                    <span>{r.heading.text}</span>
-                  </label>
-                )}
-                {r.items.map((f) => (
-                  <label key={f.id} className={`flex gap-2 text-sm ${r.heading ? "pl-5" : ""}`}>
-                    <input type="checkbox" checked={selected.includes(f.id)} onChange={() => toggle(f.id)} />
-                    <span>{f.text}</span>
-                  </label>
-                ))}
-              </div>
-            ))}
-          </div>
-        ))}
-      </fieldset>
+      {foldFacts ? (
+        <details>
+          <summary className="cursor-pointer text-sm"><span className="link">Choose facts to share</span> <span className="hint">({selected.length} of {facts.length} ticked)</span></summary>
+          <div className="mt-2">{factsList}</div>
+        </details>
+      ) : factsList}
 
       {!request ? (
         <div className="space-y-2">
