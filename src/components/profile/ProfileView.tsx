@@ -42,24 +42,30 @@ export function RolesView({ groups }: { groups: RoleView[] }) {
   }
   return (
     <>
-      {groups.map((g, i) => {
-        const r = g.role;
-        return (
-          <div key={i} className="profile-row profile-role py-3">
-            <span className="profile-date">{r?.dates}</span>
-            <div className="min-w-0">
-              {r?.title && <p className="m-0 font-semibold break-words">{r.title}</p>}
-              {r?.where && <p className="m-0 text-sm text-muted break-words">{r.where}</p>}
-              {g.lines.length > 0 && (
-                <ul className={`list-disc pl-[18px] grid gap-1 ${r ? "mt-1.5" : ""}`}>
-                  {g.lines.map((l, j) => <li key={j} className="break-words">{l}</li>)}
-                </ul>
-              )}
-            </div>
-          </div>
-        );
-      })}
+      {groups.map((g, i) => <RoleRow key={i} group={g} />)}
     </>
+  );
+}
+
+/** One role as a CV shows it: its dates, title, employer and what was done there. `children` sit at its right, for controls. */
+export function RoleRow({ group: g, children }: { group: RoleView; children?: React.ReactNode }) {
+  const r = g.role;
+  return (
+    <div className="profile-row profile-role py-3">
+      <span className="profile-date">{r?.dates}</span>
+      <div className="min-w-0 flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          {r?.title && <p className="m-0 font-semibold break-words">{r.title}</p>}
+          {r?.where && <p className="m-0 text-sm text-muted break-words">{r.where}</p>}
+          {g.lines.length > 0 && (
+            <ul className={`list-disc pl-[18px] grid gap-1 ${r ? "mt-1.5" : ""}`}>
+              {g.lines.map((l, j) => <li key={j} className="break-words">{l}</li>)}
+            </ul>
+          )}
+        </div>
+        {children}
+      </div>
+    </div>
   );
 }
 

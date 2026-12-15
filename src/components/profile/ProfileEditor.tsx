@@ -6,12 +6,14 @@ import { cvTextOf } from "@/lib/skills";
 import { describeRole, groupExperience, sectionOf } from "@/lib/profile-display";
 import { PREF_FIELDS, PrefInput } from "./PrefInputs";
 import { SkillPicker } from "./Skills";
-import { EducationView, RolesView, SectionHead, SkillsView } from "./ProfileView";
+import { EducationView, RoleRow, SectionHead, SkillsView } from "./ProfileView";
 
 /**
- * The draft profile, read like a CV with each section edited in place. Everything lives in one
- * form that posts the same fields `saveDraftAction` has always read, so saving and approving work
- * exactly as before. Visible controls carry no `name`: the hidden inputs below are what is sent.
+ * The draft profile, read like a CV with each section edited in place, one at a time: each role in
+ * Experience opens on its own, and roles can be moved. A section's Save saves the whole draft
+ * without leaving the page; its Cancel puts back what was there when it was opened. Everything
+ * lives in one form that posts the same fields `saveDraftAction` has always read. Visible controls
+ * carry no `name`: the hidden inputs below are what is sent.
  */
 
 type Line = { key: number; kind: Fact["kind"]; text: string; role?: boolean };
@@ -48,7 +50,7 @@ function Icon({ level }: { level: Check["level"] }) {
   );
 }
 
-export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fromCv, hasApproved, action, replaceCv }: {
+export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fromCv, hasApproved, action, quietSave, replaceCv }: {
   data: ProfileData;
   prefs: Preferences;
   warnings: string[];
@@ -56,6 +58,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
   fromCv: boolean;
   hasApproved: boolean;
   action: (formData: FormData) => Promise<void>;
+  quietSave: (formData: FormData) => Promise<{ error?: string }>;
   replaceCv: React.ReactNode;
 }) {
   const [about, setAbout] = useState({
@@ -71,6 +74,16 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
   const [removed, setRemoved] = useState<Set<number>>(new Set());
   const [prefs, setPrefs] = useState(initialPrefs);
   const [editing, setEditing] = useState<Sec | null>(null);
+  // In Experience: the role open for editing (the key of its first heading line, or "none" for
+  // lines not under a role), or "move" while roles are being moved.
+  const [role, setRole] = useState<number | "none" | "move" | null>(null);
+  // What the page held when the open section was opened, for Cancel.
+  const [before, setBefore] = useState<{ about: typeof about; skills: string[]; lines: Line[]; removed: Set<number>; dirty: boolean } | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [saveTick, setSaveTick] = useState(0);
+  const [saved, setSaved] = useState<{ sec: Sec; text: string; error?: boolean } | null>(null);
+  const [said, setSaid] = useState("");
+  const [drag, setDrag] = useState<number | null>(null);
   // Where focus goes after the next render (a field, an Edit button, an Undo link).
   const focusRef = useRef<string | null>(null);
   const setFocusTarget = (selector: string) => { focusRef.current = selector; };
@@ -90,6 +103,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
     checks.push({ level: "warn", text: w, sec: /years/i.test(w) ? "about" : /skill/i.test(w) ? "skills" : "experience", field: /years/i.test(w) ? "years" : undefined });
   }
   const groups = editGroups(kept.filter((l) => sectionOf(l.kind) === "experience"));
+  const movable = groups.filter((g) => g.head.length > 0);
   if (groups.length > 0 && groups.some((g) => g.head.length === 0)) {
     checks.push({ level: "warn", text: "Some experience lines are not under a role. Add the role they belong to.", sec: "experience" });
   }
@@ -110,10 +124,27 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
 
   useEffect(() => {
     if (!focusRef.current) return;
-    const el = document.querySelector<HTMLElement>(focusRef.current);
+    // " || " separates choices, tried in order.
+    const el = focusRef.current.split(" || ").map((q) => document.querySelector<HTMLElement>(q)).find(Boolean);
     focusRef.current = null;
     if (el) { el.focus(); el.scrollIntoView({ block: "center" }); }
   });
+
+  useEffect(() => {
+    if (!saveTick || !formRef.current) return;
+    const sec = saved?.sec ?? "about";
+    let live = true;
+    sendingRef.current = true;
+    quietSave(new FormData(formRef.current)).then((res) => {
+      if (!live) return;
+      if (res.error) setSaved({ sec, text: res.error, error: true });
+      else { setSaved({ sec, text: "Saved." }); setDirty(false); }
+    }, () => live && setSaved({ sec, text: "We couldn't reach Job Hunter. Your changes are still here: try Save again.", error: true }))
+      .finally(() => { sendingRef.current = false; });
+    return () => { live = false; };
+    // Only a new Save sends; `saved` is read at that moment.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saveTick]);
 
   useEffect(() => {
     if (!drawer) return;
@@ -123,10 +154,24 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
   }, [drawer]);
 
   const touch = () => setDirty(true);
-  const open = (sec: Sec, field?: string) => {
+  const keyOf = (g: { head: Line[] }) => g.head[0]?.key ?? "none";
+  const groupsNow = () => editGroups(lines.filter((l) => sectionOf(l.kind) === "experience"));
+  const open = (sec: Sec, field?: string, which?: number | "none" | "move") => {
+    if (sec === "prefs") {
+      setDrawer(false);
+      setFocusTarget(field ? `#pf-${field}` : "#looking-for");
+      return;
+    }
+    // Experience opens one role: the lines not under a role if there are any, else the first.
+    const pick = sec !== "experience" ? null : which ?? (groupsNow()[0] ? keyOf(groupsNow()[0]) : null);
+    if (sec === "experience" && pick === null) return;
+    setBefore({ about, skills, lines, removed, dirty });
     setEditing(sec);
+    setRole(pick);
+    setSaved(null);
     setDrawer(false);
-    setFocusTarget(field ? `#pf-${field}` : `[data-sec="${sec}"] input:not([type=hidden]), [data-sec="${sec}"] textarea, [data-sec="${sec}"] select`);
+    const box = sec === "experience" ? `[data-role="${pick}"]` : `[data-sec="${sec}"]`;
+    setFocusTarget(field ? `#pf-${field}` : pick === "move" ? "#move-help" : `${box} input:not([type=hidden]), ${box} textarea, ${box} select`);
   };
   // The upload form sits closed at the foot of the page: open it and go to its first button.
   const openReplaceCv = () => {
@@ -138,11 +183,26 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
     choose?.scrollIntoView({ block: "center" });
     choose?.focus({ preventScroll: true });
   };
-  const done = (sec: Sec) => {
+  const editId = (sec: Sec) => sec === "experience" && typeof role === "number" ? `#edit-role-${role}` : sec === "experience" && role === "move" ? "#move-roles" : `#edit-${sec}`;
+  const close = (sec: Sec) => {
+    const back = editId(sec);
+    setBefore(null);
+    setEditing(null);
+    setRole(null);
+    // A role that was removed or emptied has no Edit button left: go to the section instead.
+    setFocusTarget(`${back} || #add-role`);
+  };
+  const save = (sec: Sec) => {
     setLines((ls) => ls.filter((l) => !removed.has(l.key) && l.text.trim()));
     setRemoved(new Set());
-    setEditing(null);
-    setFocusTarget(`#edit-${sec}`);
+    close(sec);
+    setSaved({ sec, text: "Saving…" });
+    setSaveTick((t) => t + 1); // sent once the hidden inputs hold the new lines
+  };
+  const cancel = (sec: Sec) => {
+    const b = before;
+    if (b) { setAbout(b.about); setSkills(b.skills); setLines(b.lines); setRemoved(b.removed); setDirty(b.dirty); }
+    close(sec);
   };
   const setLine = (key: number, text: string) => { setLines((ls) => ls.map((l) => (l.key === key ? { ...l, text } : l))); touch(); };
   const remove = (key: number) => { setRemoved((s) => new Set(s).add(key)); touch(); setFocusTarget(`#undo-${key}`); };
@@ -155,6 +215,19 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
     touch();
     setFocusTarget(`#line-${add[0].key}`);
   };
+  const insertBefore = (beforeKey: number, ...add: Line[]) => {
+    setLines((ls) => {
+      const i = ls.findIndex((l) => l.key === beforeKey);
+      return [...ls.slice(0, i), ...add, ...ls.slice(i)];
+    });
+    touch();
+    setFocusTarget(`#line-${add[0].key}`);
+  };
+  const addRole = () => {
+    const head: Line = { key: nextKey++, kind: "experience", text: "", role: true };
+    open("experience", undefined, head.key); // remembers the page before the new role, for Cancel
+    insertAfter(lastOf("experience"), head, { key: nextKey++, kind: "experience", text: "" });
+  };
   const lastOf = (sec: ReturnType<typeof sectionOf>) => {
     const found = lines.filter((l) => sectionOf(l.kind) === sec).at(-1);
     return found ? found.key : null;
@@ -162,12 +235,31 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
 
   const editButton = (sec: Sec, label: string) =>
     editing === sec ? null : <button type="button" id={`edit-${sec}`} className="btn" aria-label={label} onClick={() => open(sec)}>Edit</button>;
+  // One section is open at a time, so its Save and Cancel need no more name than that.
   const doneBar = (sec: Sec) => (
-    <div className="mt-4">
-      <button type="button" className="btn btn-primary" onClick={() => done(sec)}>Done</button>
-      <p className="hint mt-1">Changes stay on this page until you save the draft.</p>
+    <div className="mt-4 flex flex-wrap gap-2">
+      <button type="button" className="btn btn-primary" onClick={() => save(sec)}>Save</button>
+      <button type="button" className="btn" onClick={() => cancel(sec)}>Cancel</button>
     </div>
   );
+  const savedNote = (sec: Sec) => saved?.sec === sec && editing !== sec
+    ? <p className={`text-sm m-0 mb-1 ${saved.error ? "text-bad" : "text-muted"}`} role={saved.error ? "alert" : "status"}>{saved.text}</p> : null;
+
+  // Experience as roles. A group's key is its first heading line's key; lines not under a role come first, as "none".
+  /** Move a role to another place among the roles. Other sections' lines keep their places. */
+  const moveRole = (from: number, to: number) => {
+    setLines((ls) => {
+      const gs = editGroups(ls.filter((l) => sectionOf(l.kind) === "experience"));
+      const fixed = gs[0] && gs[0].head.length === 0 ? 1 : 0; // lines not under a role stay first
+      if (from < fixed || to < fixed || to >= gs.length || from === to) return ls;
+      const [g] = gs.splice(from, 1);
+      gs.splice(to, 0, g);
+      const order = gs.flatMap((x) => [...x.head, ...x.lines]);
+      let i = 0;
+      return ls.map((l) => (sectionOf(l.kind) === "experience" ? order[i++] : l));
+    });
+    touch();
+  };
 
   const lineRow = (line: Line, label: string) => {
     if (removed.has(line.key)) {
@@ -235,7 +327,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
     <div className="grid gap-8 min-[960px]:grid-cols-[minmax(0,1fr)_280px] min-[960px]:gap-10 pb-24 min-[960px]:pb-0">
       <div className="min-w-0 grid gap-4 content-start">
         {blocked && checks.some((c) => c.level === "block") && <p id="profile-blocked" tabIndex={-1} role="alert" className="notice notice-err m-0">{blocked}</p>}
-        <form id={FORM_ID} action={action} onSubmit={onSubmit} className="grid gap-4"
+        <form ref={formRef} id={FORM_ID} action={action} onSubmit={onSubmit} className="grid gap-4"
           // Enter in a one-line field would press the first button, which approves the profile.
           onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault(); }}>
           {/* What is sent: the same fields the server action has always read. */}
@@ -275,6 +367,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
           </section>
           <section className="profile-sheet pref-sheet" aria-labelledby="h-skills" data-sec="skills">
             <SectionHead id="h-skills" title="Skills" action={editButton("skills", "Edit skills")} />
+            {savedNote("skills")}
             {editing === "skills" ? (
               <div className="fade-in">
                 <SkillPicker id="pf-skills" skills={skills} cvText={cvTextOf({ headline: about.headline, facts: kept })} work={`${prefs.desired_roles} ${about.headline}`}
@@ -311,6 +404,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
             ) : (
               <>
                 <div className="min-w-0">
+                  {savedNote("about")}
                   <p className="hint m-0">
                     Draft {version}{fromCv ? ", read from your CV" : ", filled in by hand"}
                     {hasApproved ? ". Your approved version stays in use until you approve this one." : ""}
@@ -333,6 +427,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
           {(shown("summary").length > 0 || editing === "summary") && (
             <section className="profile-sec" aria-labelledby="h-summary" data-sec="summary">
               <SectionHead id="h-summary" title="Summary" action={editButton("summary", "Edit summary")} />
+              {savedNote("summary")}
               {editing === "summary" ? (
                 <div className="fade-in grid gap-2">
                   {linesOf("summary").map((l) => lineRow(l, "Summary line"))}
@@ -343,31 +438,87 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
           )}
 
           <section className="profile-sec" aria-labelledby="h-experience" data-sec="experience">
-            <SectionHead id="h-experience" title="Experience" action={editButton("experience", "Edit experience")} />
-            {editing === "experience" ? (
+            <SectionHead id="h-experience" title="Experience" action={editing === "experience" ? null : (
+              <span className="flex flex-wrap gap-2 justify-end">
+                {movable.length > 1 && <button type="button" id="move-roles" className="btn" onClick={() => open("experience", undefined, "move")}>Move roles</button>}
+                <button type="button" id="add-role" className="btn" onClick={addRole}>Add role</button>
+              </span>
+            )} />
+            {savedNote("experience")}
+            {editing === "experience" && role === "move" ? (
               <div className="fade-in">
-                <p className="hint mb-2">Each role starts with its title, employer, city and dates. Keep the dates in it so the role is still recognised after you save. The lines under it are what you did there.</p>
-                {editGroups(linesOf("experience")).map((g, i) => (
-                  <div key={g.head[0]?.key ?? `none-${i}`} className="border border-border/60 rounded-lg p-3 mt-3">
-                    {g.head.length > 0 ? (
-                      <>
-                        <p className="label m-0 mb-1">Role {i + 1}</p>
-                        <div className="grid gap-2">{g.head.map((h) => lineRow(h, `Role ${i + 1}: title, employer, city and dates`))}</div>
-                      </>
-                    ) : <p className="label m-0">Lines not under a role</p>}
-                    <p className="label mt-3 mb-1">What you did</p>
-                    <div className="grid gap-2">{g.lines.map((l) => lineRow(l, "What you did"))}</div>
-                    <button type="button" className="btn-link mt-2" onClick={() => insertAfter((g.lines.at(-1) ?? g.head.at(-1))!.key, { key: nextKey++, kind: "experience", text: "" })}>Add a line</button>
-                  </div>
-                ))}
-                <button type="button" className="btn mt-3" onClick={() => insertAfter(lastOf("experience"), { key: nextKey++, kind: "experience", text: "", role: true }, { key: nextKey++, kind: "experience", text: "" })}>Add role</button>
+                <p id="move-help" tabIndex={-1} className="hint mb-2">Drag a role by its handle, or use the arrows. Your CV lists roles in this order.</p>
+                <ol className="list-none m-0 p-0 grid gap-2" aria-label="Roles in order">
+                  {editGroups(linesOf("experience")).map((g, i, all) => {
+                    if (g.head.length === 0) return null;
+                    const k = keyOf(g) as number;
+                    const r = describeRole(g.head.map((h) => h.text));
+                    const name = [r.title, r.where].filter(Boolean).join(", ") || g.head[0].text;
+                    const first = all[0].head.length === 0 ? 1 : 0;
+                    return (
+                      <li key={k} className={`move-row border border-border/60 rounded-lg p-2 flex items-center gap-2 ${drag === i ? "opacity-50" : ""}`}
+                        draggable onDragStart={(e) => { setDrag(i); e.dataTransfer.effectAllowed = "move"; }} onDragEnd={() => setDrag(null)}
+                        onDragOver={(e) => { if (drag !== null) e.preventDefault(); }}
+                        onDrop={(e) => { e.preventDefault(); if (drag !== null) { moveRole(drag, i); setSaid(`Moved ${name} to place ${i - first + 1} of ${all.length - first}.`); } setDrag(null); }}>
+                        <span aria-hidden="true" className="move-handle cursor-grab text-muted px-1 select-none" title="Drag to move">⠿</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-medium break-words">{name}</span>
+                          {r.dates && <span className="block text-sm text-muted">{r.dates}</span>}
+                        </span>
+                        <button type="button" id={`up-${k}`} className="btn min-w-11 justify-center" disabled={i === first} aria-label={`Move ${name} up`} title="Move up"
+                          onClick={() => { moveRole(i, i - 1); setSaid(`Moved ${name} up, to place ${i - first} of ${all.length - first}.`); setFocusTarget(i - 1 === first ? `#down-${k}` : `#up-${k}`); }}>
+                          <span aria-hidden="true">↑</span>
+                        </button>
+                        <button type="button" id={`down-${k}`} className="btn min-w-11 justify-center" disabled={i === all.length - 1} aria-label={`Move ${name} down`} title="Move down"
+                          onClick={() => { moveRole(i, i + 1); setSaid(`Moved ${name} down, to place ${i - first + 2} of ${all.length - first}.`); setFocusTarget(i + 1 === all.length - 1 ? `#up-${k}` : `#down-${k}`); }}>
+                          <span aria-hidden="true">↓</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+                <p className="sr-only" role="status">{said}</p>
                 {doneBar("experience")}
               </div>
-            ) : <RolesView groups={groups.map((g) => ({ role: g.head.length ? describeRole(g.head.map((h) => h.text)) : null, lines: g.lines.map((l) => l.text) }))} />}
+            ) : groups.length === 0 && editing !== "experience" ? <p className="text-muted m-0">No roles yet.</p> : (
+              editGroups(linesOf("experience")).map((g) => {
+                const k = keyOf(g);
+                const view = { role: g.head.length ? describeRole(g.head.filter((h) => !removed.has(h.key)).map((h) => h.text)) : null, lines: g.lines.filter((l) => !removed.has(l.key) && l.text.trim()).map((l) => l.text) };
+                const label = view.role ? [view.role.title, view.role.where].filter(Boolean).join(", ") || "this role" : "lines not under a role";
+                if (editing === "experience" && role === k) return (
+                  <div key={k} data-role={k} className="fade-in border border-border/60 rounded-lg p-3 my-3">
+                    {g.head.length > 0 ? (
+                      <>
+                        <p className="label m-0 mb-1">Title, employer, city and dates</p>
+                        <p className="hint mt-0 mb-2">Keep the dates in it so the role is still recognised after you save.</p>
+                        <div className="grid gap-2">{g.head.map((h) => lineRow(h, "Title, employer, city and dates"))}</div>
+                      </>
+                    ) : <p className="hint m-0">These lines are not under a role. Add the role they belong to at the top, or remove them.</p>}
+                    {g.head.length === 0 && <button type="button" className="btn-link mt-2" onClick={() => { const head: Line = { key: nextKey++, kind: "experience", text: "", role: true }; insertBefore(g.lines[0].key, head); setRole(head.key); }}>Add the role they belong to</button>}
+                    <p className="label mt-3 mb-1">What you did</p>
+                    <div className="grid gap-2">{g.lines.map((l) => lineRow(l, "What you did"))}</div>
+                    <div className="flex flex-wrap gap-x-4">
+                      <button type="button" className="btn-link mt-2" onClick={() => insertAfter((g.lines.at(-1) ?? g.head.at(-1))!.key, { key: nextKey++, kind: "experience", text: "" })}>Add a line</button>
+                      <button type="button" className="btn-link mt-2" onClick={() => { setRemoved((s) => { const n = new Set(s); for (const l of [...g.head, ...g.lines]) n.add(l.key); return n; }); touch(); }}>Remove {g.head.length ? "this role" : "these lines"}</button>
+                    </div>
+                    {doneBar("experience")}
+                  </div>
+                );
+                if (view.lines.length === 0 && !view.role) return null;
+                return (
+                  <RoleRow key={k} group={view}>
+                    {editing !== "experience" && (
+                      <button type="button" id={`edit-role-${k}`} className="btn shrink-0" aria-label={`Edit ${label}`} onClick={() => open("experience", undefined, k)}>Edit</button>
+                    )}
+                  </RoleRow>
+                );
+              })
+            )}
           </section>
 
           <section className="profile-sec" aria-labelledby="h-education" data-sec="education">
             <SectionHead id="h-education" title="Education and certifications" action={editButton("education", "Edit education")} />
+            {savedNote("education")}
             {editing === "education" ? (
               <div className="fade-in grid gap-2">
                 {linesOf("education").map((l) => lineRow(l, "Education or certification"))}
