@@ -3,7 +3,7 @@ import { useState } from "react";
 import { parsePay } from "@/lib/fit/match";
 import type { Preferences } from "@/lib/profile";
 import { anywhereIn, COUNTRIES, INDIA, NOTICE_CHOICES, POPULAR_ABROAD, REMOTE_CHOICES, ROLE_GROUPS, SINGAPORE, type CityChoice } from "@/lib/preference-lists";
-import { addChoices, listedNotice, listedPlace, listedRole, MAX_CHOICES, PAY_CHOICES, payLabel, payText, readPay, wantsAbroad, type PayChoice } from "@/lib/preference-values";
+import { addChoices, listedNotice, listedPlace, listedRole, MAX_CHOICES, roleName, PAY_CHOICES, payLabel, payText, readPay, wantsAbroad, type PayChoice } from "@/lib/preference-values";
 import { ListPicker, type Choice, type ChoiceGroup } from "./ListPicker";
 import { WORK_LABEL } from "./ProfileView";
 
@@ -47,8 +47,8 @@ export function PrefInput({ field, id, value, locations, onChange, startOpen = f
 }) {
   switch (field.key) {
     case "desired_roles":
-      return <ListPicker id={id} label={field.label} groups={ROLES} initial={addChoices([], value, listedRole, Infinity)} max={MAX_CHOICES} startOpen={startOpen}
-        add={(list, t) => addChoices(list, t, listedRole)} listed={(v) => listedRole(v) === v} onChange={(v) => onChange(v.join(", "))}
+      return <ListPicker id={id} label={field.label} groups={ROLES} initial={addChoices([], value, roleName, Infinity)} max={MAX_CHOICES} startOpen={startOpen}
+        add={(list, t) => addChoices(list, t, roleName)} listed={(v) => listedRole(v) === v} onChange={(v) => onChange(v.join(", "))}
         placeholder="Search or choose a role" otherLabel="Type a job title" chosenLabel="Your roles" hint={`Choose up to ${MAX_CHOICES}. We also look for other names of the same role.`} />;
     case "locations":
       return <ListPicker id={id} label={field.label} groups={PLACES} hidden={PLACES_FOUND} initial={addChoices([], value, listedPlace, Infinity)} max={MAX_CHOICES} startOpen={startOpen}

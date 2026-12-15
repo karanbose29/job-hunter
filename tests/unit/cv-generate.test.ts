@@ -82,7 +82,7 @@ describe("the one free build", () => {
     expect(deps.complete).not.toHaveBeenCalled();
     expect(deps.completeHosted).toHaveBeenCalledWith(expect.objectContaining({ thinkingLevel: "MINIMAL" }));
     expect(a.drafts).toHaveLength(1);
-    expect(a.drafts[0]).toMatchObject({ p_data: { full_name: "Asha Example", headline: "Product Manager" }, p_preferences: { desired_roles: "Senior Product Manager, fintech" }, p_source_cv_id: null });
+    expect(a.drafts[0]).toMatchObject({ p_data: { full_name: "Asha Example", headline: "Product Manager" }, p_preferences: { desired_roles: "Senior product manager, fintech" }, p_source_cv_id: null });
   });
   it("then falls back to a request for the candidate's own AI app, without calling Job Hunter's key", async () => {
     const { a, deps, ctx } = account();
