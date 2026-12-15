@@ -1,7 +1,7 @@
 import type { Preferences, ProfileData } from "@/lib/profile";
 import { inWantedPlace, remoteAbroad, remoteInIndiaOnly, wantedPlaces, wantsSomewhere } from "./places";
 
-export const ASSESSMENT_METHOD = "keyword_evidence_v2";
+export const ASSESSMENT_METHOD = "keyword_evidence_v3";
 
 export type JobInput = { title: string; company: string; location: string | null; description: string };
 export type Evidence = { fact_id: string | null; text: string };
@@ -32,15 +32,19 @@ export function terms(text: string): string[] {
 }
 
 const BULLET = /^\s*([•●▪◦‣\-–*·]|\d+[.)])\s+/;
-const REQ_HINT = /\b(experience|knowledge|ability|proficien|familiar|degree|years|understanding|expertise|background|track record|skills?)\b/i;
+const REQ_HINT = /\b(experience|exp|knowledge|ability|proficien|familiar|degree|years|yrs|understanding|expertise|background|track record|skills?|acumen)\b/i;
+/** A heading inside a posting ("Required Candidate profile", "Responsibilities:"), not something asked for. */
+const HEADING = /^(?:(?:required|desired|preferred|ideal)\s+)?(?:candidate\s+profile|job\s+description|role\s+(?:&|and)\s+responsibilities|responsibilities|requirements|qualifications|key\s+skills|about\s+(?:the\s+)?(?:role|company|us|job)|what\s+you(?:'ll|\s+will)\s+do|who\s+you\s+are)\s*:?$/i;
 
 /** Pull requirement-like lines out of a pasted job description. */
 export function extractRequirements(description: string): string[] {
   const lines = description.split(/\n+/).map((l) => l.trim()).filter(Boolean);
   let reqs = lines.filter((l) => BULLET.test(l)).map((l) => l.replace(BULLET, "").trim());
   if (reqs.length < 3) {
-    const sentences = description.split(/(?<=[.;])\s+|\n+/).map((s) => s.trim());
+    const sentences = description.split(/(?<=[.;])\s+|\n+/).map((s) => s.trim()).filter((s) => !HEADING.test(s));
     reqs = [...reqs, ...sentences.filter((s) => REQ_HINT.test(s) && s.length < 300)];
+    // A short posting with no bullets (common on Naukri) states what it wants in plain sentences: check each one.
+    if (reqs.length < 3) reqs = [...reqs, ...sentences.filter((s) => s.length >= 20 && s.length < 400)];
   }
   // The same line can arrive twice (once as a bullet, once as a sentence); compare without bullets or punctuation.
   const key = (r: string) => r.replace(BULLET, "").toLowerCase().replace(/[^a-z0-9+#]+/g, " ").trim();

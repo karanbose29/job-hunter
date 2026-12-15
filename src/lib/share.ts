@@ -12,6 +12,8 @@ export type Shared = {
 /** Text longer than this, shared with a title, is the posting itself (selected on the page), not a line naming the job. */
 const DESCRIPTION_FROM = 300;
 
+import { wantedPlaces } from "@/lib/fit/places";
+
 const URL_RE = /https?:\/\/[^\s<>"']+/i;
 const clean = (s: string) => s.replace(/\s+/g, " ").replace(/^[\s"'“”‘’:|–—-]+|[\s"'“”‘’:|–—-]+$/g, "").trim();
 
@@ -32,6 +34,12 @@ const SITES = String.raw`LinkedIn|Naukri(?:\.com)?|Indeed(?:\.com)?|Instahyre|Fo
 /** "5 to 8 years of experience", "5-8 Yrs": a part of a job site's tab title that is not the title, company or city. */
 const EXPERIENCE = /\b\d+\s*(?:-|to)\s*\d+\s*(?:yrs?|years?)\b|\byears? of experience\b|\bfresher\b/i;
 
+/** "Delhi / NCR, Mumbai (All Areas)", "Remote": every piece is a known place, so it is where, not who. */
+export function isPlace(s: string): boolean {
+  const pieces = s.split(/[,/;]|\s+(?:and|or|&)\s+/).map((x) => x.replace(/\((?:all areas|hybrid|remote|on-?site)\)/gi, "").trim()).filter(Boolean);
+  return pieces.length > 0 && pieces.every((x) => /^(?:remote|hybrid|on-?site|work from home|wfh|pan india|anywhere in india)$/i.test(x) || wantedPlaces(x).ids.size > 0 || wantedPlaces(x).countries.size > 0);
+}
+
 /** Title, company and city from the usual share wordings and tab titles; blank when they cannot be told apart. */
 function titleAndCompany(line: string): { title: string; company: string; location: string } {
   // Browser tab titles may start with an unread count, or (Greenhouse) with "Job Application for",
@@ -48,7 +56,12 @@ function titleAndCompany(line: string): { title: string; company: string; locati
   // Naukri: "Senior Product Manager - Acme Pay - 5 to 8 years of experience - Bengaluru"
   const parts = t.split(/\s+[-|–—]\s+/);
   const exp = parts.findIndex((x) => EXPERIENCE.test(x));
-  if (parts.length >= 3 && exp >= 2) return { title: clean(parts[0]), company: clean(parts[1]), location: where(parts.slice(exp + 1).join(", ")) };
+  if (parts.length >= 3 && exp >= 2) {
+    // A confidential or recruiter posting has no company: the part after the title is then the city.
+    const named = parts.slice(1, exp).filter((x) => !isPlace(x));
+    const places = [...parts.slice(1, exp).filter((x) => isPlace(x)), ...parts.slice(exp + 1)];
+    return { title: clean(parts[0]), company: clean(named.join(" - ")), location: where(places.join(", ")) };
+  }
   return { ...titleAndCompanyOnly(t), location: "" };
 }
 
@@ -69,7 +82,11 @@ function titleAndCompanyOnly(t: string): { title: string; company: string } {
   return { title: t, company: "" };
 }
 
-export function readShared(p: { title?: string; text?: string; url?: string }): Shared {
+/**
+ * `company` and `place` come only from our Chrome extension, read from the page's own job listing
+ * data; when present they win over what the tab title suggests.
+ */
+export function readShared(p: { title?: string; text?: string; url?: string; company?: string; place?: string }): Shared {
   const title = (p.title ?? "").slice(0, 1000);
   const text = (p.text ?? "").slice(0, 4000);
   const source_url = safeUrl(p.url ?? "") || safeUrl(text) || safeUrl(title);
@@ -85,7 +102,9 @@ export function readShared(p: { title?: string; text?: string; url?: string }): 
   }
   const notAJob = notJobPage(source_url);
   if (notAJob) return { title: "", company: "", location: "", source_url, description, notAJob };
-  return { title: best.title.slice(0, 300), company: best.company.slice(0, 300), location: best.location.slice(0, 300), source_url, description, notAJob };
+  const company = (p.company ?? "").trim() || best.company;
+  const location = (p.place ?? "").trim() || best.location;
+  return { title: best.title.slice(0, 300), company: company.slice(0, 300), location: location.slice(0, 300), source_url, description, notAJob };
 }
 
 /**
