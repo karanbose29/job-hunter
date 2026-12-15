@@ -16,6 +16,8 @@ export function ImportContacts({ targets }: { targets: { key: string; name: stri
   const [which, setWhich] = useState<Which>("all");
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<number | null>(null); // people sent so far, while importing
+  const [reading, setReading] = useState<string | null>(null); // the name of the file being read
+  const [over, setOver] = useState(false); // a file is being dragged over the box
 
   const keys = new Set(targets.map((t) => t.key));
   const choices = file ? {
@@ -27,6 +29,9 @@ export function ImportContacts({ targets }: { targets: { key: string; name: stri
     setProblem(null);
     if (!f) return;
     if (f.size > MAX_MB * 1024 * 1024) { setProblem(`That file is over ${MAX_MB} MB. If it has photos in it, export it without them.`); return; }
+    // A folder named like a zip (the Mac unzips "….zip" into a folder of that name) arrives as an empty file.
+    if (f.size === 0) { setProblem(`"${f.name}" is empty, or it is a folder. Open the folder and choose the connections file inside it.`); return; }
+    setReading(f.name);
     try {
       const parsed = parseContactsFile(f.name, await f.text());
       if (parsed.rows.length > MAX_PEOPLE) { setProblem(`That file has ${people(parsed.rows.length)}. The most we can read is ${MAX_PEOPLE.toLocaleString("en-IN")}.`); return; }
@@ -35,7 +40,9 @@ export function ImportContacts({ targets }: { targets: { key: string; name: stri
       // An address book is mostly people with no company, who cannot refer anyone.
       setWhich(parsed.source === "linkedin_csv" || !rows.some((r) => r.company) ? "all" : "company");
     } catch (e) {
-      setProblem(e instanceof ImportFileError ? e.message : "We couldn't read that file. Choose it again, or export it again.");
+      setProblem(e instanceof ImportFileError ? e.message : `We couldn't read "${f.name}". If it is a folder, open it and choose the connections file inside. Otherwise choose it again, or export it again.`);
+    } finally {
+      setReading(null);
     }
   }
 
@@ -60,21 +67,30 @@ export function ImportContacts({ targets }: { targets: { key: string; name: stri
 
   const busy = done !== null;
   return (
-    <section aria-labelledby="import-h" className="card space-y-3">
+    <section aria-labelledby="import-h" className={`card space-y-3 ${over ? "outline-2 outline-dashed outline-[var(--accent)]" : ""}`}
+      onDragOver={(e) => { if (!busy && e.dataTransfer.types.includes("Files")) { e.preventDefault(); setOver(true); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
+      onDrop={(e) => { e.preventDefault(); setOver(false); if (!busy) void read(e.dataTransfer.files[0]); }}>
       <h2 id="import-h">Import contacts</h2>
-      <p className="text-sm">Choose LinkedIn&apos;s Connections.csv, a Google Contacts CSV, or a .vcf file from your phone. The file is read in your browser. We save only names, companies, job titles, email addresses and LinkedIn links, for the people you choose. We never contact them.</p>
+      <p className="text-sm">Choose LinkedIn&apos;s connections file (Connections.csv or LinkedIn_Connections.csv), a Google Contacts CSV, or a .vcf file from your phone. The file is read in your browser. We save only names, companies, job titles, email addresses and LinkedIn links, for the people you choose. We never contact them.</p>
       <details className="text-sm">
         <summary className="cursor-pointer font-medium">How to get the file</summary>
         <ul className="list-disc pl-5 mt-2 space-y-1">
-          <li><strong>LinkedIn:</strong> Settings, Data privacy, Get a copy of your data, then choose Connections. LinkedIn emails you a link, usually within minutes. Open the zip and choose Connections.csv.</li>
+          <li><strong>LinkedIn:</strong> Settings, Data privacy, Get a copy of your data, then choose Connections. LinkedIn emails you a link, usually within minutes. Open the zip, or the folder your computer unzips it into, and choose Connections.csv (newer exports call it LinkedIn_Connections.csv).</li>
           <li><strong>Google Contacts:</strong> on contacts.google.com, Export, then Google CSV or vCard.</li>
           <li><strong>iPhone:</strong> in Contacts, open Lists, hold a list, then Export.</li>
         </ul>
       </details>
       <div className="flex flex-wrap items-center gap-3">
-        <input ref={input} type="file" accept=".csv,.vcf,.zip,text/csv,text/vcard,text/x-vcard" aria-label="Contacts file" className="sr-only" onChange={(e) => { const f = e.currentTarget.files?.[0]; void read(f); e.currentTarget.value = ""; }} />
-        <button type="button" className={file ? "btn" : "btn btn-primary"} disabled={busy} onClick={() => input.current?.click()}>{file ? "Choose a different file" : "Choose a file"}</button>
-        {file && <span aria-live="polite"><strong>{SOURCE_LABEL[file.source]}</strong>: {people(file.rows.length)}</span>}
+        {/* A label opens the file picker by itself, with no script needed. */}
+        <label className={`${file ? "btn" : "btn btn-primary"} cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 ${busy || reading ? "pointer-events-none opacity-60" : ""}`}>
+          <input ref={input} type="file" accept=".csv,.vcf,text/csv,text/vcard,text/x-vcard" className="sr-only" disabled={busy || !!reading}
+            onChange={(e) => { const f = e.currentTarget.files?.[0]; void read(f); e.currentTarget.value = ""; }} />
+          <span aria-hidden="true">{file ? "Choose a different file" : "Choose a file"}</span>
+          <span className="sr-only">Contacts file</span>
+        </label>
+        <span className="hint hidden sm:inline">or drop it here</span>
+        <span aria-live="polite">{reading ? <>Reading {reading}…</> : file && <><strong>{SOURCE_LABEL[file.source]}</strong>: {people(file.rows.length)}</>}</span>
       </div>
       {problem && <p className="notice notice-warn" role="alert">{problem}</p>}
       {file && choices && (
