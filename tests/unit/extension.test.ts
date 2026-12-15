@@ -17,7 +17,7 @@ import { copyableAnswers } from "@/lib/services/extension";
 import type { SavedAnswer } from "@/lib/services/prep";
 import { UserError } from "@/lib/services/types";
 import { readShared } from "@/lib/share";
-import { matchPackage, offLimits, shareUrl } from "../../extension/lib.js";
+import { matchPackage, offLimits, readPage, shareUrl } from "../../extension/lib.js";
 
 const USER = "11111111-1111-4111-8111-111111111111";
 const JOB = "22222222-2222-4222-8222-222222222222";
@@ -132,5 +132,42 @@ describe("the helpers", () => {
     expect(matchPackage(packages, "https://careers.acme.example/roles/product-lead/apply")).toEqual({ id: "acme", how: "page" });
     expect(matchPackage(packages, "https://careers.acme.example/roles/product-leader")).toEqual({ id: "acme", how: "site" });
     for (const other of ["https://elsewhere.example/", "chrome://extensions", undefined]) expect(matchPackage(packages, other)).toBeNull();
+  });
+});
+
+describe("reading the page on click", () => {
+  // A tiny stand-in for the page: readPage only uses these.
+  function page({ selection = "", ld = [] as string[], boxes = {} as Record<string, string> }) {
+    vi.stubGlobal("getSelection", () => selection);
+    vi.stubGlobal("location", { href: "https://www.naukri.com/job-listings-vp-hardlines-123456" });
+    vi.stubGlobal("DOMParser", class { parseFromString(html: string) { return { body: { textContent: html.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&") } }; } });
+    vi.stubGlobal("document", {
+      title: "VP Hardlines - Unicorn Ecomm Startup - 12 to 18 years - Bengaluru",
+      querySelectorAll: () => ld.map((textContent) => ({ textContent })),
+      querySelector: (sel: string) => (sel in boxes ? { innerText: boxes[sel] } : null),
+    });
+  }
+  const long = "Own the hardlines category P&L across home and kitchen. ".repeat(6);
+
+  it("sends what the candidate selected, first", async () => {
+    page({ selection: "  Lead the category  ", ld: [JSON.stringify({ "@type": "JobPosting", description: long })] });
+    expect(readPage().text).toBe("Lead the category");
+    vi.unstubAllGlobals();
+  });
+
+  it("otherwise takes the description from the page's job listing data, as plain text", async () => {
+    page({ ld: ["not json", JSON.stringify({ "@graph": [{ "@type": "Organization" }, { "@type": "JobPosting", description: "<p>Own the P&amp;L.</p><ul><li>12+ years in retail</li></ul>" }] })] });
+    const r = readPage();
+    expect(r.text).toBe("Own the P&L.\n• 12+ years in retail");
+    expect(r.title).toMatch(/^VP Hardlines/);
+    vi.unstubAllGlobals();
+  });
+
+  it("falls back to a known description box, and sends nothing when there is none", async () => {
+    page({ boxes: { "[class*='dang-inner-html']": long } });
+    expect(readPage().text).toBe(long.trim());
+    page({ boxes: { "#job-details": "Too short to be a description." } });
+    expect(readPage().text).toBe("");
+    vi.unstubAllGlobals();
   });
 });

@@ -42,7 +42,7 @@ export default async function SharePage({ searchParams }: PageProps<"/share">) {
           {shared.notAJob ? (
             <p className="notice notice-warn m-0" role="status">This page does not look like a job on {shared.notAJob}. Open the job itself, then send it again. Or fill in the job here.</p>
           ) : (
-            <p className="hint text-sm">{shared.title && shared.company ? "Filled in from the page's title. Check it, then save." : "Check the title and company, then save."} {shared.description ? "" : "You can add the description later from the job page."}</p>
+            <p className="hint text-sm">{shared.title && shared.company ? "Filled in from the page's title. Check it, then save." : "Check the title and company, then save."} {shared.description ? "" : "Add the job description below to check your fit."}</p>
           )}
           <div><label htmlFor="title" className="label">Job title *</label><input id="title" name="title" required maxLength={300} defaultValue={shared.title} className="input w-full" /></div>
           <div><label htmlFor="company" className="label">Company *</label><input id="company" name="company" required maxLength={300} defaultValue={shared.company} className="input w-full" autoFocus={!!shared.title && !shared.company} /></div>
@@ -52,12 +52,20 @@ export default async function SharePage({ searchParams }: PageProps<"/share">) {
             <input id="source_url" name="source_url" type="url" defaultValue={shared.notAJob ? "" : shared.source_url} className="input w-full" />
             <p className="hint text-sm">Saved as a reference only. Job Hunter does not open or read the page.</p>
           </div>
-          {shared.description && (
+          {shared.description ? (
             <div>
               <label htmlFor="description" className="label">Description</label>
               <textarea id="description" name="description" maxLength={30000} defaultValue={shared.description} className="textarea" style={{ minHeight: "10rem" }} />
-              <p className="hint text-sm">The text you selected on the page.</p>
+              <p className="hint text-sm">From the page: the text you selected, or the job&apos;s description.</p>
             </div>
+          ) : (
+            <details>
+              <summary className="link cursor-pointer text-sm">Add the job description, for the fit check</summary>
+              <div className="pt-2">
+                <label htmlFor="description" className="sr-only">Description</label>
+                <textarea id="description" name="description" maxLength={30000} className="textarea" style={{ minHeight: "10rem" }} placeholder="Copy the description from the job's page and paste it here." />
+              </div>
+            </details>
           )}
           <SubmitButton className="btn btn-primary w-full">Save to board</SubmitButton>
         </form>

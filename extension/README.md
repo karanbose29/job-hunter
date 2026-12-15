@@ -12,7 +12,7 @@ It needs Chrome 116 or later. After changing a file here, press the reload arrow
 
 ## Use it
 
-- **Save a job:** on the job's page, click the Job Hunter icon, then **Send Current Page to Hunt**. Or right-click the page and choose **Send job to Job Hunter**. Select the description first to send it too (up to about 4,000 characters; fewer in Hindi and other non-Latin scripts). You check the details in Job Hunter before saving.
+- **Save a job:** on the job's page, click the Job Hunter icon, then **Send Current Page to Hunt**. Or right-click the page and choose **Send job to Job Hunter**. The job's description goes with it (up to about 4,000 characters; fewer in Hindi and other non-Latin scripts). If the wrong text comes through, select the description first: what you select is sent instead. You check the details in Job Hunter before saving.
 - **Apply:** click the icon on the application page. If it is a Ready job's page, that application is chosen; otherwise choose it from the list. Copy what you need, submit the form, then press **Mark as Applied**.
 
 Click the icon once on each new page you want to save or have recognised: Chrome shows the extension nothing about a page until you do.
@@ -25,7 +25,7 @@ Choose **Local Dev** at the bottom of the panel. Sign in at `http://localhost:30
 
 ## Limits kept on purpose
 
-- No content scripts, no access to all sites, nothing read in the background. The page's address, title and selected text are read only when you click.
+- No content scripts, no access to all sites, nothing read in the background. Only when you click: the page's address, its title, and the text you selected or, with nothing selected, the job's description (from the job listing data the page publishes for search engines, or a known job board's description box). Nothing else on the page is read.
 - ChatGPT, Claude and Gemini pages are never read.
 - It never fills in or submits a form.
 

@@ -64,7 +64,7 @@ export default function PrivacyPage() {
       <h2>If you use our Chrome extension</h2>
       <ul className="list-disc pl-5 space-y-1">
         <li>Apart from Job Hunter itself, it can see a page only after you click its icon or its right-click item there. It does not read pages in the background.</li>
-        <li>When you choose to send a page, it takes the page&apos;s address, its title and any text you selected, and opens them in Job Hunter for you to check and save. Sending is refused on ChatGPT, Claude and Gemini pages.</li>
+        <li>When you choose to send a page, it takes the page&apos;s address, its title, and the text you selected or, if you selected nothing, the job&apos;s description from that page, and opens them in Job Hunter for you to check and save. Sending is refused on ChatGPT, Claude and Gemini pages.</li>
         <li>On a page you clicked, it compares the address with your Ready applications to pick the right one. That happens in your browser; the address is not sent to us.</li>
         <li>It shows your approved documents and verified answers using your normal sign-in, and copies one only when you press Copy. It does not fill in or submit forms.</li>
       </ul>
@@ -87,7 +87,7 @@ export default function PrivacyPage() {
       <h2>Where it is stored</h2>
       <ul className="list-disc pl-5 space-y-1">
         <li><strong>Supabase</strong> stores the database, your CV files, sign-in and any AI key you connect, in Mumbai, India.</li>
-        <li><strong>Vercel</strong> runs the website. Your requests pass through its servers, which may be outside India, and it keeps short-lived request logs. These can include the address of a page you open, which for a job you share or send carries its link, title and selected text.</li>
+        <li><strong>Vercel</strong> runs the website. Your requests pass through its servers, which may be outside India, and it keeps short-lived request logs. These can include the address of a page you open, which for a job you share or send carries its link, title and description or selected text.</li>
         {hosted && <li><strong>Google</strong> runs the AI that writes your drafts, only if you agree to use it, as described above.</li>}
         <li><strong>Your AI provider</strong>, only if you connect your own key, as described above.</li>
         <li><strong>Google</strong> and <strong>LinkedIn</strong>, only if you choose to sign in with them. They learn that you signed in to Job Hunter.</li>

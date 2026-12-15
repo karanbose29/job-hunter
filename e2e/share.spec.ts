@@ -1,5 +1,6 @@
+import { createClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
-import { newUser, signIn } from "./helpers";
+import { env, newUser, signIn } from "./helpers";
 
 // What Android sends when a job is shared to the installed app: a GET to /share with the shared
 // title, text and link. Synthetic wording; no real posting.
@@ -64,4 +65,38 @@ test("the account menu explains how to share jobs from other apps", async ({ pag
   await page.getByRole("menuitem", { name: "Save jobs from other apps" }).click();
   await expect(page.getByRole("heading", { name: "Save jobs from other apps", level: 1 })).toBeVisible();
   await expect(page.getByText("Add to Home screen")).toBeVisible();
+});
+
+test("a job sent without its description can have it pasted in, then the fit check runs", async ({ page }) => {
+  const user = await newUser();
+  const opts = { auth: { persistSession: false } };
+  const { data } = await createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, opts).auth.signInWithPassword(user);
+  expect((await createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_TEST_SECRET_KEY, opts).from("profile_versions").insert({
+    user_id: data.user!.id, version: 1, status: "approved", approved_at: new Date().toISOString(), preferences: { locations: "Bengaluru" },
+    data: { full_name: "Asha Rao", headline: "Category Head", years_experience: 12, skills: ["Merchandising"], facts: [
+      { id: "F1", kind: "experience", text: "Category Head, Orbit Retail, Bengaluru, Jan 2019 - Present" },
+      { id: "F2", kind: "achievement", text: "Grew home and kitchen merchandising revenue by 40% with new private labels" },
+    ] },
+  })).error).toBeNull();
+  await signIn(page, user);
+
+  await page.goto("/share?" + new URLSearchParams({ title: "VP Hardlines - Orbit Retail - 12 to 18 years - Bengaluru", text: "", url: "https://www.naukri.com/job-listings-vp-hardlines-orbit-retail-bengaluru-12-to-18-years-151225000001" }));
+  await expect(page.getByLabel("Description")).toBeHidden();
+  await page.getByText("Add the job description, for the fit check").click();
+  await expect(page.getByLabel("Description")).toBeVisible();
+  await page.getByRole("button", { name: "Save to board" }).click();
+
+  await expect(page.getByTestId("no-description")).toContainText("saved without its description");
+  await expect(page.getByLabel("Job description")).toBeHidden();
+  await page.getByText("Paste the job description").click();
+  await page.getByLabel("Job description").fill([
+    "- 12+ years of experience in merchandising for home and kitchen categories",
+    "- Experience building private labels and growing revenue",
+    "- Strong knowledge of vendor negotiation and sourcing",
+    "- Lead a team of category managers across hardlines",
+  ].join("\n"));
+  await page.getByRole("button", { name: "Save and check fit" }).click();
+  await expect(page.getByText("Description saved and fit check updated.")).toBeVisible();
+  await expect(page.getByTestId("fit-score")).toHaveText(/\d+% (Strong|Partial|Low) match/);
+  await expect(page.getByTestId("no-description")).toHaveCount(0);
 });

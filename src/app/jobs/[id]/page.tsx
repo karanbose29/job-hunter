@@ -21,7 +21,8 @@ import { getApprovedProfile } from "@/lib/services/profile";
 import { OUTCOME_LABEL, STAGE_LABEL } from "@/lib/services/types";
 import { ASSESSMENT_METHOD, fitScore } from "@/lib/fit/assess";
 import { addNoteAction, followedUpAction, nextActionAction, roundAction } from "@/app/track/actions";
-import { assessAction } from "./actions";
+import { addDescriptionAction, assessAction } from "./actions";
+import { SubmitButton } from "@/components/SubmitButton";
 
 const EVENT_LABEL: Record<string, string> = {
   created: "Saved to board", stage_changed: "Moved", employer_site_opened: "Opened employer site",
@@ -61,6 +62,8 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   const outdated = assessment && profile && assessment.profile_version_id !== profile.id;
   const oldMethod = assessment && assessment.result.method !== ASSESSMENT_METHOD;
   const score = assessment ? fitScore(assessment.result) : null;
+  // Jobs sent from a page with nothing selected arrive with no description, or only a line or two.
+  const noDescription = (job.description ?? "").trim().length < 200;
 
   return (
     <section className="space-y-6">
@@ -89,6 +92,20 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
               )}
             </div>
             {!profile && <p className="hint">Approve your <Link href="/profile" className="link">profile</Link> first.</p>}
+            {profile && noDescription && (
+              <div className="space-y-2" data-testid="no-description">
+                <p className="m-0 text-sm">This job was saved without its description, so there is nothing to check yet.</p>
+                <details>
+                  <summary className="link cursor-pointer text-sm">Paste the job description</summary>
+                  <form action={addDescriptionAction} className="space-y-2 pt-2">
+                    <input type="hidden" name="job_id" value={id} />
+                    <label htmlFor="add-description" className="sr-only">Job description</label>
+                    <textarea id="add-description" name="description" required maxLength={30000} className="textarea" style={{ minHeight: "10rem" }} placeholder="Copy the description from the job's page and paste it here." />
+                    <SubmitButton className="btn btn-primary">Save and check fit</SubmitButton>
+                  </form>
+                </details>
+              </div>
+            )}
             {outdated && <p className="notice notice-warn">This check used an older version of your profile. Run it again.</p>}
             {!outdated && oldMethod && <p className="notice notice-warn">This check was made with an earlier, less careful version of the fit check. Run it again.</p>}
             {assessment && (
