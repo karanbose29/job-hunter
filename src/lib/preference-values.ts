@@ -19,6 +19,32 @@ for (const [typed, name] of [["bangalore", "Bengaluru"], ["bombay", "Mumbai"], [
 
 /** The listed role with this name or other name, if there is one. */
 export const listedRole = (s: string): string | undefined => ROLE_NAMES.get(plainTitle(s));
+
+// Words a typed title keeps as written here, as the role list does ("HR manager", "DevOps engineer").
+const KEEP = new Map([
+  "CEO", "COO", "CFO", "CTO", "CMO", "CPO", "CIO", "CHRO", "CISO", "CXO", "CRO", "CBO", "VP", "AVP", "SVP", "EVP", "GM", "AGM", "DGM", "MD",
+  "HR", "HRBP", "L&D", "AI", "ML", "IT", "QA", "UX", "UI", "SEO", "SEM", "PR", "R&D", "IoT", "API", "SQL", "ERP", "SAP", "CRM", "ESG", "FP&A",
+  "GTM", "P&L", "BI", "PMO", "NGO", "CSR", "EHS", "KAM", "B2B", "B2C", "D2C", "SaaS", "DevOps", "MLOps", "iOS", "AWS", "BFSI", "FMCG", "CA", "CS",
+  "US", "UK", "EU", "APAC", "EMEA", "MENA", "LATAM", "II", "III", "IV",
+].map((w) => [w.toLowerCase(), w]));
+
+/**
+ * A typed job title written the way the list writes its roles: a capital first letter, the rest in
+ * small letters, short forms such as HR and CEO in capitals. "growth accelerator MANAGER" → "Growth
+ * accelerator manager". Stray marks at either end and extra spaces go.
+ */
+export function tidyRole(s: string): string {
+  const words = s.replace(/^[\s\-–—.,:;*•·"'()]+|[\s\-–—.,:;*•·"'(]+$/g, "").replace(/\s+/g, " ").split(" ").filter(Boolean);
+  return words.map((w, i) => {
+    const kept = KEEP.get(w.toLowerCase());
+    if (kept) return kept;
+    const lower = w.toLowerCase();
+    return i === 0 ? lower.charAt(0).toUpperCase() + lower.slice(1) : lower;
+  }).join(" ");
+}
+
+/** The name a typed role is kept under: the listed one if there is one, else the typed one, tidied. */
+export const roleName = (s: string): string => listedRole(s) ?? tidyRole(s);
 export const listedPlace = (s: string): string | undefined => PLACE_NAMES.get(low(s));
 
 /** The list with what was typed added: one entry each, under the listed name where there is one. */

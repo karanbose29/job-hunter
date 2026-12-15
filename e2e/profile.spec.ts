@@ -102,9 +102,9 @@ test("edit the draft profile in place, save it and approve it", async ({ page })
     await looking.getByRole("button", { name: "Remove Senior product manager" }).click();
     await search.fill("general man");
     await page.keyboard.press("Enter");
-    await search.fill("Operations Wizard"); // not on the list: Other carries it over
+    await search.fill("operations WIZARD"); // not on the list: Other carries it over, and it is tidied when added
     await page.getByRole("option", { name: /Other: use/ }).click();
-    await expect(looking.getByLabel("Type a job title")).toHaveValue("Operations Wizard");
+    await expect(looking.getByLabel("Type a job title")).toHaveValue("operations WIZARD");
     await looking.getByRole("button", { name: "Save" }).click(); // saved without pressing Add
     await expect(looking.getByText("Roles saved.")).toBeVisible();
     await looking.getByRole("button", { name: /^Work arrangement/ }).click();
@@ -135,7 +135,7 @@ test("edit the draft profile in place, save it and approve it", async ({ page })
     await page.reload();
     await expect(page.getByText(/Approved version 6/)).toBeVisible();
     for (const shown of [/Austin, Delhi NCR/, /₹30–35 LPA/, /45 days/]) await expect(looking.getByRole("button", { name: shown })).toBeVisible();
-    await expect(looking.getByRole("button", { name: /General manager, Operations Wizard/ })).toBeVisible();
+    await expect(looking.getByRole("button", { name: /General manager, Operations wizard/ })).toBeVisible();
     await expect(looking.getByRole("button", { name: /Hybrid/ })).toBeVisible();
     await expect(page.getByRole("region", { name: "Experience" }).getByText("Wrote the weekly category report")).toBeVisible();
   });
@@ -164,7 +164,7 @@ test("edit the draft profile in place, save it and approve it", async ({ page })
     await expect(page.getByText(/Approved version 7/)).toBeVisible();
     for (const s of ["Negotiation", "Power BI", "Budgeting"]) await expect(skills.getByText(s, { exact: true })).toBeVisible();
     await expect(skills.getByText("Contract farming")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /General manager, Operations Wizard/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /General manager, Operations wizard/ })).toBeVisible();
   });
 });
 

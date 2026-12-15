@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parsePay } from "@/lib/fit/match";
 import { ROLE_GROUPS } from "@/lib/preference-lists";
-import { addChoices, listedPlace, listedRole, MAX_CHOICES, PAY_CHOICES, payText, readPay, wantsAbroad } from "@/lib/preference-values";
+import { addChoices, listedPlace, listedRole, MAX_CHOICES, PAY_CHOICES, payText, readPay, roleName, tidyRole, wantsAbroad } from "@/lib/preference-values";
 import { preferencesSchema } from "@/lib/profile";
 
 describe("choices kept as text", () => {
@@ -46,5 +46,21 @@ describe("pay", () => {
     expect(payText({ currency: "USD", from: 0, to: 0, other: "135K" })).toBe("USD 135K");
     expect(payText({ currency: "USD", from: 0, to: 0, other: "AED 300K" })).toBe("AED 300K");
     expect(payText({ currency: "INR", from: 0, to: 0, other: "negotiable" })).toBe("negotiable");
+  });
+});
+
+describe("a typed role", () => {
+  it("is written the way the list writes its roles", () => {
+    expect(tidyRole("growth accelerator manager")).toBe("Growth accelerator manager");
+    expect(tidyRole("HEAD OF PARTNERSHIPS")).toBe("Head of partnerships");
+    expect(tidyRole("vp sales")).toBe("VP sales");
+    expect(tidyRole("hr ops lead")).toBe("HR ops lead");
+    expect(tidyRole("  - saas   devops Engineer.  ")).toBe("SaaS DevOps engineer");
+    expect(tidyRole("fp&a lead, apac")).toBe("FP&A lead, APAC");
+  });
+  it("takes the listed name when there is one, and is added once whatever its case", () => {
+    expect(roleName("coo")).toBe("Chief operating officer");
+    expect(roleName("senior PRODUCT manager")).toBe("Senior product manager");
+    expect(addChoices(["Growth accelerator manager"], "GROWTH accelerator  manager, board member", roleName)).toEqual(["Growth accelerator manager", "Board member"]);
   });
 });

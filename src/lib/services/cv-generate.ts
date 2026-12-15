@@ -7,6 +7,7 @@ import { buildCvPrompt, CV_SYSTEM_PROMPT, cvFromReply, parseCvReply, sourcesOf, 
 import { intakeSchema, type Intake } from "@/lib/cv/intake";
 import { draftProfileFromText } from "@/lib/cv/parse";
 import { prefillFromCv } from "@/lib/prefill";
+import { roleName } from "@/lib/preference-values";
 import { preferencesSchema } from "@/lib/profile";
 import { anonClient } from "@/lib/supabase/anon";
 import { byokEnabled, listAiConnections } from "./ai-connections";
@@ -92,7 +93,7 @@ async function saveDb(ctx: Ctx, intake: Intake, src: Sources, reply: CvReply) {
   });
   if (!built) throw new HuntUpstreamError("The AI's reply had no job in it that matches what you entered.", "bad_response");
   const prefs = draft?.preferences ?? approved?.preferences ?? preferencesSchema.parse({});
-  const chosen = prefs.desired_roles || !intake.targetRole ? prefs : { ...prefs, desired_roles: intake.targetRole };
+  const chosen = prefs.desired_roles || !intake.targetRole ? prefs : { ...prefs, desired_roles: roleName(intake.targetRole) };
   await writeDraft(ctx, built.data, prefillFromCv(chosen, built.data), built.warnings, null);
 }
 
