@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { runAction } from "@/lib/action";
-import { describeLog, type LogRow } from "@/lib/admin-log";
+import { cvBuildLine, describeLog, runsUsed, type LogRow } from "@/lib/admin-log";
 import { requireUser } from "@/lib/auth";
 import { UserError } from "@/lib/services/types";
 import { hostedLimits } from "@/lib/services/hunt";
@@ -251,6 +251,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
           {list.map((r) => {
             const who = r.name ?? r.email ?? "this person";
             const limits = hostedLimits(r.bonus);
+            const cv = cvBuildLine(r.cv_used, r.cv_bonus);
             return (
               <li key={r.user_id} className="card flex flex-wrap items-center gap-3">
                 <div className="min-w-0 flex-1 space-y-0.5">
@@ -261,12 +262,12 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
                     {r.last_sign_in_at && ` · last signed in ${when(r.last_sign_in_at)}`}
                   </p>
                   <p className="text-sm">
-                    Prepare: {Number(r.runs_used)} of {limits.runs} this month
+                    Prepare: {runsUsed(r.runs_used)} of {limits.runs} this month
                     {r.bonus > 0 && <span className="hint"> (5 + {r.bonus} beta credits)</span>}
                   </p>
                   <p className="text-sm">
-                    Free CV builds: {r.cv_used} of {1 + r.cv_bonus} used
-                    {r.cv_bonus > 0 && <span className="hint"> (1 + {r.cv_bonus} extra)</span>}
+                    Free CV builds: {cv.text}
+                    {cv.bonus > 0 && <span className="hint"> (1 + {cv.bonus} extra)</span>}
                   </p>
                 </div>
                 <form className="flex flex-col gap-2">
@@ -279,7 +280,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
                   </span>
                   <span className="flex gap-2">
                     <SubmitButton formAction={giveCvAction} className="btn">+1 CV build</SubmitButton>
-                    {r.cv_bonus > 0 && <SubmitButton formAction={takeCvAction} className="btn">−1</SubmitButton>}
+                    {cv.bonus > 0 && <SubmitButton formAction={takeCvAction} className="btn">−1</SubmitButton>}
                   </span>
                 </form>
               </li>

@@ -16,3 +16,20 @@ export function describeLog(r: LogRow): string {
     default: return r.action;
   }
 }
+
+/** A count from the database, or `fallback` when it is missing or not a number, so /admin never shows NaN. */
+function count(v: unknown, fallback = 0): number {
+  const n = typeof v === "string" && v.trim() !== "" ? Number(v) : v;
+  return typeof n === "number" && Number.isFinite(n) ? n : fallback;
+}
+
+/** "X of Y used" for free CV builds: one free build plus any extra given on /admin. */
+export function cvBuildLine(used: unknown, bonus: unknown): { used: number; allowed: number; bonus: number; text: string } {
+  const u = count(used), b = count(bonus);
+  return { used: u, allowed: 1 + b, bonus: b, text: `${u} of ${1 + b} used` };
+}
+
+/** Prepare runs used this month, never NaN. */
+export function runsUsed(v: unknown): number {
+  return count(v);
+}
