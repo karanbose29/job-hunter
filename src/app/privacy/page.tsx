@@ -143,7 +143,7 @@ export default function PrivacyPage() {
         <li><a href="/account/export" className="link">Download your records</a> at any time from the Settings page, including links to your original CV files. The file leaves out your sign-in details and the AI key itself.</li>
         <li>Correct your profile, or edit and delete any job, whenever you like.</li>
         <li>Remove a connected AI key, unfollow a feed or turn off alert emails at any time.</li>
-        <li>Unsubscribe from updates and partner offers with the link in any of those emails, or by emailing us.</li>
+        <li>Turn updates and partner offers off, separately, on the <Link href="/account#emails" className="link">Settings</Link> page, or stop both with the link in any of those emails, or by emailing us.</li>
         {recording && <li>Ask us to stop recording your visits.</li>}
         <li>Delete your account at any time.</li>
       </ul>
