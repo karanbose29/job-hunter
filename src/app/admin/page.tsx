@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { runAction } from "@/lib/action";
+import { describeLog, type LogRow } from "@/lib/admin-log";
 import { requireUser } from "@/lib/auth";
 import { hostedLimits } from "@/lib/services/hunt";
 
@@ -10,12 +11,14 @@ export const metadata = { title: "Admin · Job Hunter" };
 
 type Row = {
   user_id: string; email: string | null; name: string | null; provider: string | null; join_source: string | null;
-  created_at: string; last_sign_in_at: string | null; runs_used: number; bonus: number;
+  created_at: string; last_sign_in_at: string | null; runs_used: number; bonus: number; cv_used: number; cv_bonus: number;
 };
-type Summary = { accounts: number; with_credits: number; sources: Record<string, number>; calls_today: number; calls_month: number };
+type Summary = { accounts: number; with_credits: number; sources: Record<string, number>; calls_today: number; calls_month: number; paused: boolean };
 
 const PROVIDER: Record<string, string> = { email: "Email", google: "Google", linkedin_oidc: "LinkedIn" };
 const when = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+const whenTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+const backTo = (q: string) => `/admin${q ? `?q=${encodeURIComponent(q)}` : ""}`;
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 
 /** Admins only (public.app_admins); anyone else gets a plain "not found". Every database function checks again. */
@@ -43,7 +46,7 @@ async function changeBonus(formData: FormData, delta: 5 | -5) {
   const q = String(formData.get("q") ?? "").slice(0, 100);
   const who = String(formData.get("who") ?? "this person").slice(0, 200);
   let bonus = 0;
-  await runAction(`/admin${q ? `?q=${encodeURIComponent(q)}` : ""}`, () =>
+  await runAction(backTo(q), () =>
     `${delta > 0 ? "Gave" : "Took back"} 5 runs ${delta > 0 ? "to" : "from"} ${who}: ${hostedLimits(bonus).runs} a month now.`, async () => {
     if (!isId(user)) throw new Error("bad user id");
     const { data, error } = await supabase.rpc("admin_change_bonus", { p_user: user, p_delta: delta });
@@ -52,18 +55,65 @@ async function changeBonus(formData: FormData, delta: 5 | -5) {
   });
 }
 
+async function giveCvAction(formData: FormData) {
+  "use server";
+  await changeCvBonus(formData, 1);
+}
+
+async function takeCvAction(formData: FormData) {
+  "use server";
+  await changeCvBonus(formData, -1);
+}
+
+async function changeCvBonus(formData: FormData, delta: 1 | -1) {
+  const { supabase } = await requireAdmin();
+  const user = formData.get("user");
+  const q = String(formData.get("q") ?? "").slice(0, 100);
+  const who = String(formData.get("who") ?? "this person").slice(0, 200);
+  let bonus = 0;
+  await runAction(backTo(q), () => {
+    const total = 1 + bonus;
+    return `${delta > 0 ? "Gave" : "Took back"} 1 free CV build ${delta > 0 ? "to" : "from"} ${who}: ${total} in all now.`;
+  }, async () => {
+    if (!isId(user)) throw new Error("bad user id");
+    const { data, error } = await supabase.rpc("admin_change_cv_bonus", { p_user: user, p_delta: delta });
+    if (error) throw new Error(error.message);
+    bonus = data as number;
+  });
+}
+
+async function pauseAction() {
+  "use server";
+  await setPaused(true);
+}
+
+async function resumeAction() {
+  "use server";
+  await setPaused(false);
+}
+
+async function setPaused(paused: boolean) {
+  const { supabase } = await requireAdmin();
+  await runAction("/admin", paused ? "Job Hunter's AI is paused for everyone." : "Job Hunter's AI is on again.", async () => {
+    const { error } = await supabase.rpc("admin_set_ai_paused", { p_paused: paused });
+    if (error) throw new Error(error.message);
+  });
+}
+
 export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const sp = await searchParams;
   const { supabase } = await requireAdmin();
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
-  const [{ data: rows, error }, { data: summary }] = await Promise.all([
+  const [{ data: rows, error }, { data: summary }, { data: logRows }] = await Promise.all([
     supabase.rpc("admin_list_accounts", { p_search: q || null }),
     supabase.rpc("admin_summary"),
+    supabase.rpc("admin_list_log", { p_limit: 30 }),
   ]);
   if (error) throw new Error(error.message);
   const list = (rows ?? []) as Row[];
-  const s = (summary ?? { accounts: 0, with_credits: 0, sources: {}, calls_today: 0, calls_month: 0 }) as Summary;
+  const s = (summary ?? { accounts: 0, with_credits: 0, sources: {}, calls_today: 0, calls_month: 0, paused: false }) as Summary;
   const sources = Object.entries(s.sources).sort((a, b) => b[1] - a[1]);
+  const log = (logRows ?? []) as LogRow[];
 
   return (
     <section className="max-w-3xl space-y-5">
@@ -74,6 +124,39 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
         </p>
       </div>
       <Flash ok={sp.ok} err={sp.err} />
+
+      <div className={`card flex flex-wrap items-center gap-3 ${s.paused ? "notice" : ""}`}>
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <h2 className="text-base">{s.paused ? "Job Hunter's AI is paused" : "Job Hunter's AI is on"}</h2>
+          <p className="hint">
+            {s.paused
+              ? "No one can prepare an application or build a free CV on it. Their own AI keys and AI apps still work."
+              : "Pausing stops every new Prepare run and free CV build on it at once, for everyone. Their own AI keys and AI apps keep working."}
+          </p>
+        </div>
+        <form>
+          {s.paused
+            ? <SubmitButton formAction={resumeAction} className="btn btn-primary">Turn it back on</SubmitButton>
+            : <SubmitButton formAction={pauseAction} className="btn">Pause it</SubmitButton>}
+        </form>
+      </div>
+
+      <details className="card">
+        <summary className="cursor-pointer font-medium">Recent changes{log.length > 0 && <span className="hint font-normal"> · latest {log.length}</span>}</summary>
+        {log.length === 0 ? (
+          <p className="hint mt-2">Nothing changed yet.</p>
+        ) : (
+          <ul className="mt-2 space-y-1 text-sm">
+            {log.map((r, i) => (
+              <li key={`${r.at}-${i}`} className="flex flex-wrap gap-x-2">
+                <span className="hint tabular-nums">{whenTime(r.at)}</span>
+                <span className="break-words">{describeLog(r)}</span>
+                {r.admin_email && <span className="hint break-all">by {r.admin_email}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
 
       {sources.length > 0 && (
         <div className="card">
@@ -112,13 +195,23 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
                     Prepare: {Number(r.runs_used)} of {limits.runs} this month
                     {r.bonus > 0 && <span className="hint"> (5 + {r.bonus} beta credits)</span>}
                   </p>
+                  <p className="text-sm">
+                    Free CV builds: {r.cv_used} of {1 + r.cv_bonus} used
+                    {r.cv_bonus > 0 && <span className="hint"> (1 + {r.cv_bonus} extra)</span>}
+                  </p>
                 </div>
-                <form className="flex gap-2">
+                <form className="flex flex-col gap-2">
                   <input type="hidden" name="user" value={r.user_id} />
                   <input type="hidden" name="who" value={who} />
                   <input type="hidden" name="q" value={q} />
-                  <SubmitButton formAction={giveAction} className="btn btn-primary">+5 runs</SubmitButton>
-                  {r.bonus > 0 && <SubmitButton formAction={takeAction} className="btn">−5</SubmitButton>}
+                  <span className="flex gap-2">
+                    <SubmitButton formAction={giveAction} className="btn btn-primary">+5 runs</SubmitButton>
+                    {r.bonus > 0 && <SubmitButton formAction={takeAction} className="btn">−5</SubmitButton>}
+                  </span>
+                  <span className="flex gap-2">
+                    <SubmitButton formAction={giveCvAction} className="btn">+1 CV build</SubmitButton>
+                    {r.cv_bonus > 0 && <SubmitButton formAction={takeCvAction} className="btn">−1</SubmitButton>}
+                  </span>
                 </form>
               </li>
             );
@@ -126,7 +219,8 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
         </ul>
       )}
       {list.length === 200 && <p className="hint">Showing the newest 200. Search to find someone else.</p>}
-      <p className="hint">Beta credits raise that person&apos;s monthly allowance on Job Hunter&apos;s AI until you take them back. The shared limits above still apply to everyone. Every change is logged.</p>
+      <p className="hint">Beta credits raise that person&apos;s monthly allowance on Job Hunter&apos;s AI, and extra CV builds their free builds, until you take them back. The shared limits above still apply to everyone. Every change is logged.</p>
+
     </section>
   );
 }

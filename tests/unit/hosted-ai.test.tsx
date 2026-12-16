@@ -84,13 +84,14 @@ describe("a run on Job Hunter's key", () => {
     expect(d.claimHosted).not.toHaveBeenCalled();
     expect(d.completeHosted).not.toHaveBeenCalled();
   });
-  it("sends nothing before the candidate agrees, at the limit, or when everyone's limit is reached", async () => {
+  it("sends nothing before the candidate agrees, while paused from /admin, at the limit, or when everyone's limit is reached", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     for (const [over, status, says] of [
       [refused("consent"), 428, /agree/],
       [refused("month", 5), 429, /all 5 agent runs/],
       [refused("month", 2), 429, /all 5 agent runs/], // out of calls, not of runs
       [refused("busy"), 422, /for today/],
+      [refused("paused"), 422, /paused for now/],
     ] as const) {
       const d = deps(over);
       const e = await prepare(d).catch((x) => x);

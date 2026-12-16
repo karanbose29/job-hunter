@@ -1,0 +1,16 @@
+/** One line of /admin's change log (migration 20261226100000_admin_controls.sql: admin_list_log). */
+export type LogRow = { at: string; action: string; amount: number | null; admin_email: string | null; target_email: string | null; target_name: string | null };
+
+/** What a log entry says, in plain words. An account deleted since shows as "a deleted account". */
+export function describeLog(r: LogRow): string {
+  const who = r.target_name ?? r.target_email ?? "a deleted account";
+  const n = Math.abs(r.amount ?? 0);
+  const up = (r.amount ?? 0) > 0;
+  switch (r.action) {
+    case "bonus": return up ? `Gave ${n} Prepare runs to ${who}` : `Took back ${n} Prepare runs from ${who}`;
+    case "cv_bonus": return up ? `Gave ${n} free CV ${n === 1 ? "build" : "builds"} to ${who}` : `Took back ${n} free CV ${n === 1 ? "build" : "builds"} from ${who}`;
+    case "pause": return "Paused Job Hunter's AI for everyone";
+    case "resume": return "Turned Job Hunter's AI back on";
+    default: return r.action;
+  }
+}

@@ -6,7 +6,7 @@ import type { HandoffReason } from "@/lib/services/cv-generate";
 
 const WHY: Record<HandoffReason, string> = {
   used: "Your free CV build is used, so this one runs in your own AI app. It costs nothing here.",
-  busy: "Job Hunter's AI has done all it can for now. Your free build is still there: try again tomorrow, or build your CV in your own AI app now.",
+  busy: "Job Hunter's AI cannot take this right now. Your free build is still there: try again later, or build your CV in your own AI app now.",
   off: "Build your CV in your own AI app. It costs nothing here.",
   chosen: "Build your CV in your own AI app. Your free build is not used.",
 };
