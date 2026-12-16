@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { describeLog, type LogRow } from "@/lib/admin-log";
+import { listedRoleWith } from "@/lib/preference-values";
+import { splitBank, type BankRow } from "@/lib/services/role-bank";
 
 const row = (action: string, amount: number | null, target: Partial<LogRow> = {}): LogRow =>
   ({ at: "2026-12-16T10:00:00Z", action, amount, admin_email: "boss@example.test", target_email: "asha@example.test", target_name: null, ...target });
@@ -15,5 +17,25 @@ describe("admin change log", () => {
   });
   it("names a deleted account as such", () => {
     expect(describeLog(row("bonus", 5, { target_email: null }))).toBe("Gave 5 Prepare runs to a deleted account");
+  });
+});
+
+describe("role title bank", () => {
+  it("logs reviews with the title", () => {
+    expect(describeLog(row("role_approve", null, { detail: "AI prompt engineer" }))).toBe('Approved the role title "AI prompt engineer"');
+    expect(describeLog(row("role_reject", null, { detail: "lol" }))).toBe('Rejected the role title "lol"');
+  });
+  it("finds approved titles in the picker by their words, after the role list", () => {
+    const listed = listedRoleWith(["AI prompt engineer"]);
+    expect(listed("ai  PROMPT engineer")).toBe("AI prompt engineer");
+    expect(listed("CEO")).toBe("Chief executive officer");
+    expect(listed("Growth hacker")).toBeUndefined();
+    expect(listedRoleWith([])("CEO")).toBe("Chief executive officer");
+  });
+  it("shows /admin only titles off the role list, waiting or approved", () => {
+    const r = (title: string, status: BankRow["status"], uses = 1): BankRow => ({ key: title.toLowerCase(), title, uses, status, approved_title: status === "approved" ? title : null, last_seen: "" });
+    const out = splitBank([r("CEO", "pending", 9), r("Growth hacker", "pending", 3), r("Prompt engineer", "approved"), r("lol", "rejected")]);
+    expect(out.pending.map((x) => x.title)).toEqual(["Growth hacker"]);
+    expect(out.approved.map((x) => x.title)).toEqual(["Prompt engineer"]);
   });
 });

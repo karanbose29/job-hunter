@@ -60,6 +60,12 @@
 - The founder can give extra free CV builds, 1 at a time (0 to 20 extra, so 1 to 21 in all), and take them back. They still count against the shared daily and monthly limits.
 - `/admin` shows the latest 30 changes (gave or took back runs or CV builds, paused, resumed) with who made them. The log itself still stores ids and amounts only; names and emails are looked up when it is shown, so a deleted account shows as "a deleted account".
 
+## Role title bank (16 Dec 2026)
+
+- When a candidate approves a profile, each role in it that was not in their previous approved profile adds 1 to that title's count in `role_title_bank`. Only the title and the count are kept, never who, so counts stay after an account is deleted. Existing approved profiles were counted once when the bank was made.
+- `/admin` lists titles not on the role list, most used first, and marks those used by 3 or more candidates. The founder approves (under a tidied or better name) or rejects each. Approved titles show under "More roles" in everyone's role picker; nothing is added without review, because typed titles can be typos, jokes or name a person.
+- Rejecting an approved title takes it off the list for new choices; roles candidates already chose stay as they are. Approved titles have no other names, so matching jobs by them works as it does for any typed title.
+
 ## Unresolved inputs
 
 - Hosting plan for commercial use (see above), and a separate database for preview deployments.
