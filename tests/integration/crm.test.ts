@@ -6,10 +6,11 @@ import { describe, expect, it } from "vitest";
 import { deleteAccount, exportAll } from "@/lib/services/account";
 import { addJob, deleteJob } from "@/lib/services/applications";
 import {
-  addPerson, addTask, contactOptions, deleteContact, deleteTask, doneTasks, getContact, listContacts, listPeople, openTasks,
-  removePerson, saveContact, setTaskDone, updatePerson, updateTask,
+  addPerson, addTask, contactOptions, deleteContact, deleteTask, doneTasks, getContact, listContacts, listPeople, markAsked, openTasks,
+  referralAsks, removePerson, saveContact, setTaskDone, updatePerson, updateTask,
 } from "@/lib/services/crm";
 import { UserError } from "@/lib/services/types";
+import { todayInIndia } from "@/lib/dates";
 
 const E = Object.fromEntries(readFileSync(".env.local", "utf8").split("\n").map((l) => l.match(/^([A-Z_]+)=(.*)$/)).filter(Boolean).map((m) => [m![1], m![2]]));
 if (!E.NEXT_PUBLIC_SUPABASE_URL?.startsWith("http://127.0.0.1")) throw new Error("Integration tests only run against local Supabase.");
@@ -87,6 +88,33 @@ describe("B1 people on a job", () => {
     await removePerson(u, ref.id);
     expect(await listPeople(u, appId)).toHaveLength(1);
     expect(await getContact(u, priya)).not.toBeNull();
+  });
+
+  it("marks a referral request as sent, without undoing an agreement, and lists where each stands", async () => {
+    const u = await makeUser();
+    const other = await makeUser();
+    const { job } = await addJob(u, { title: "Product Manager", company: "Example Fintech", description: "x" });
+    const { job: second } = await addJob(u, { title: "Group PM", company: "Example Fintech", description: "x" });
+    const priya = await saveContact(u, { name: "Priya Nair" });
+    const sam = await saveContact(u, { name: "Sam Recruiter" });
+    const today = todayInIndia();
+    // New on the job: added as a referrer, asked today.
+    await markAsked(u, job.id, priya);
+    // Already on the job as a recruiter: becomes a referrer, asked.
+    await addPerson(u, second.id, "recruiter", { contactId: sam });
+    await markAsked(u, second.id, sam);
+    expect((await referralAsks(u)).map(({ contactId, jobId, status, on }) => [contactId, jobId, status, on]).sort())
+      .toEqual([[priya, job.id, "asked", today], [sam, second.id, "asked", today]].sort());
+    // Someone who agreed stays agreed when asked again; only the date moves.
+    const appId = (await u.supabase.from("applications").select("id").eq("job_id", job.id).single()).data!.id;
+    const link = (await listPeople(u, appId))[0];
+    await updatePerson(u, link.id, { role: "referrer", referral_status: "agreed", last_contacted_on: "2026-12-01" });
+    await markAsked(u, job.id, priya);
+    expect((await listPeople(u, appId)).map((p) => [p.referral_status, p.last_contacted_on])).toEqual([["agreed", today]]);
+    // Only the candidate's own jobs and contacts.
+    await expect(markAsked(other, job.id, priya)).rejects.toThrow(/Job not found/);
+    await expect(markAsked(u, job.id, "not-an-id")).rejects.toBeInstanceOf(UserError);
+    expect(await referralAsks(other)).toEqual([]);
   });
 });
 

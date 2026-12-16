@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
 import { UserError } from "@/lib/services/types";
 import {
-  addPerson, addTask, deleteContact, deleteTask, removePerson, saveContact, setTaskDone, updatePerson, updateTask, type ContactInput,
+  addPerson, addTask, deleteContact, deleteTask, markAsked, removePerson, saveContact, setTaskDone, updatePerson, updateTask, type ContactInput,
 } from "@/lib/services/crm";
 import { countNew, importContacts, removeImported, tagContacts, type ImportResult } from "@/lib/services/referrals";
 
@@ -89,6 +89,12 @@ export async function addPersonAction(fd: FormData) {
   const contactId = get(fd, "contact_id");
   await runAction(back(fd, `/jobs/${jobId}`), "Added to this job.", () =>
     addPerson(c, jobId, get(fd, "role"), contactId ? { contactId } : { input: contactFields(fd) }));
+}
+
+export async function markAskedAction(fd: FormData) {
+  const c = await ctx();
+  const jobId = get(fd, "job_id");
+  await runAction(back(fd, `/jobs/${jobId}`), "Marked as asked.", () => markAsked(c, jobId, get(fd, "contact_id")));
 }
 
 export async function updatePersonAction(fd: FormData) {

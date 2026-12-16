@@ -27,20 +27,40 @@ test("a candidate imports LinkedIn connections and drafts a referral request", a
   await page.getByRole("button", { name: "Set for ticked" }).click();
   await expect(page.getByText("1 contact updated.")).toBeVisible();
 
+  // Warm paths open first: one card for Priya, with the request drafted inside it.
   await page.goto("/contacts");
-  await expect(page.getByRole("link", { name: "Referral network", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: "Warm paths", exact: true })).toHaveAttribute("aria-current", "page");
+  const counts = page.getByRole("group", { name: "Your referrals" });
+  await expect(counts).toContainText("1 company where you know someone");
+  await expect(counts).toContainText("0 asks waiting for a reply");
+  const warm = page.getByRole("list", { name: "People you know at companies you're looking at" });
+  await expect(warm.getByRole("listitem")).toHaveCount(1);
+  const card = warm.getByRole("listitem").filter({ hasText: "Priya Nair" });
+  await expect(card).toContainText("Product Manager, saved");
+  await card.getByRole("button", { name: "Draft ask to Priya Nair" }).click();
+  await expect(page.getByLabel("Role")).toBeFocused();
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue(/Hi Priya,[\s\S]*Product Manager role at Kite Labs Pvt Ltd \(job ID 4012345\)/);
+  await expect(page.getByText(/Fill in before sending/)).toBeVisible();
+  await card.getByRole("button", { name: "Close" }).click();
+  await expect(card.getByRole("button", { name: "Draft ask to Priya Nair" })).toBeFocused();
+  await card.getByRole("button", { name: "Draft ask to Priya Nair" }).click();
+  await card.getByRole("button", { name: "I've sent it to Priya Nair" }).click();
+  await expect(page.getByText("Marked as asked.")).toBeVisible();
+  await expect(card).toContainText(/Asked \d+ \w+/);
+  await expect(card.getByRole("button", { name: "Follow up with Priya Nair" })).toBeVisible();
+  await expect(counts).toContainText("1 ask waiting for a reply");
+
+  // The network map shows the same: the dot in the picture and the row in the list open the same person.
+  await page.getByRole("link", { name: "Network map" }).click();
   await expect(page.getByRole("img", { name: /Graph of 1 company/ })).toBeVisible();
   await page.getByLabel("Include companies where I know no one").check();
   await expect(page.getByRole("img", { name: /Graph of 2 companies/ })).toBeVisible();
-  // The dot in the picture and the row in the list open the same person.
   await page.locator(".graph-contact").click();
   await expect(page.getByRole("heading", { name: "Priya Nair" })).toBeVisible();
   await page.getByRole("button", { name: "Draft warm referral ask" }).click();
-  await expect(page.getByLabel("Message", { exact: true })).toHaveValue(/Hi Priya,[\s\S]*Product Manager role at Kite Labs Pvt Ltd \(job ID 4012345\)/);
-  await expect(page.getByText(/Fill in before sending/)).toBeVisible();
-
-  await page.getByRole("button", { name: "Add Priya Nair to this job as a referrer" }).click();
-  await expect(page.getByText("Added to this job.")).toBeVisible();
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue(/Hi Priya,/);
+  await page.getByRole("button", { name: "I've sent it to Priya Nair" }).click();
+  await expect(page.getByText("Marked as asked.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Kite Labs Pvt Ltd" })).toBeVisible();
 
   // The same person is named beside the job on Hunt and on its own page, and the badge opens the company here.
@@ -52,19 +72,16 @@ test("a candidate imports LinkedIn connections and drafts a referral request", a
   await page.getByRole("link", { name: "Warm intro: Priya Nair" }).click();
   await expect(page.getByRole("heading", { name: "Kite Labs Pvt Ltd" })).toBeVisible();
 
-  // The list points to the network too.
-  await page.goto("/contacts?view=table");
-  await page.getByRole("link", { name: "Open your referral network" }).click();
-  await expect(page.getByRole("img", { name: /Graph of 1 company/ })).toBeVisible();
-
   // A phone export: the company comes from the work address, and people with none are left out.
+  await page.goto("/contacts?view=table");
+  await page.getByText("Add", { exact: true }).click();
   await page.getByRole("link", { name: "Import contacts" }).click();
   await page.getByLabel("Contacts file").setInputFiles({ name: "contacts.vcf", mimeType: "text/vcard", buffer: Buffer.from("BEGIN:VCARD\nVERSION:3.0\nFN:Asha Rao\nEMAIL:asha@nowhere.com\nEND:VCARD\nBEGIN:VCARD\nVERSION:3.0\nFN:Mum\nEMAIL:mum@gmail.com\nEND:VCARD\n") });
   // Asha's work address puts her at Nowhere Inc, a company being looked at, so only she comes in.
   await expect(page.getByText("1 person works at companies you are looking at.")).toBeVisible();
   await page.getByRole("button", { name: "Import 1 person" }).click();
   await expect(page.getByText("1 person added.")).toBeVisible();
-  await expect(page.getByRole("button", { name: /Nowhere Inc/ })).toBeVisible();
+  await expect(warm.getByRole("listitem").filter({ hasText: "Asha Rao" })).toContainText("Nowhere Inc");
 });
 
 test("Choose a file opens the file picker, a file can be dropped, and a folder or empty file is explained", async ({ page }) => {

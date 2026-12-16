@@ -53,9 +53,11 @@ test("a candidate adds a referrer and a task to a job, then finishes the task", 
   await expect(page.getByRole("link", { name: /open task/ })).toHaveCount(0);
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Referrals" }).click();
   await expect(page.getByRole("heading", { name: "Referrals", level: 1 })).toBeVisible();
+  await page.getByText("Add", { exact: true }).click();
   await page.getByRole("link", { name: "Add a contact" }).click();
   await page.getByRole("button", { name: "Add contact" }).waitFor();
   await page.getByRole("link", { name: "Cancel" }).click();
+  await page.getByRole("link", { name: /^All contacts/ }).click();
   await page.getByRole("link", { name: "Priya Nair" }).click();
   await expect(page.getByRole("heading", { name: "Priya Nair" })).toBeVisible();
   await expect(page.getByText("Referrer: Agreed to refer")).toBeVisible();

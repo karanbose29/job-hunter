@@ -4,19 +4,23 @@ import { ContactsTable } from "@/components/contacts/ContactsTable";
 import { ImportContacts } from "@/components/contacts/ImportContacts";
 import { KeptMatches } from "@/components/contacts/KeptMatches";
 import { ReferralGraph } from "@/components/contacts/ReferralGraph";
+import { WarmPaths } from "@/components/contacts/WarmPaths";
+import { CloseFilters } from "@/components/CloseFilters";
+import { Icon } from "@/components/Icon";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireUser } from "@/lib/auth";
 import { pickFacts } from "@/lib/prep/drafts";
-import { CONTACTS_MAX, listContacts } from "@/lib/services/crm";
+import { CONTACTS_MAX, listContacts, referralAsks } from "@/lib/services/crm";
 import { getApprovedProfile } from "@/lib/services/profile";
-import { companyParam, contactCounts, referralPaths, SOURCE_LABEL, targetCompanies, type AskProfile, type ImportSource } from "@/lib/services/referrals";
+import { askCounts, companyParam, contactCounts, referralPaths, SOURCE_LABEL, targetCompanies, warmPaths, type AskProfile, type ImportSource } from "@/lib/services/referrals";
 import { removeImportedAction, saveContactAction } from "./actions";
 
 export const metadata = { title: "Referrals · Job Hunter" };
 
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : "");
+const WARM_SHOWN = 20;
 
 export default async function ContactsPage({ searchParams }: PageProps<"/contacts">) {
   const sp = await searchParams;
@@ -24,16 +28,19 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
   const ctx = { supabase, userId: user.id };
   const q = one(sp.q);
   const noCompany = sp.company === "none";
-  const [profile, counts] = await Promise.all([getApprovedProfile(ctx), contactCounts(ctx)]);
+  const [profile, counts, asks] = await Promise.all([getApprovedProfile(ctx), contactCounts(ctx), referralAsks(ctx)]);
   const targets = await targetCompanies(ctx, profile?.id ?? null);
   const paths = await referralPaths(ctx, targets);
 
   const empty = counts.total === 0;
   const adding = sp.add === "1";
   const importing = sp.import === "1" || (empty && !adding);
-  // The graph opens first once it has something to show; a search or a page of the list is the table.
-  const asked = sp.view === "graph" || sp.view === "table" ? sp.view : null;
-  const view = asked ?? (q || noCompany || sp.c || !paths.some((p) => p.best !== null) ? "table" : "graph");
+  // Warm paths open first; a search or a page of the list is the table.
+  const asked = sp.view === "graph" || sp.view === "table" || sp.view === "warm" ? sp.view : null;
+  const view = asked ?? (q || noCompany || sp.c ? "table" : "warm");
+  const warm = warmPaths(paths, asks);
+  const shown = sp.all === "1" ? warm : warm.slice(0, WARM_SHOWN);
+  const tally = askCounts(paths, asks);
   const page = view === "table" ? await listContacts(ctx, q, sp.c as string | undefined, sp.c_dir as string | undefined, noCompany) : null;
   const ask: AskProfile | null = profile && { full_name: profile.data.full_name, phone: profile.data.phone, facts: pickFacts(profile.data) };
   const imported = (Object.entries(counts.imported) as [ImportSource, number][]).filter(([, n]) => n > 0);
@@ -44,15 +51,18 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
       <div className="track-bar">
         <h1>Referrals</h1>
         <div className="track-end">
-          {!importing && <Link href="/contacts?import=1" className="btn">Import contacts</Link>}
-          {!adding && <Link href="/contacts?add=1" className="btn">Add a contact</Link>}
+          <CloseFilters name="add-contacts" />
+          <details name="add-contacts" className="add-menu">
+            <summary className="btn"><Icon name="plus" size={16} />Add</summary>
+            <ul className="add-menu-list">
+              <li><Link href="/contacts?import=1">Import contacts</Link></li>
+              <li><Link href="/contacts?add=1">Add a contact</Link></li>
+            </ul>
+          </details>
         </div>
       </div>
       <div className="space-y-5">
-        <div className="max-w-3xl space-y-1">
-          <p>See who you know at the companies you are looking at, and draft a request for a referral.{view === "table" && !empty && !importing && !adding && <> <Link href="/contacts?view=graph" className="link">Open your referral network</Link></>}</p>
-          <p className="hint">Only you see your contacts, and Job Hunter never messages anyone.</p>
-        </div>
+        <p className="text-sm text-muted max-w-3xl">People you know at companies you&apos;re applying to. Only you see them; Job Hunter never messages anyone.</p>
         <Flash ok={sp.ok} err={sp.err} />
         {!importing && <KeptMatches targets={targets.map(({ key, name }) => ({ key, name }))} userId={user.id} />}
         {empty && importing && (
@@ -95,11 +105,25 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
         )}
         {!empty && !importing && !adding && (
           <>
+            <div role="group" className="summary-strip ref-counts" aria-label="Your referrals">
+              <p><span className="ref-count">{tally.companies}</span> {tally.companies === 1 ? "company" : "companies"} where you know someone</p>
+              <p><span className="ref-count">{tally.waiting}</span> {tally.waiting === 1 ? "ask" : "asks"} waiting for a reply</p>
+              <p><span className="ref-count">{tally.agreed}</span> agreed or referred</p>
+            </div>
             <nav aria-label="Show contacts as" className="seg">
-              <Link href="/contacts?view=graph" aria-current={view === "graph" ? "page" : undefined}>Referral network</Link>
+              <Link href="/contacts?view=warm" aria-current={view === "warm" ? "page" : undefined}>Warm paths</Link>
               <Link href="/contacts?view=table" aria-current={view === "table" ? "page" : undefined}>All contacts<span className="seg-count"> {counts.total.toLocaleString("en-IN")}</span></Link>
+              <Link href="/contacts?view=graph" aria-current={view === "graph" ? "page" : undefined}>Network map</Link>
             </nav>
-            {counts.noCompany > 0 && !noCompany && (
+            {view === "warm" && (warm.length > 0 ? <WarmPaths items={shown} profile={ask} more={warm.length - shown.length} /> : (
+              <div className="card max-w-3xl space-y-2">
+                <p>{paths.length === 0 ? "There are no companies to match yet. They come from jobs you save and jobs matched to your profile." : "You don't know anyone yet at the companies you're looking at."}</p>
+                {paths.length === 0
+                  ? <Link href={profile ? "/hunt" : "/profile"} className="btn btn-primary">{profile ? "Find jobs" : "Set up your profile"}</Link>
+                  : <p className="text-sm">{counts.noCompany > 0 ? <><Link href="/contacts?view=table&company=none" className="link">Set companies</Link> for {counts.noCompany.toLocaleString("en-IN")} {counts.noCompany === 1 ? "person" : "people"} with none, or </> : ""}<Link href="/contacts?import=1" className="link">import more contacts</Link>.</p>}
+              </div>
+            ))}
+            {view === "table" && counts.noCompany > 0 && !noCompany && (
               <p className="text-sm">{counts.noCompany.toLocaleString("en-IN")} {counts.noCompany === 1 ? "person has" : "people have"} no company, so they cannot be matched to a job. <Link href="/contacts?view=table&company=none" className="link">Set companies</Link></p>
             )}
             {view === "graph" && (paths.length === 0 ? (
