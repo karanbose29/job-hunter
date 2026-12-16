@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { Flash } from "@/components/Flash";
@@ -8,6 +8,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { createClient } from "@/lib/supabase/server";
 import { PROVIDERS, enabledProviders, isProvider } from "@/lib/auth-providers";
 import { afterSignIn } from "@/lib/share";
+import { JOIN_COOKIE, readJoinCookie } from "@/lib/beta";
 
 const creds = z.object({
   email: z.string().trim().email("Enter a valid email address."),
@@ -37,9 +38,14 @@ async function signUp(formData: FormData) {
   const supabase = await createClient();
   // Send the confirmation link back to this site; Supabase only accepts URLs on its redirect allow-list.
   const origin = (await headers()).get("origin");
+  // The group of a beta /join link this browser opened, kept on the account (handle_new_user_join_source).
+  const source = readJoinCookie((await cookies()).get(JOIN_COOKIE)?.value);
   const { data, error } = await supabase.auth.signUp({
     ...parsed.data,
-    options: origin ? { emailRedirectTo: `${origin}/auth/confirm` } : undefined,
+    options: {
+      ...(origin ? { emailRedirectTo: `${origin}/auth/confirm` } : {}),
+      ...(source ? { data: { join_source: source } } : {}),
+    },
   });
   if (error?.status === 429) {
     redirect(`/login?err=${encodeURIComponent("We just sent you an email. Please wait a minute before trying again.")}`);

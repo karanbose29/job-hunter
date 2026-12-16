@@ -47,6 +47,13 @@
 - The LinkedIn app's Share sends only the link (`/jobs/view/<number>/`), with no title or company. Reading LinkedIn's page to get them was tried once (an honestly labelled preview request) and LinkedIn refused it (HTTP 429), so Job Hunter does not open shared pages, and will not disguise requests to get past such blocks.
 - Instead a bare link can be saved in one tap as "LinkedIn job <number>" with the company "Company not added yet" (`src/lib/unnamed.ts`). The job page, the Track card and the edit form then ask for the title and company.
 
+## Beta: open sign-up, join links and beta credits (16 Dec 2026)
+
+- Job Hunter stays open to everyone during the beta: no waiting list or invite gate (both were tried in this change and dropped, so fund reviewers and anyone else can sign up and use it straight away).
+- Share `job-hunter.tech/join/<group>` in WhatsApp groups. The link keeps the group's name in a cookie for 30 days; email sign-ups carry it in their metadata and `/auth/confirm` hands it over for Google and LinkedIn (only for an account made in the last day). `/admin` counts accounts per group.
+- The founder picks beta users on `/admin` and gives them +5 Prepare runs at a time (or −5). The bonus raises their monthly allowance until taken back. The shared limits (100 calls a day, 1,500 a month) stay, so total AI spend stays bounded within the approved Gemini credit.
+- `/admin` is for accounts in `app_admins` (added by hand in the SQL editor), shows only name, email, sign-in method, group, join and sign-in dates and Prepare use (no CVs, profiles or letters), and every database function checks the admin itself; no service role key is used.
+
 ## Unresolved inputs
 
 - Hosting plan for commercial use (see above), and a separate database for preview deployments.

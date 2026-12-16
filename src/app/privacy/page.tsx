@@ -24,6 +24,7 @@ export default function PrivacyPage() {
         <li>If you connect your own AI key: the key itself, stored encrypted, and its last four characters so you can recognise it.</li>
         <li>Your alert settings, your email choices, and a log of CV upload attempts that we use to limit abuse.</li>
         <li>Your plan, when you last signed in, and which parts of Job Hunter you have used, such as whether you have added a CV or prepared an application.</li>
+        <li>If you signed up from a Job Hunter link shared in a group (such as a WhatsApp group), the name we gave that link, so we can see which groups find Job Hunter useful. And any extra applications on Job Hunter&apos;s AI we have given you during the beta.</li>
       </ul>
 
       <h2>Where jobs come from</h2>
