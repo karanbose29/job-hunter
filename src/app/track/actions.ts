@@ -1,5 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { nameLater } from "@/lib/share";
 import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
 import {
@@ -23,8 +24,10 @@ export async function addJobAction(formData: FormData) {
   let jobId = "";
   // On failure runAction redirects back to the form with the message.
   await runAction("/jobs/new", "Job saved to your board.", async () => {
+    // A job shared as a bare link may be saved before it is named; it gets a stand-in title and company.
+    const later = !get("title").trim() && !get("company").trim() ? nameLater(get("source_url")) : null;
     const { job } = await addJob(c, {
-      title: get("title"), company: get("company"), location: get("location"), source_url: get("source_url"),
+      title: later?.title ?? get("title"), company: later?.company ?? get("company"), location: get("location"), source_url: get("source_url"),
       compensation: get("compensation"), description: get("description"),
     }, get("request_id"));
     jobId = job.id;

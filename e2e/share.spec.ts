@@ -109,5 +109,17 @@ test("a bare link: named from a LinkedIn link that carries the job's words, othe
   await expect(page.getByLabel("Company *")).toHaveValue("Acme Pay");
   await page.goto("/share?" + new URLSearchParams({ text: "https://www.linkedin.com/jobs/view/4123456789/" }));
   await expect(page.getByTestId("link-only")).toContainText("Your app sent only the link");
-  await expect(page.getByLabel("Job title *")).toBeFocused();
+  await expect(page.getByLabel("Job title")).toBeFocused();
+  // Saved in one tap, named later from the board.
+  await page.getByRole("button", { name: "Save to board" }).click();
+  await expect(page.getByRole("heading", { name: "LinkedIn job 4123456789", level: 1 })).toBeVisible();
+  await expect(page.getByTestId("unnamed")).toContainText("Saved from a link only");
+  await page.goto("/track");
+  await page.getByRole("link", { name: /Add the title and company/ }).first().click();
+  await expect(page.getByLabel("Job title *")).toHaveValue("");
+  await page.getByLabel("Job title *").fill("Head of Product");
+  await page.getByLabel("Company *").fill("Acme Pay");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("heading", { name: "Head of Product", level: 1 })).toBeVisible();
+  await expect(page.getByTestId("unnamed")).toHaveCount(0);
 });

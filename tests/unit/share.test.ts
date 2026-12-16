@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterSignIn, isPlace, readShared } from "@/lib/share";
+import { afterSignIn, isPlace, isUnnamed, nameLater, readShared, UNNAMED_COMPANY } from "@/lib/share";
 
 // Synthetic share wordings in the shapes apps commonly use; no real postings.
 describe("Share to Job Hunter: reading what was shared", () => {
@@ -96,5 +96,22 @@ describe("a shared link with no words", () => {
     expect(readShared({ text: "Check out this job at Northwind: Data Analyst https://www.linkedin.com/jobs/view/product-manager-at-acme-4123456789" }))
       .toMatchObject({ title: "Data Analyst", company: "Northwind" });
     expect(readShared({ url: "https://example.com/jobs/view/product-manager-at-acme-4123456789" })).toMatchObject({ title: "", company: "" });
+  });
+});
+
+describe("LinkedIn's 'at Company — City | LinkedIn Jobs' title, and saving a bare link to name later", () => {
+  it("puts the city in Location, not in Company", () => {
+    expect(readShared({ title: "Head of Procurement, Zone India at Acme Health — Bengaluru, Karnataka, India | LinkedIn Jobs", url: "https://www.linkedin.com/jobs/view/4123456789/" }))
+      .toMatchObject({ title: "Head of Procurement, Zone India", company: "Acme Health", location: "Bengaluru, Karnataka" });
+    // A dash part that is not a place stays with the company.
+    expect(readShared({ title: "Data Analyst at Acme — Payments | LinkedIn Jobs" })).toMatchObject({ title: "Data Analyst", company: "Acme — Payments" });
+  });
+
+  it("names a bare link by its site and job number until the candidate names it", () => {
+    expect(nameLater("https://www.linkedin.com/jobs/view/4499149221/")).toEqual({ title: "LinkedIn job 4499149221", company: UNNAMED_COMPANY });
+    expect(nameLater("https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4499149221")).toEqual({ title: "LinkedIn job 4499149221", company: UNNAMED_COMPANY });
+    expect(nameLater("https://careers.example.com/roles/abc")).toEqual({ title: "Job from careers.example.com", company: UNNAMED_COMPANY });
+    expect(nameLater("not a link")).toBeNull();
+    expect(isUnnamed(UNNAMED_COMPANY)).toBe(true);
   });
 });

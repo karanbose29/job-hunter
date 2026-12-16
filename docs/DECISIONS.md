@@ -42,6 +42,11 @@
 - Every update and offer email must carry a one-click unsubscribe that leaves account emails and alerts alone. Built: `email_choices` (Settings has separate Updates and Offers boxes; the email link stops both), `/unsubscribe/updates` and its RFC 8058 one-click route. A sender must check `mayEmail` per recipient and use `marketingLinks` and `marketingFooter` from `src/lib/services/email-choices.ts`. No campaign sender exists yet; listing recipients without a signed-in candidate will need a narrow, key-locked function like the alert sender's.
 - PostHog session recording is described only while `NEXT_PUBLIC_POSTHOG_KEY` is set (`src/lib/analytics.ts`). When it is wired up it must mask every input and the CV, profile, documents, answers, notes and contacts; skip the sign-in pages and the extension; honour Global Privacy Control and Do Not Track; and keep recordings for 90 days at most.
 
+## Shared job links (16 Dec 2026)
+
+- The LinkedIn app's Share sends only the link (`/jobs/view/<number>/`), with no title or company. Reading LinkedIn's page to get them was tried once (an honestly labelled preview request) and LinkedIn refused it (HTTP 429), so Job Hunter does not open shared pages, and will not disguise requests to get past such blocks.
+- Instead a bare link can be saved in one tap as "LinkedIn job <number>" with the company "Company not added yet" (`src/lib/unnamed.ts`). The job page, the Track card and the edit form then ask for the title and company.
+
 ## Unresolved inputs
 
 - Hosting plan for commercial use (see above), and a separate database for preview deployments.
