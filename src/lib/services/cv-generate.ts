@@ -17,7 +17,7 @@ import { UserError, type Ctx } from "./types";
 
 /**
  * Building a CV for a candidate who has none, or whose CV reads badly, from five questions or
- * pasted text. One build an account is free on Job Hunter's key; after that it runs on the
+ * pasted text. One build an account is free on Job Hunter's key (more if given from /admin); after that it runs on the
  * candidate's own key, or as a request they copy into their own AI app.
  *
  * - The free build is taken (consume_free_cv_build) before the AI is called, and handed back if no
@@ -40,6 +40,8 @@ export type CvBuildState = {
   /** Whether Job Hunter's AI is on here at all; without it no build is free. */
   hosted: boolean;
   used: number;
+  /** Free builds this account gets: FREE_CV_BUILDS plus any extra from /admin. */
+  allowed: number;
   agreed: boolean;
   /** The candidate's own usable AI key, by name. */
   ownEngine: string | null;
@@ -217,7 +219,7 @@ export async function lastCvText(ctx: Ctx): Promise<string | null> {
 /** What the page needs to say which AI will write the CV, and whether the free build is left. */
 export async function getCvBuildState(ctx: Ctx): Promise<CvBuildState> {
   const [account, connections, profile] = await Promise.all([
-    ctx.supabase.from("accounts").select("free_cv_builds_used, hosted_ai_agreed_at").eq("user_id", ctx.userId).maybeSingle(),
+    ctx.supabase.from("accounts").select("free_cv_builds_used, free_cv_build_bonus, hosted_ai_agreed_at").eq("user_id", ctx.userId).maybeSingle(),
     byokEnabled() ? listAiConnections(ctx) : [],
     getProfileState(ctx),
   ]);
@@ -226,6 +228,7 @@ export async function getCvBuildState(ctx: Ctx): Promise<CvBuildState> {
   return {
     hosted: hostedEnabled(),
     used: account.data?.free_cv_builds_used ?? 0,
+    allowed: FREE_CV_BUILDS + (account.data?.free_cv_build_bonus ?? 0),
     agreed: !!account.data?.hosted_ai_agreed_at,
     ownEngine: own ? engineName(own.provider, own.default_model) : null,
     hasDraft: !!profile.draft,

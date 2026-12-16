@@ -70,7 +70,8 @@ export function CvWizard({ state, lastCv }: { state: CvBuildState; lastCv: strin
     return () => removeEventListener("beforeunload", onLeave);
   }, [started]);
 
-  const free = state.hosted && state.used === 0;
+  const spent = state.used >= state.allowed;
+  const free = state.hosted && !spent;
   const engine = free ? "Google's Gemini" : state.ownEngine;
 
   const intake = () => mode === "text"
@@ -197,7 +198,7 @@ export function CvWizard({ state, lastCv }: { state: CvBuildState; lastCv: strin
         </p>
       ) : (
         <p className="hint m-0">
-          {state.used > 0 && "Your free build is used. "}You can {state.used > 0 ? "still rebuild" : "build"} at no cost with your own ChatGPT, Claude or Gemini: we give you a request to paste there, and you paste the reply back.
+          {spent && `Your free ${state.allowed === 1 ? "build is" : "builds are"} used. `}You can {spent ? "still rebuild" : "build"} at no cost with your own ChatGPT, Claude or Gemini: we give you a request to paste there, and you paste the reply back.
         </p>
       )}
       {asking && (

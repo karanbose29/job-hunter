@@ -54,6 +54,12 @@
 - The founder picks beta users on `/admin` and gives them +5 Prepare runs at a time (or −5). The bonus raises their monthly allowance until taken back. The shared limits (100 calls a day, 1,500 a month) stay, so total AI spend stays bounded within the approved Gemini credit.
 - `/admin` is for accounts in `app_admins` (added by hand in the SQL editor), shows only name, email, sign-in method, group, join and sign-in dates and Prepare use (no CVs, profiles or letters), and every database function checks the admin itself; no service role key is used.
 
+## Admin controls: pause switch, extra CV builds and change log (16 Dec 2026)
+
+- `/admin` has a pause switch for Job Hunter's AI. While paused, the database refuses every new Prepare run and free CV build on it (no redeploy needed); candidates' own keys and AI apps keep working, and nothing is counted against them. It exists to protect the prepaid Gemini credit if use spikes.
+- The founder can give extra free CV builds, 1 at a time (0 to 20 extra, so 1 to 21 in all), and take them back. They still count against the shared daily and monthly limits.
+- `/admin` shows the latest 30 changes (gave or took back runs or CV builds, paused, resumed) with who made them. The log itself still stores ids and amounts only; names and emails are looked up when it is shown, so a deleted account shows as "a deleted account".
+
 ## Unresolved inputs
 
 - Hosting plan for commercial use (see above), and a separate database for preview deployments.

@@ -118,8 +118,8 @@ export async function setHostedAgreed(ctx: Ctx, agreed: boolean): Promise<void> 
 }
 
 export type Claim = { ok: boolean; runs: number; cap: number; period_start: string };
-/** Why a claim on Job Hunter's key was refused: not agreed, this candidate's limit, or everyone's. */
-export type HostedClaim = Claim & { reason?: "consent" | "month" | "busy" };
+/** Why a claim on Job Hunter's key was refused: not agreed, paused from /admin, this candidate's limit, or everyone's. */
+export type HostedClaim = Claim & { reason?: "consent" | "paused" | "month" | "busy" };
 
 export function cronSecret(deps: { cronSecret?: string }) {
   const s = deps.cronSecret ?? process.env.CRON_SECRET;
@@ -367,6 +367,9 @@ export async function countedRun<T>(ctx: Ctx, engine: Engine, cost: number, deps
   const hosted = engine.kind === "hosted";
   const claim: HostedClaim = hosted ? await d.claimHosted(ctx.userId, cost) : await d.claimRun(ctx.userId, cost);
   if (!claim.ok && claim.reason === "consent") throw new ConsentNeededError();
+  if (!claim.ok && claim.reason === "paused") {
+    throw new HuntUpstreamError("Job Hunter's AI is paused for now. Prepare this job with your own AI app, or try again later.", "busy", true);
+  }
   if (!claim.ok && claim.reason === "busy") {
     console.error("[hosted ai limit reached]");
     throw new HuntUpstreamError("Job Hunter's AI has done all it can for today. Try again tomorrow, or prepare this job with your own AI app now.", "busy", true);
