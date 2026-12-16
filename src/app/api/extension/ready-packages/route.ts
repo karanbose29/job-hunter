@@ -1,4 +1,5 @@
 import { sameOriginOrExtension } from "@/lib/same-origin";
+import { betaStatus } from "@/lib/beta";
 import { loadExtensionData } from "@/lib/services/extension";
 import { createClient } from "@/lib/supabase/server";
 
@@ -16,6 +17,7 @@ export async function GET(req: Request) {
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
   if (!data.user) return json({ error: "Sign in first." }, 401);
+  if ((await betaStatus(supabase, data.user.id)) !== "approved") return json({ error: "Your account is waiting for approval." }, 403);
   try {
     return json(await loadExtensionData({ supabase, userId: data.user.id }));
   } catch (e) {

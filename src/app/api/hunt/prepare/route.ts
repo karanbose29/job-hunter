@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { betaStatus } from "@/lib/beta";
 import { sameOrigin } from "@/lib/same-origin";
 import { createClient } from "@/lib/supabase/server";
 import { PROVIDERS } from "@/lib/ai/providers";
@@ -33,6 +34,7 @@ export async function POST(req: Request) {
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
   if (!data.user) return json({ error: "Sign in first." }, 401);
+  if ((await betaStatus(supabase, data.user.id)) !== "approved") return json({ error: "Your account is waiting for approval." }, 403);
 
   let input: z.infer<typeof body>;
   try {

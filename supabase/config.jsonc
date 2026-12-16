@@ -336,15 +336,11 @@
     // },
 
     // This hook runs before a new user is created and allows developers to reject the request based on the incoming user object.
-    // Job Hunter's beta invite check (migration 20261225100000_beta_invites.sql). It allows everyone
-    // until public.beta_settings.invite_only is turned on.
-    "hook": {
-      "before_user_created": {
-        "enabled": true,
-        "uri": "pg-functions://postgres/public/before_user_created"
-      }
-    },
     // "hook": {
+    //   "before_user_created": {
+    //     "enabled": true,
+    //     "uri": "pg-functions://postgres/auth/before-user-created-hook"
+    //   },
     //   // This hook runs before a token is issued and allows you to add additional claims based on the authentication method used.
     //   "custom_access_token": {
     //     "enabled": true,

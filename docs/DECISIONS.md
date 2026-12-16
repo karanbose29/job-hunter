@@ -47,11 +47,14 @@
 - The LinkedIn app's Share sends only the link (`/jobs/view/<number>/`), with no title or company. Reading LinkedIn's page to get them was tried once (an honestly labelled preview request) and LinkedIn refused it (HTTP 429), so Job Hunter does not open shared pages, and will not disguise requests to get past such blocks.
 - Instead a bare link can be saved in one tap as "LinkedIn job <number>" with the company "Company not added yet" (`src/lib/unnamed.ts`). The job page, the Track card and the edit form then ask for the title and company.
 
-## Invite-only beta (16 Dec 2026)
+## Beta waiting list (16 Dec 2026)
 
-- Beta users join in controlled waves. While `beta_settings.invite_only` is on, Supabase Auth's "before user created" hook (`public.before_user_created`) creates an account only for an email on `beta_invites` or an email sign-up with a `beta_codes` code that has uses left. It runs in the database, so Google and LinkedIn sign-ups are checked too; they cannot carry a code, so they need an invited email. Existing accounts sign in as before, and accounts made from the Supabase dashboard skip the check.
-- Off by default, so deploying it changes nothing. On the hosted project the hook must be switched on in Authentication → Hooks after the migration is applied; then turn on `invite_only` and add a wave's emails or codes in the SQL editor (examples at the top of the migration).
-- The sign-in page shows the invite notice and code field only when `invite_only()` says so; if that check fails, it shows neither.
+- Beta users join from a link shared in WhatsApp groups: `job-hunter.tech/join`, or `/join/<group>` to see which group each person came from. Anyone can create an account (Google, LinkedIn or email); while `beta_settings.approval_required` is on, new accounts wait on `/waiting` until the founder approves them on `/admin`, which emails them ("you're in", through Resend, no unsubscribe link as it is an account email).
+- Chosen over refusing sign-ups without a code (the first version of this change), because Google and LinkedIn sign-ups cannot carry a code and most candidates sign up on a phone with Google.
+- Skip the queue: an email on `beta_invites`, or a `beta_codes` code typed at sign-up or carried by a link (`/join/<group>?code=FRIENDS`). The link keeps the group and code in a cookie for 30 days, so they reach Google and LinkedIn accounts too (handed over on `/waiting`).
+- Waiting accounts see only `/waiting` and Settings (to delete or download their account); the extension and Prepare APIs answer 403. The database refuses them agreement to Job Hunter's AI, so a missed check cannot spend AI credit. Declining an account also withdraws that agreement.
+- `/admin` is for accounts in `app_admins` (added by hand in the SQL editor) and shows only name, email, sign-in method, group link, role, city and dates: no CVs or letters. Every database function checks the admin itself; no service role key is used.
+- Off by default, so deploying changes nothing. To start: apply the migration, add yourself to `app_admins`, register `/api/cron/waiting` (already in `vercel.json`, uses the existing `CRON_SECRET`), then turn `approval_required` on.
 
 ## Unresolved inputs
 

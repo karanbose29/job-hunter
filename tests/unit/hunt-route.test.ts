@@ -5,7 +5,10 @@ const getUser = vi.hoisted(() => vi.fn());
 const prepare = vi.hoisted(() => vi.fn());
 const adapt = vi.hoisted(() => vi.fn());
 const batch = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser } }) }));
+const betaRow = vi.hoisted(() => vi.fn());
+// The beta status lookup: supabase.from("beta_access").select().eq().maybeSingle().
+const from = vi.hoisted(() => () => ({ select: () => ({ eq: () => ({ maybeSingle: betaRow }) }) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser }, from }) }));
 vi.mock("@/lib/services/hunt", async (original) => ({
   ...(await original<typeof import("@/lib/services/hunt")>()), prepareApplicationPackage: prepare, adaptApplicationPackage: adapt, runBatchHunt: batch,
 }));
@@ -22,9 +25,18 @@ const post = (body: unknown, headers: Record<string, string> = {}) => POST(new R
 beforeEach(() => {
   vi.resetAllMocks();
   getUser.mockResolvedValue({ data: { user: { id: USER } } });
+  betaRow.mockResolvedValue({ data: { status: "approved" }, error: null });
 });
 
 describe("POST /api/hunt/prepare", () => {
+  it("refuses an account still waiting for beta approval", async () => {
+    betaRow.mockResolvedValue({ data: { status: "waiting" }, error: null });
+    const res = await post({ jobId: JOB });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "Your account is waiting for approval." });
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
   it("prepares one job, or a batch when no job is named", async () => {
     prepare.mockResolvedValue({ status: "prepared" });
     batch.mockResolvedValue({ processed: 2 });

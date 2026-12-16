@@ -18,7 +18,7 @@ const STOPPED = "We could not finish deleting your account. It stays locked, so 
 
 async function deleteAction(formData: FormData) {
   "use server";
-  const { supabase, user } = await requireUser();
+  const { supabase, user } = await requireUser({ waitingOk: true });
   const ctx = { supabase, userId: user.id };
   await runAction("/account", "Your account and data were deleted.", async () => {
     // A deletion already under way was confirmed when it started; resuming it needs no retyping.
@@ -35,14 +35,14 @@ async function deleteAction(formData: FormData) {
 
 async function emailChoicesAction(formData: FormData) {
   "use server";
-  const { supabase, user } = await requireUser();
+  const { supabase, user } = await requireUser({ waitingOk: true });
   await runAction("/account", "Email choices saved.", () =>
     saveEmailChoices({ supabase, userId: user.id }, { updates: formData.get("updates") === "on", offers: formData.get("offers") === "on" }));
 }
 
 export default async function AccountPage({ searchParams }: PageProps<"/account">) {
   const sp = await searchParams;
-  const { supabase, user } = await requireUser();
+  const { supabase, user } = await requireUser({ waitingOk: true });
   const ctx = { supabase, userId: user.id };
   const byok = byokEnabled();
   const [account, deletion, connections, hosted, emails] = await Promise.all([

@@ -24,7 +24,7 @@ export default function PrivacyPage() {
         <li>If you connect your own AI key: the key itself, stored encrypted, and its last four characters so you can recognise it.</li>
         <li>Your alert settings, your email choices, and a log of CV upload attempts that we use to limit abuse.</li>
         <li>Your plan, when you last signed in, and which parts of Job Hunter you have used, such as whether you have added a CV or prepared an application.</li>
-        <li>If you joined with an invite: the invite code you used. If we invited your email address, we keep it on our invite list, with when we added it and when you joined. Deleting your account removes it from the list; if you never joined, email us and we remove it.</li>
+        <li>While Job Hunter is in beta: whether your account is waiting for approval, approved or declined, the group link or invite code you joined with, and the role and city you tell us while you wait. If we invited your email address, we keep it on our invite list until you join. Deleting your account removes it from the list; if you never joined, email us and we remove it.</li>
       </ul>
 
       <h2>Where jobs come from</h2>
@@ -131,7 +131,7 @@ export default function PrivacyPage() {
 
       <h2>How long we keep it</h2>
       <p>
-        We keep your data while you have an account. When you delete your account from the{" "}
+        We keep your data while you have an account. During the beta, an account that is still waiting for approval, or was declined, after 30 days is deleted automatically. When you delete your account from the{" "}
         <Link href="/account" className="link">Settings</Link> page, we first lock the account so nothing new is saved, then remove your
         CV files, then your login together with every record linked to it, including any AI key. This normally finishes in seconds. If it is interrupted, the
         account stays locked and the Settings page lets you finish it; until then the remaining records are kept, and we do not restore
