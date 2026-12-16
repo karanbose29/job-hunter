@@ -1,6 +1,9 @@
 /** The Chrome extension's manifest and helpers, and who may call the endpoints behind its side panel. */
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { unzipSync } from "fflate";
+import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const getUser = vi.hoisted(() => vi.fn());
@@ -12,7 +15,7 @@ vi.mock("@/lib/services/hunt-page", async (original) => ({ ...(await original<ty
 
 import { POST } from "@/app/api/extension/mark-applied/route";
 import { GET } from "@/app/api/extension/ready-packages/route";
-import { EXTENSION_ORIGINS } from "@/lib/same-origin";
+import { EXTENSION_ORIGINS, sameOriginOrExtension, storeExtensionOrigin } from "@/lib/same-origin";
 import { copyableAnswers } from "@/lib/services/extension";
 import type { SavedAnswer } from "@/lib/services/prep";
 import { UserError } from "@/lib/services/types";
@@ -101,6 +104,48 @@ describe("the manifest", () => {
     const hex = createHash("sha256").update(Buffer.from(manifest.key, "base64")).digest("hex").slice(0, 32);
     const id = [...hex].map((h) => String.fromCharCode(97 + parseInt(h, 16))).join("");
     expect(EXTENSION_ORIGINS).toContain(`chrome-extension://${id}`);
+  });
+});
+
+describe("the Chrome Web Store copy", () => {
+  const req = (origin: string) => new Request("https://job-hunter.tech/api/extension/ready-packages", { headers: { origin, host: "job-hunter.tech" } });
+  it("is accepted only with the id set in CHROME_STORE_EXTENSION_ID", () => {
+    const store = "abcdefghijklmnopabcdefghijklmnop";
+    expect(storeExtensionOrigin(store)).toBe(`chrome-extension://${store}`);
+    for (const bad of ["", "   ", "short", "qrstuvwxyzqrstuvwxyzqrstuvwxyzqr", `${store}x`]) expect(storeExtensionOrigin(bad)).toBeNull();
+
+    const was = process.env.CHROME_STORE_EXTENSION_ID;
+    try {
+      delete process.env.CHROME_STORE_EXTENSION_ID;
+      expect(sameOriginOrExtension(req(`chrome-extension://${store}`))).toBe(false);
+      process.env.CHROME_STORE_EXTENSION_ID = store;
+      expect(sameOriginOrExtension(req(`chrome-extension://${store}`))).toBe(true);
+      expect(sameOriginOrExtension(req("chrome-extension://ponmlkjihgfedcbaponmlkjihgfedcba"))).toBe(false);
+      expect(sameOriginOrExtension(req(EXTENSION_ORIGINS[0]))).toBe(true);
+    } finally {
+      if (was === undefined) delete process.env.CHROME_STORE_EXTENSION_ID; else process.env.CHROME_STORE_EXTENSION_ID = was;
+    }
+  });
+
+  it("is built without the dev key, localhost or the Local Dev choice, with a padded store icon", async () => {
+    const manifest = JSON.parse(readFileSync("extension/manifest.json", "utf8"));
+    execFileSync("node", ["scripts/pack-extension.mjs"]);
+    const zip = unzipSync(readFileSync(`dist/job-hunter-extension-${manifest.version}.zip`));
+    const text = (f: string) => new TextDecoder().decode(zip[f]);
+    const built = JSON.parse(text("manifest.json"));
+    expect(built).not.toHaveProperty("key");
+    expect(built.host_permissions).toEqual(["https://job-hunter.tech/*"]);
+    expect(built.permissions).toEqual(manifest.permissions);
+    expect(built.version).toBe(manifest.version);
+    expect(text("lib.js")).not.toContain("localhost");
+    expect(text("sidepanel.html")).not.toContain("localhost");
+    expect(Object.keys(zip).sort()).toEqual(["background.js", "icons/icon-128.png", "icons/icon-16.png", "icons/icon-48.png", "lib.js", "manifest.json", "sidepanel.css", "sidepanel.html", "sidepanel.js"]);
+    // The icon's corners and its 16 px border are transparent.
+    const { data, info } = await sharp(Buffer.from(zip["icons/icon-128.png"])).raw().toBuffer({ resolveWithObject: true });
+    expect([info.width, info.height]).toEqual([128, 128]);
+    const alpha = (x: number, y: number) => data[(y * 128 + x) * 4 + 3];
+    expect([alpha(0, 0), alpha(64, 10), alpha(10, 64), alpha(64, 117)]).toEqual([0, 0, 0, 0]);
+    expect(alpha(64, 64)).toBe(255);
   });
 });
 

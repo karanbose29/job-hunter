@@ -29,6 +29,6 @@ Open the panel's settings (the gear, top right) and choose **Local Dev**. Sign i
 - ChatGPT, Claude and Gemini pages are never read.
 - It never fills in or submits a form.
 
-There is no build step. `lib.js` holds the shared helpers, `background.js` the toolbar icon and right-click item, and `sidepanel.*` the panel. `manifest.json` has a public `key` that keeps the extension's id the same on every computer; the server accepts only that id. Tests: `tests/unit/extension.test.ts`, `tests/integration/extension.test.ts`, `e2e/extension.spec.ts`.
+There is no build step for loading it unpacked. `npm run pack:extension` makes the Chrome Web Store upload (no dev key, no localhost); see [docs/CHROME_WEB_STORE.md](../docs/CHROME_WEB_STORE.md). `lib.js` holds the shared helpers, `background.js` the toolbar icon and right-click item, and `sidepanel.*` the panel. `manifest.json` has a public `key` that keeps the extension's id the same on every computer; the server accepts only that id. Tests: `tests/unit/extension.test.ts`, `tests/integration/extension.test.ts`, `e2e/extension.spec.ts`.
 
 `background.js` opens the panel from the icon's click event instead of `openPanelOnActionClick: true`. With that setting Chrome opens the panel but does not let it see the page, so **Save to board** could not work.

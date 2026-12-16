@@ -1,0 +1,102 @@
+# Chrome Web Store submission
+
+Everything the Chrome Web Store dashboard asks for, ready to paste. The extension itself is in `extension/`; see its README for what it does.
+
+## 1. Build the upload
+
+```bash
+npm run pack:extension
+```
+
+Writes `dist/job-hunter-extension-<version>.zip` (upload this) and `dist/store-icon-128.png` (the store icon). The store build leaves out the dev `key`, localhost access and the "Local Dev" setting, and pads the 128 px icon the way the store asks. `tests/unit/extension.test.ts` checks all of that.
+
+Screenshots (1280 × 800, invented people, companies and jobs only), with the local app running:
+
+```bash
+STORE_SHOTS=1 npx playwright test e2e/store-screenshots.spec.ts
+```
+
+Writes `dist/store-screenshots/1-apply.png`, `2-copied.png` and `3-save.png`.
+
+Raise `version` in `extension/manifest.json` before every new upload. The store refuses a version it already has.
+
+## 2. Developer account (founder, once)
+
+- Use a Google account that is **not** part of Hula Global's Google Workspace. hello@job-hunter.tech is an alias inside that Workspace, so it does not qualify.
+- Turn on 2-Step Verification, register at https://chrome.google.com/webstore/devconsole, and pay the one-time registration fee (US$5, already approved).
+- Publisher name: **Job Hunter**. Verify the contact email. Declare **non-trader** unless Job Hunter is selling to EU consumers (it is not today). Revisit this when paid plans start.
+
+## 3. Store listing tab
+
+- **Name** (from the manifest): Job Hunter — Side-Panel Copilot
+- **Summary** (from the manifest, 132 characters at most): Save the job you are viewing and copy your approved cover note, CV highlights and answers into any application form.
+- **Category:** Productivity → Workflow & Planning (or Tools)
+- **Language:** English (India). English (United States) also works.
+- **Description:**
+
+  > Job Hunter keeps your job search in one place. This side panel brings it to the page you are on.
+  >
+  > **Save a job in one click.** On any job page, click the Job Hunter icon and press Save to board, or right-click the page and choose Send job to Job Hunter. The page's link, title and job description (or the text you select) open in Job Hunter for you to check before saving.
+  >
+  > **Apply faster, in your own words.** On an application page, the panel shows the cover note, CV highlights and answers you have already approved in Job Hunter, such as notice period and current CTC. Press Copy and paste them into the form. When you have submitted it, press Mark as applied.
+  >
+  > **You stay in control.**
+  > • It reads a page only after you click its icon or its right-click item there. Nothing runs in the background, and it never reads pages on its own.
+  > • It never fills in or submits a form, and never applies for you.
+  > • Only wording you approved, and answers you verified, can be copied.
+  > • It never reads ChatGPT, Claude or Gemini pages.
+  >
+  > You need a free Job Hunter account: https://job-hunter.tech
+  > Privacy notice: https://job-hunter.tech/privacy
+
+- **Store icon:** `dist/store-icon-128.png`
+- **Screenshots:** the three files in `dist/store-screenshots/`, in order.
+- **Small promo tile (440 × 280):** `dist/store-promo-440x280.png` (made by `pack:extension`).
+- **Promo video:** YouTube links only. Leave it empty, or upload a short screen recording to YouTube as Unlisted and paste that link.
+- **Official URL:** leave empty until job-hunter.tech is verified in Google Search Console with the publisher's Google account; then pick it from the list.
+- **Homepage URL:** https://job-hunter.tech
+- **Support URL:** https://job-hunter.tech until there is a help page.
+- **Mature content:** off.
+
+## 4. Privacy practices tab
+
+**Single purpose**
+
+> Save the job posting you are viewing to your Job Hunter account, and copy the application wording and answers you approved in Job Hunter into application forms.
+
+**Permission justifications**
+
+| Permission | Justification |
+|---|---|
+| `activeTab` | When the user clicks the toolbar icon or the right-click item on a job page, the extension reads that one tab's address, title and job description so it can be saved to Job Hunter, and compares the address with the user's ready applications to pick the right one. No other tab is read, and nothing is read without that click. |
+| `scripting` | Used together with activeTab, only after the user's click, to read the selected text or the job description (from the page's schema.org JobPosting data or a known job board's description box) on that one tab. No script is injected into any page in advance or in the background. |
+| `sidePanel` | The extension's interface is a side panel next to the job or application page, so the user can copy approved wording while filling in the form. |
+| `contextMenus` | Adds one right-click item, "Send job to Job Hunter", as a second way to save the page the user is on. |
+| `storage` | Remembers the user's one setting (which Job Hunter site the panel connects to) in the browser. No page content or personal data is stored by the extension. |
+| Host permission `https://job-hunter.tech/*` | The panel loads the user's ready applications and verified answers from their own Job Hunter account, and records "Mark as applied", using their normal Job Hunter sign-in. It talks to no other server. |
+
+**Remote code:** No, I am not using remote code. (All JavaScript is in the package; the panel only fetches JSON from job-hunter.tech.)
+
+**Data usage** — tick what the extension handles:
+
+- **Personally identifiable information:** yes. The panel shows the user's own approved cover note and CV highlights, which contain their name and work history, from their Job Hunter account.
+- **Financial and payment information:** yes. Verified answers can include current and expected salary (CTC), shown to the user to copy. (No payment details.)
+- **Website content:** yes. When the user saves a job, the page's title, address and job description or selected text are sent to Job Hunter.
+- **Web history:** no. Only the address of a page the user chooses to save is sent; the address of a page the user opens the panel on is compared in the browser and not sent.
+- Health, authentication information, personal communications, location, user activity: no.
+
+Certify all three: not sold or transferred to third parties outside the approved uses; not used or transferred for purposes unrelated to the item's single purpose; not used or transferred to determine creditworthiness or for lending.
+
+**Privacy policy URL:** https://job-hunter.tech/privacy (its "If you use our Chrome extension" section matches the answers above).
+
+## 5. Distribution tab
+
+- **Visibility:** start with **Unlisted** for the beta: only people with the store link can install it, and it goes through the same review as Public. You can switch to **Public** later in this tab.
+- **Regions:** all regions, or India only for the beta.
+- Submit for review. Most reviews take a few days; new developers can take longer.
+
+## 6. After the first upload
+
+1. The dashboard shows the item's **ID** (32 letters). Set it on Vercel as `CHROME_STORE_EXTENSION_ID` (Production) and redeploy. Until then the store copy's panel cannot load packages: the server accepts only the extension ids it knows (`src/lib/same-origin.ts`).
+2. Optional: to give your unpacked copy the same ID, open Package → View public key, and put that key (one line, without the BEGIN/END lines) in `extension/manifest.json` as `key`. Then update `EXTENSION_ORIGINS` to the new ID. Until you do, the unpacked copy keeps its current ID, which the server also accepts.
+3. Link the store page from Job Hunter (the extension's install instructions) once it is approved.
