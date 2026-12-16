@@ -2,21 +2,30 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "@/components/Icon";
 import { ThemeSwitch } from "@/components/ThemeSwitch";
 
-const LINKS: { href: string; label: string; icon: IconName }[] = [
-  { href: "/dashboard", label: "Dashboard", icon: "home" },
-  { href: "/profile", label: "Profile", icon: "user" },
-  { href: "/alerts", label: "Notify me", icon: "bell" },
-  { href: "/answers", label: "Saved answers", icon: "message" },
-  // A file download, not a page: a plain link, so the current page stays. With no approved profile
-  // yet, /cv sends the person to the profile page instead.
-  { href: "/cv", label: "Download CV (Word)", icon: "download" },
-  { href: "/track/closed", label: "Closed jobs", icon: "archive" },
-  { href: "/share", label: "Save jobs from other apps", icon: "share" },
-  { href: "/account", label: "Settings", icon: "settings" },
+type MenuLink = { href: string; label: string; icon: IconName };
+
+/** In groups, most used first: daily setup, things to take away, then history and settings. */
+const GROUPS: MenuLink[][] = [
+  [
+    { href: "/dashboard", label: "Dashboard", icon: "home" },
+    { href: "/profile", label: "Profile", icon: "user" },
+    { href: "/alerts", label: "Job alerts", icon: "bell" },
+  ],
+  [
+    // A file download, not a page: a plain link, so the current page stays. With no approved profile
+    // yet, /cv sends the person to the profile page instead.
+    { href: "/cv", label: "Download CV", icon: "download" },
+    { href: "/answers", label: "Saved answers", icon: "message" },
+    { href: "/share", label: "Save jobs", icon: "share" },
+  ],
+  [
+    { href: "/track/closed", label: "Closed jobs", icon: "archive" },
+    { href: "/account", label: "Settings", icon: "settings" },
+  ],
 ];
 
 /**
@@ -79,10 +88,12 @@ export function AccountMenu({ initials, name, email, signOut }: {
     else if (e.key === "Tab") close(false);
   }
 
-  const item = "flex w-full items-center gap-3 min-h-10 px-2.5 rounded-md text-left text-sm hover:bg-soft focus-visible:bg-soft focus-visible:outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--accent)]";
+  const item = "flex w-full items-center gap-2.5 min-h-9 px-2.5 rounded-md text-left text-sm hover:bg-soft focus-visible:bg-soft focus-visible:outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--accent)]";
 
-  const link = (l: (typeof LINKS)[number]) => {
-    const inside = <><Icon name={l.icon} className="text-secondary" />{l.label}</>;
+  const sep = "h-px bg-[var(--line)] my-1 mx-1";
+
+  const link = (l: MenuLink) => {
+    const inside = <><Icon name={l.icon} size={16} className="text-secondary" />{l.label}</>;
     return l.href === "/cv"
       ? <a key={l.href} href={l.href} role="menuitem" className={item} onClick={() => setOpen(false)}>{inside}</a>
       : <Link key={l.href} href={l.href} role="menuitem" className={item} aria-current={pathname === l.href ? "page" : undefined}>{inside}</Link>;
@@ -115,18 +126,23 @@ export function AccountMenu({ initials, name, email, signOut }: {
           role="menu"
           aria-labelledby="account-menu-button"
           onKeyDown={onMenuKey}
-          className="fade-in absolute right-0 top-[calc(100%+8px)] z-30 w-[min(280px,calc(100vw-24px))] max-h-[calc(100dvh-76px)] overflow-y-auto rounded-[10px] border border-border bg-surface p-1.5 shadow-[0_8px_24px_var(--shadow)]"
+          className="fade-in absolute right-0 top-[calc(100%+8px)] z-30 w-[min(240px,calc(100vw-24px))] sm:w-[min(256px,calc(100vw-24px))] max-h-[calc(100dvh-64px)] overflow-y-auto rounded-[10px] border border-border bg-surface p-1 shadow-[0_8px_24px_var(--shadow)]"
         >
-          <div className="px-2.5 pt-2 pb-2.5 border-b border-[var(--line)] mb-1.5">
-            {name && <p className="m-0 text-sm font-semibold break-words">{name}</p>}
-            <p className="m-0 text-[13px] text-muted break-all">{email}</p>
+          <div className="px-2.5 py-2 border-b border-[var(--line)] mb-1">
+            {name && <p className="m-0 text-sm leading-5 font-semibold break-words">{name}</p>}
+            <p className="m-0 text-xs leading-4 text-muted break-all">{email}</p>
           </div>
-          {LINKS.map(link)}
-          <div role="separator" className="h-px bg-[var(--line)] my-1.5 mx-1" />
+          {GROUPS.map((group, i) => (
+            <Fragment key={i}>
+              {i > 0 && <div role="separator" className={sep} />}
+              {group.map(link)}
+            </Fragment>
+          ))}
+          <div role="separator" className={sep} />
           <ThemeSwitch />
-          <div role="separator" className="h-px bg-[var(--line)] my-1.5 mx-1" />
+          <div role="separator" className={sep} />
           <form action={signOut}>
-            <button type="submit" role="menuitem" className={`${item} cursor-pointer`}><Icon name="signOut" className="text-secondary" />Sign out</button>
+            <button type="submit" role="menuitem" className={`${item} cursor-pointer`}><Icon name="signOut" size={16} className="text-secondary" />Sign out</button>
           </form>
         </div>
       )}

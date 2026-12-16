@@ -8,7 +8,7 @@ import { alertEmailEnabled, getAlertSettings, myDigest, recentDeliveries, WEEKDA
 import { sourcesEnabled } from "@/lib/services/sources";
 import { saveAlertsAction } from "./actions";
 
-export const metadata = { title: "Notify me · Job Hunter" };
+export const metadata = { title: "Job alerts · Job Hunter" };
 
 const STATUS: Record<string, string> = { sent: "Sent", failed: "Couldn't send", skipped: "Nothing to send", sending: "Sending" };
 
@@ -21,7 +21,7 @@ export default async function AlertsPage({ searchParams }: PageProps<"/alerts">)
   return (
     <section className="mx-auto max-w-[720px] space-y-6">
       <div>
-        <h1>Notify me</h1>
+        <h1>Job alerts</h1>
         <p className="text-secondary">What needs you in your search, in one place. The same list can come to you by email.</p>
       </div>
       <Flash ok={sp.ok} err={sp.err} />

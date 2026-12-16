@@ -51,7 +51,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body className="min-h-full flex flex-col">
         <header className={signedIn ? "border-b border-border" : ""}>
-          <nav aria-label="Main" className={`flex items-center min-h-[60px] px-4 ${signedIn ? "gap-3.5 sm:gap-8 sm:px-6" : `mx-auto ${width} py-2.5`}`}>
+          <nav aria-label="Main" className={`flex items-center ${signedIn ? "min-h-12 sm:min-h-14 px-3 gap-3 sm:gap-8 sm:px-6" : `min-h-[60px] px-4 mx-auto ${width} py-2.5`}`}>
             <Link href={signedIn ? "/dashboard" : "/"} aria-label="Job Hunter, home" className={`rounded-md ${signedIn ? "max-[340px]:hidden" : ""}`}><Logo compact={signedIn} /></Link>
             {signedIn && <MainNav jobs={sourcesEnabled()} />}
             {signedIn && <AccountMenu initials={initials} name={name} email={email} signOut={signOutAction} />}
@@ -67,9 +67,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           {children}
         </main>
         <footer className="border-t border-border">
-          <div className={`mx-auto w-full ${width} px-4 py-5 hint flex flex-wrap gap-x-6 gap-y-2`}>
+          <div className={`mx-auto w-full ${width} px-4 py-3 sm:py-5 text-xs leading-relaxed text-muted flex flex-wrap gap-x-6 gap-y-1`}>
             <p className="mr-auto">Job Hunter helps you organise your search. It does not apply for you or promise interviews.</p>
-            <p className="flex flex-wrap gap-x-5 gap-y-1">
+            <p className="flex flex-wrap gap-x-4 gap-y-1">
               <Link href="/privacy" className="hover:underline">Privacy</Link>
               <Link href="/terms" className="hover:underline">Terms</Link>
               <a href="mailto:hello@job-hunter.tech" className="hover:underline">Support: hello@job-hunter.tech</a>
