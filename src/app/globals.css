@@ -156,7 +156,7 @@ main:has(> .track-page) { max-width: none; }
 .board-col-head { display: flex; justify-content: space-between; gap: 6px; padding: 10px 14px 6px; font-size: 15px; }
 .board-col-head span { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
 .board-cards { flex: 1; min-height: 0; display: grid; gap: 8px; align-content: start; padding: 4px 8px 10px; }
-.board-card { position: relative; min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px; display: grid; gap: 3px; justify-items: start; cursor: grab; overflow-wrap: anywhere; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.board-card { position: relative; min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px; display: grid; gap: 3px; justify-items: start; cursor: pointer; overflow-wrap: anywhere; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .board-card:hover { border-color: var(--border-strong); }
 .board-card.dragging { opacity: 0.45; }
 .board-card h3 { font-size: 14px; line-height: 1.4; font-weight: 600; color: var(--foreground); hyphens: auto; }
