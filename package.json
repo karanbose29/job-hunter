@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/pack-extension.mjs --beta --public",
     "dev": "next dev -H 127.0.0.1",
+    "prebuild": "node scripts/pack-extension.mjs --beta --public",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",

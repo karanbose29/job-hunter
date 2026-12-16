@@ -27,7 +27,9 @@ export async function proxy(request: NextRequest) {
     // Beta join links shared in groups: they keep the group name, then send people to sign up.
     path === "/join" || path.startsWith("/join/") ||
     // The install manifest and its icons: phones fetch them without a session.
-    path === "/manifest.webmanifest" || path.startsWith("/app-icon/");
+    path === "/manifest.webmanifest" || path.startsWith("/app-icon/") ||
+    // The Chrome extension's page and download: shared as a link with people not signed in yet.
+    path === "/extension" || path === "/downloads/job-hunter-extension.zip";
   if (!data.user && !isPublic) {
     // API calls from the app's own pages and the Chrome extension get a status, not a sign-in page.
     if (path.startsWith("/api/hunt/") || path.startsWith("/api/extension/")) return NextResponse.json({ error: "Sign in first." }, { status: 401 });

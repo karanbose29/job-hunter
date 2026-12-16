@@ -14,6 +14,12 @@ import sharp from "sharp";
 
 const SRC = "extension";
 const OUT = "dist";
+// --beta: a copy for beta testers to load unpacked before the store approves the item. It keeps the
+// dev key, so it has the id the server already accepts (EXTENSION_ORIGINS).
+const BETA = process.argv.includes("--beta");
+// --public (with --beta): also put it where the site serves it, /downloads/job-hunter-extension.zip,
+// for the /extension page. Runs before every build and dev start (prebuild, predev).
+const PUBLIC = process.argv.includes("--public");
 const LOCAL = "http://localhost:3000";
 
 function files(dir) {
@@ -24,7 +30,7 @@ function files(dir) {
 }
 
 const manifest = JSON.parse(readFileSync(join(SRC, "manifest.json"), "utf8"));
-delete manifest.key;
+if (!BETA) delete manifest.key;
 manifest.host_permissions = manifest.host_permissions.filter((h) => !h.startsWith(LOCAL));
 
 const out = {};
@@ -45,7 +51,7 @@ out["icons/icon-128.png"] = await sharp({ create: { width: 128, height: 128, cha
 
 // Fail loudly if a dev-only setting slipped through.
 const check = new TextDecoder().decode(out["manifest.json"]) + new TextDecoder().decode(out["lib.js"]) + new TextDecoder().decode(out["sidepanel.html"]);
-if (check.includes("localhost") || check.includes('"key"')) throw new Error("The store build still mentions localhost or a key.");
+if (check.includes("localhost") || (!BETA && check.includes('"key"'))) throw new Error("The store build still mentions localhost or a key.");
 
 // Small promo tile for the listing: 440 x 280, no alpha (the store refuses PNGs with it).
 const mark = await sharp(join(SRC, "icons/mark.svg")).resize(112, 112).png().toBuffer();
@@ -59,7 +65,13 @@ const tile = await sharp({ create: { width: 440, height: 280, channels: 3, backg
 
 mkdirSync(OUT, { recursive: true });
 writeFileSync(join(OUT, "store-promo-440x280.png"), tile);
-const zipPath = join(OUT, `job-hunter-extension-${manifest.version}.zip`);
-writeFileSync(zipPath, zipSync(out, { level: 9 }));
+const zipPath = join(OUT, `job-hunter-extension-${manifest.version}${BETA ? "-beta" : ""}.zip`);
+const zip = zipSync(out, { level: 9 });
+writeFileSync(zipPath, zip);
+if (PUBLIC) {
+  if (!BETA) throw new Error("--public serves the beta build: pass --beta too.");
+  mkdirSync("public/downloads", { recursive: true });
+  writeFileSync("public/downloads/job-hunter-extension.zip", zip);
+}
 writeFileSync(join(OUT, "store-icon-128.png"), out["icons/icon-128.png"]);
 console.log(`Wrote ${zipPath} (${Object.keys(out).length} files) and ${join(OUT, "store-icon-128.png")}`);

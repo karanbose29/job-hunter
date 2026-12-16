@@ -36,6 +36,8 @@ export default async function SharePage({ searchParams }: PageProps<"/share">) {
           </ol>
           <h2 className="text-base">On iPhone</h2>
           <p className="hint">You can add Job Hunter to your Home Screen from Safari&apos;s Share menu, but iPhones do not yet let web apps appear in other apps&apos; Share menus. Use <Link href="/jobs/new" className="link">Add job</Link> for now.</p>
+          <h2 className="text-base">On a laptop or desktop</h2>
+          <p>Use the <Link href="/extension" className="link">Job Hunter Chrome extension</Link>: save the job page you are on, and copy your approved answers into application forms.</p>
           <p className="hint text-sm">Job Hunter keeps only what you share: the link and the words with it. It never opens or reads the page.</p>
         </div>
       ) : (

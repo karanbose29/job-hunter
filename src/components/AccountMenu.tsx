@@ -21,6 +21,7 @@ const GROUPS: MenuLink[][] = [
     { href: "/cv", label: "Download CV", icon: "download" },
     { href: "/answers", label: "Saved answers", icon: "message" },
     { href: "/share", label: "Save jobs", icon: "share" },
+    { href: "/extension", label: "Chrome extension", icon: "device" },
   ],
   [
     { href: "/track/closed", label: "Closed jobs", icon: "archive" },
