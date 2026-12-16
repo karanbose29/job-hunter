@@ -21,7 +21,7 @@ test("a job shared to Job Hunter is saved in one tap", async ({ page }) => {
 test("a page sent from a LinkedIn job is filled in from its tab title; an inbox is turned back", async ({ page }) => {
   await signIn(page, await newUser());
   await page.goto("/share?" + new URLSearchParams({ title: "Acme Pay hiring Senior Product Manager in Bengaluru, Karnataka, India | LinkedIn", text: "", url: "https://www.linkedin.com/jobs/view/4012345/" }));
-  await expect(page.getByText("Filled in from the page's title. Check it, then save.")).toBeVisible();
+  await expect(page.getByText("Filled in from what you shared. Check it, then save.")).toBeVisible();
   await expect(page.getByLabel("Job title *")).toHaveValue("Senior Product Manager");
   await expect(page.getByLabel("Company *")).toHaveValue("Acme Pay");
   await expect(page.getByLabel("Location")).toHaveValue("Bengaluru, Karnataka");
@@ -99,4 +99,15 @@ test("a job sent without its description can have it pasted in, then the fit che
   await expect(page.getByText("Description saved and fit check updated.")).toBeVisible();
   await expect(page.getByTestId("fit-score")).toHaveText(/\d+% (Strong|Partial|Low) match/);
   await expect(page.getByTestId("no-description")).toHaveCount(0);
+});
+
+test("a bare link: named from a LinkedIn link that carries the job's words, otherwise the candidate is asked to type them", async ({ page }) => {
+  const u = await newUser();
+  await signIn(page, u);
+  await page.goto("/share?" + new URLSearchParams({ text: "https://www.linkedin.com/jobs/view/head-of-product-at-acme-pay-4123456789/" }));
+  await expect(page.getByLabel("Job title *")).toHaveValue("Head of Product");
+  await expect(page.getByLabel("Company *")).toHaveValue("Acme Pay");
+  await page.goto("/share?" + new URLSearchParams({ text: "https://www.linkedin.com/jobs/view/4123456789/" }));
+  await expect(page.getByTestId("link-only")).toContainText("Your app sent only the link");
+  await expect(page.getByLabel("Job title *")).toBeFocused();
 });

@@ -84,3 +84,17 @@ describe("tab titles of job sites", () => {
     expect(job("LinkedIn")).toMatchObject({ title: "", company: "" });
   });
 });
+
+describe("a shared link with no words", () => {
+  it("reads the title and company from a LinkedIn link that names them, and nothing from one that is only a number", () => {
+    expect(readShared({ url: "https://www.linkedin.com/jobs/view/head-of-product-innovation-at-acme-pay-health-4123456789/?trk=app" }))
+      .toMatchObject({ title: "Head of Product Innovation", company: "Acme Pay Health" });
+    expect(readShared({ text: "https://www.linkedin.com/jobs/view/senior-product-manager-ii-at-northwind-4123456789" }))
+      .toMatchObject({ title: "Senior Product Manager II", company: "Northwind" });
+    expect(readShared({ text: "https://www.linkedin.com/jobs/view/4123456789/" })).toMatchObject({ title: "", company: "", source_url: "https://www.linkedin.com/jobs/view/4123456789/" });
+    // Words that came with the link still win, and other sites' links are not guessed from.
+    expect(readShared({ text: "Check out this job at Northwind: Data Analyst https://www.linkedin.com/jobs/view/product-manager-at-acme-4123456789" }))
+      .toMatchObject({ title: "Data Analyst", company: "Northwind" });
+    expect(readShared({ url: "https://example.com/jobs/view/product-manager-at-acme-4123456789" })).toMatchObject({ title: "", company: "" });
+  });
+});

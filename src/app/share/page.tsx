@@ -42,9 +42,13 @@ export default async function SharePage({ searchParams }: PageProps<"/share">) {
           {shared.notAJob ? (
             <p className="notice notice-warn m-0" role="status">This page does not look like a job on {shared.notAJob}. Open the job itself, then send it again. Or fill in the job here.</p>
           ) : (
-            <p className="hint text-sm">{shared.title && shared.company ? "Filled in from the page's title. Check it, then save." : "Check the title and company, then save."} {shared.description ? "" : "Add the job description below to check your fit."}</p>
+            shared.title ? (
+              <p className="hint text-sm">{shared.company ? "Filled in from what you shared. Check it, then save." : "Check the title and company, then save."} {shared.description ? "" : "Add the job description below to check your fit."}</p>
+            ) : (
+              <p className="notice notice-warn m-0" role="status" data-testid="link-only">Your app sent only the link. Type the job title and company from the job page, then save. Add the description too, to check your fit.</p>
+            )
           )}
-          <div><label htmlFor="title" className="label">Job title *</label><input id="title" name="title" required maxLength={300} defaultValue={shared.title} className="input w-full" /></div>
+          <div><label htmlFor="title" className="label">Job title *</label><input id="title" name="title" required maxLength={300} defaultValue={shared.title} className="input w-full" autoFocus={!shared.title && !shared.notAJob} /></div>
           <div><label htmlFor="company" className="label">Company *</label><input id="company" name="company" required maxLength={300} defaultValue={shared.company} className="input w-full" autoFocus={!!shared.title && !shared.company} /></div>
           <div><label htmlFor="location" className="label">Location</label><input id="location" name="location" maxLength={300} defaultValue={shared.location} className="input w-full" placeholder="For example, Bengaluru (hybrid)" /></div>
           <div>

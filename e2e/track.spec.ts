@@ -89,6 +89,15 @@ test("on a phone the board shows one stage at a time, picked from the stage list
   await expect(page.getByRole("region", { name: /^Saved/ })).toBeHidden();
   // No sideways scrolling on the page.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // Tapping the card, not just its title, opens the job; its ⋯ menu still only opens the menu.
+  await page.getByLabel("Stage", { exact: true }).selectOption("saved");
+  const card = page.getByRole("article", { name: "Board Advisor" });
+  await card.getByRole("button", { name: /^Move Board Advisor/ }).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await expect(page).toHaveURL(/\/track/);
+  await page.keyboard.press("Escape");
+  await card.getByText("Gull").click();
+  await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}/);
 });
 
 test("the Undo message stays open while pointed at or focused, then closes 7 seconds later", async ({ page }) => {

@@ -102,9 +102,31 @@ export function readShared(p: { title?: string; text?: string; url?: string; com
   }
   const notAJob = notJobPage(source_url);
   if (notAJob) return { title: "", company: "", location: "", source_url, description, notAJob };
+  // Only a link came (LinkedIn's app often sends just that): its own words may still name the job.
+  if (!best.title) best = { ...best, ...fromLink(source_url) };
   const company = (p.company ?? "").trim() || best.company;
   const location = (p.place ?? "").trim() || best.location;
   return { title: best.title.slice(0, 300), company: company.slice(0, 300), location: location.slice(0, 300), source_url, description, notAJob };
+}
+
+const SMALL = new Set(["a", "an", "and", "at", "for", "in", "of", "on", "or", "the", "to", "with"]);
+const words = (slug: string) => slug.split("-").filter(Boolean).map((w, i) =>
+  /^(?:[ivx]+|ii|iii|sde|vp|ux|ui|ai|ml|qa|hr|it|b2b|b2c|saas|api|sql|cto|cfo|ceo|coo|cmo|cpo)$/i.test(w) ? w.toUpperCase()
+  : i > 0 && SMALL.has(w.toLowerCase()) ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+
+/**
+ * Title and company from a LinkedIn job link of the form /jobs/view/senior-product-manager-at-acme-pay-4123456789,
+ * read from the address itself; the page is never opened. Blank for a link with only a number.
+ */
+export function fromLink(url: string): { title: string; company: string } {
+  let u: URL;
+  try { u = new URL(url); } catch { return { title: "", company: "" }; }
+  const host = u.hostname.replace(/^www\./, "");
+  if (!(host === "linkedin.com" || host.endsWith(".linkedin.com"))) return { title: "", company: "" };
+  const m = decodeURIComponent(u.pathname).match(/^\/jobs\/view\/([a-z0-9-]+?)-\d{6,}\/?$/i);
+  const at = m ? m[1].lastIndexOf("-at-") : -1;
+  if (!m || at <= 0) return { title: "", company: "" };
+  return { title: words(m[1].slice(0, at)).slice(0, 300), company: words(m[1].slice(at + 4)).slice(0, 300) };
 }
 
 /**

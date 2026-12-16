@@ -142,8 +142,11 @@ export function TrackBoard({ columns: fromServer }: { columns: ColumnData[] }) {
               {c.cards.map((card) => (
                 <article key={card.id} className={`board-card ${dragId === card.id ? "dragging" : ""}`} aria-labelledby={`t-${card.id}`}
                   draggable onDragStart={(e) => { setDragId(card.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", card.id); }}
-                  onDragEnd={() => { setDragId(null); setOverCol(null); }}>
-                  <h3 id={`t-${card.id}`}><Link href={`/jobs/${card.jobId}`} className="hover:underline">{card.title}</Link></h3>
+                  onDragEnd={() => { setDragId(null); setOverCol(null); }}
+                  // A tap or click anywhere on the card opens the job, except on its own buttons, links and menu.
+                  // Keyboard users have the title link, so the card itself is not a second tab stop.
+                  onClick={(e) => { if (!(e.target as HTMLElement).closest("a, button, input, select, textarea, label, summary, details, dialog, form, [role='menu']")) router.push(`/jobs/${card.jobId}`); }}>
+                  <h3 id={`t-${card.id}`}><Link href={`/jobs/${card.jobId}`} draggable={false} className="hover:underline">{card.title}</Link></h3>
                   <p className="text-[13px] text-secondary">{card.company}{card.location ? ` · ${card.location}` : ""}</p>
                   <Details card={card} />
                   {card.nextAction && (
