@@ -378,3 +378,30 @@ export function buildReferralAsk(contact: Pick<GraphContact, "name" | "how_we_kn
   ].filter(Boolean).join("\n\n");
   return { subject: `${role.title} at ${role.company}: ${contact.strength === 1 ? "a quick question" : "would you refer me?"}`, body, fact_ids: said.map((f) => f.id) };
 }
+
+// ---------- warm paths ----------
+
+/** Where a referral request stands for one person and one of the candidate's jobs. */
+export type AskState = { contactId: string; jobId: string; status: "not_asked" | "asked" | "agreed" | "referred" | "declined"; on: string | null };
+export type WarmPath = { contact: GraphContact; path: CompanyPath; ask: AskState | null };
+/** The furthest a request has gone wins when one person is asked about several roles. */
+const ASK_ORDER = ["referred", "agreed", "asked", "declined"] as const;
+
+/** One entry per person the candidate knows at a company they are looking at: the warmest first, then the most roles. */
+export function warmPaths(paths: CompanyPath[], asks: AskState[]): WarmPath[] {
+  const byPair = new Map(asks.map((a) => [`${a.contactId}|${a.jobId}`, a]));
+  return paths.flatMap((path) => path.contacts.map((contact) => {
+    const mine = path.roles.flatMap((r) => (r.jobId ? [byPair.get(`${contact.id}|${r.jobId}`)] : [])).filter((a): a is AskState => a !== undefined);
+    const ask = ASK_ORDER.map((s) => mine.find((a) => a.status === s)).find((a) => a !== undefined) ?? null;
+    return { contact, path, ask };
+  })).sort((a, b) => b.contact.strength - a.contact.strength || b.path.roles.length - a.path.roles.length || a.contact.name.localeCompare(b.contact.name));
+}
+
+/** The three counts at the top of Referrals. */
+export function askCounts(paths: CompanyPath[], asks: AskState[]) {
+  return {
+    companies: paths.filter((p) => p.best !== null).length,
+    waiting: asks.filter((a) => a.status === "asked").length,
+    agreed: asks.filter((a) => a.status === "agreed" || a.status === "referred").length,
+  };
+}

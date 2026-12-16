@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { getJobWithApplication } from "./applications";
 import { keysetPage } from "./paging";
-import { companyKey, employerKey, employerSpellings, type ContactSource, type Strength } from "@/lib/referrals";
+import { todayInIndia } from "@/lib/dates";
+import { companyKey, employerKey, employerSpellings, type AskState, type ContactSource, type Strength } from "@/lib/referrals";
 import { isUuid, maybe, must, UserError, type Ctx, type Stage } from "./types";
 
 /**
@@ -174,6 +175,34 @@ export async function addPerson(ctx: Ctx, jobId: string, role: unknown, from: { 
     user_id: ctx.userId, application_id: app.id, contact_id: contactId, role: r, referral_status: r === "referrer" ? "not_asked" : null,
   });
   if (res.error) dbError("add person", res.error.message);
+}
+
+/**
+ * The candidate sent a referral request: the person goes on the job as a referrer, marked Asked and
+ * last in touch today. Someone who already agreed or referred keeps that status; only the date moves.
+ */
+export async function markAsked(ctx: Ctx, jobId: string, contactId: string) {
+  if (!isUuid(contactId)) throw new UserError("Choose someone from your contacts.");
+  const app = await applicationFor(ctx, jobId);
+  const today = todayInIndia();
+  const existing = await ctx.supabase.from("application_contacts").select("id, referral_status")
+    .eq("user_id", ctx.userId).eq("application_id", app.id).eq("contact_id", contactId).maybeSingle();
+  if (existing.error) dbError("read person", existing.error.message);
+  const kept = existing.data?.referral_status === "agreed" || existing.data?.referral_status === "referred";
+  const res = existing.data
+    ? await ctx.supabase.from("application_contacts").update(kept ? { last_contacted_on: today } : { role: "referrer", referral_status: "asked", last_contacted_on: today })
+      .eq("id", existing.data.id).eq("user_id", ctx.userId)
+    : await ctx.supabase.from("application_contacts").insert({ user_id: ctx.userId, application_id: app.id, contact_id: contactId, role: "referrer", referral_status: "asked", last_contacted_on: today });
+  if (res.error) dbError("mark asked", res.error.message);
+}
+
+/** Every referrer on the candidate's jobs and where each request stands, for Referrals. */
+export async function referralAsks(ctx: Ctx): Promise<AskState[]> {
+  const res = await ctx.supabase.from("application_contacts").select("contact_id, referral_status, last_contacted_on, applications!inner(job_id)")
+    .eq("user_id", ctx.userId).eq("role", "referrer").limit(2000);
+  if (res.error) dbError("load referral asks", res.error.message);
+  type Row = { contact_id: string; referral_status: ReferralStatus | null; last_contacted_on: string | null; applications: { job_id: string } };
+  return (res.data as unknown as Row[]).map((r) => ({ contactId: r.contact_id, jobId: r.applications.job_id, status: r.referral_status ?? "not_asked", on: r.last_contacted_on }));
 }
 
 const dateInput = z.union([z.literal(""), z.iso.date("Use a real date.")]);

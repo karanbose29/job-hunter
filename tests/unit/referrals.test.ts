@@ -3,7 +3,7 @@ import { gapsIn } from "@/lib/prep/drafts";
 import { emptyProfile } from "@/lib/profile";
 import {
   buildReferralAsk, companyFromEmail, companyKey, employerKey, groupTargets, knownThere, linkedinKey, matchPaths, parseContactsFile, parseCsv,
-  planImport, roleIdFrom, settleInferred, type ExistingContact, type GraphContact, type ImportRow, type TargetRole,
+  planImport, roleIdFrom, settleInferred, warmPaths, askCounts, type AskState, type CompanyPath, type ExistingContact, type GraphContact, type ImportRow, type TargetRole,
 } from "@/lib/services/referrals";
 
 const PREAMBLE = `Notes:
@@ -191,5 +191,31 @@ describe("who the candidate knows, beside a job", () => {
     expect(knownThere("Acme", [{ name: "Asha Rao", strength: 2 }])).toBe("Warm intro: Asha Rao");
     expect(knownThere("Acme", [{ name: "Asha Rao", strength: 1 }])).toBe("Contact there: Asha Rao");
     expect(knownThere(" Acme ", [{ name: "Asha Rao", strength: 3 }, { name: "Ravi", strength: 1 }])).toBe("2 contacts at Acme");
+  });
+});
+
+describe("warm paths", () => {
+  const person = (id: string, strength: 1 | 2 | 3): GraphContact => ({ id, name: id, title: "", company: "", email: "", profile_url: "", how_we_know: "", strength });
+  const role = (title: string, jobId: string | null): TargetRole => ({ title, location: null, url: null, roleId: null, jobId, status: jobId ? "Saved" : "Fits", rank: 0 });
+  const paths: CompanyPath[] = [
+    { key: "a", name: "A", roles: [role("PM", "j1")], contacts: [person("Asha", 2)], best: 2 },
+    { key: "b", name: "B", roles: [role("PM", "j2"), role("Lead", "j3")], contacts: [person("Bina", 3), person("Bea", 2)], best: 3 },
+    { key: "c", name: "C", roles: [role("PM", null)], contacts: [], best: null },
+  ];
+  const asks: AskState[] = [
+    { contactId: "Bina", jobId: "j2", status: "asked", on: "2026-12-12" },
+    { contactId: "Bina", jobId: "j3", status: "agreed", on: "2026-12-14" },
+    { contactId: "Asha", jobId: "j1", status: "not_asked", on: null },
+    { contactId: "Asha", jobId: "j9", status: "referred", on: null },
+  ];
+
+  it("lists each person once, warmest first, then by roles, with their furthest request at that company", () => {
+    const w = warmPaths(paths, asks);
+    expect(w.map((x) => x.contact.id)).toEqual(["Bina", "Bea", "Asha"]);
+    expect(w.map((x) => x.ask?.status ?? null)).toEqual(["agreed", null, null]);
+  });
+
+  it("counts companies where someone is known and requests by where they stand", () => {
+    expect(askCounts(paths, asks)).toEqual({ companies: 2, waiting: 1, agreed: 2 });
   });
 });
