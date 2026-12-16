@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { followUpCard, moveCard, roundCard } from "@/app/track/actions";
 import { ConfirmSubmitted } from "@/components/ConfirmBanner";
 import { Icon } from "@/components/Icon";
+import { isUnnamed } from "@/lib/unnamed";
 
 /**
  * The Track board. Cards move by drag and drop, or with each card's ⋯ menu (keyboard and touch).
@@ -147,7 +148,11 @@ export function TrackBoard({ columns: fromServer }: { columns: ColumnData[] }) {
                   // Keyboard users have the title link, so the card itself is not a second tab stop.
                   onClick={(e) => { if (!(e.target as HTMLElement).closest("a, button, input, select, textarea, label, summary, details, dialog, form, [role='menu']")) router.push(`/jobs/${card.jobId}`); }}>
                   <h3 id={`t-${card.id}`}><Link href={`/jobs/${card.jobId}`} draggable={false} className="hover:underline">{card.title}</Link></h3>
-                  <p className="text-[13px] text-secondary">{card.company}{card.location ? ` · ${card.location}` : ""}</p>
+                  {isUnnamed(card.company) ? (
+                    <Link href={`/jobs/${card.jobId}/edit`} className="card-link">Add the title and company<span className="sr-only"> for {card.title}</span></Link>
+                  ) : (
+                    <p className="text-[13px] text-secondary">{card.company}{card.location ? ` · ${card.location}` : ""}</p>
+                  )}
                   <Details card={card} />
                   {card.nextAction && (
                     <p className={card.overdue ? "text-bad" : ""}>

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { isUnnamed } from "@/lib/unnamed";
 import { notFound } from "next/navigation";
 import { ConfirmBanner, ConfirmSubmitted } from "@/components/ConfirmBanner";
 import { Flash } from "@/components/Flash";
@@ -146,6 +147,11 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
             <Link href={`/jobs/${id}/edit`} className="btn">Edit or delete</Link>
           </div>
         </div>
+        {isUnnamed(job.company) && (
+          <p className="notice notice-warn" role="status" data-testid="unnamed">
+            Saved from a link only. <Link href={`/jobs/${id}/edit`} className="link">Add the title and company</Link>, and paste the description to check your fit.
+          </p>
+        )}
         <ReferralBadge company={job.company} known={known} onGraph={!!app && ASKING.includes(app.stage)} />
       </div>
       <Flash ok={sp.ok} err={sp.err} />

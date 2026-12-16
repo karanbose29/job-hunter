@@ -13,6 +13,8 @@ export type Shared = {
 const DESCRIPTION_FROM = 300;
 
 import { wantedPlaces } from "@/lib/fit/places";
+import { UNNAMED_COMPANY } from "@/lib/unnamed";
+export { UNNAMED_COMPANY, isUnnamed } from "@/lib/unnamed";
 
 const URL_RE = /https?:\/\/[^\s<>"']+/i;
 const clean = (s: string) => s.replace(/\s+/g, " ").replace(/^[\s"'“”‘’:|–—-]+|[\s"'“”‘’:|–—-]+$/g, "").trim();
@@ -44,15 +46,20 @@ export function isPlace(s: string): boolean {
 function titleAndCompany(line: string): { title: string; company: string; location: string } {
   // Browser tab titles may start with an unread count, or (Greenhouse) with "Job Application for",
   // and end with the site's name, which is never the employer.
-  const linkedin = /[-|–—]\s*LinkedIn\s*$/i.test(line.trim());
+  const linkedin = /[-|–—]\s*LinkedIn(?:\s+Jobs)?\s*$/i.test(line.trim());
   const t = clean(line.replace(/^\(\d+\+?\)\s*/, "").replace(/^Job application for\s+/i, "")
     .replace(new RegExp(String.raw`\s*(?:on|via)\s+(?:${SITES})\b.*$`, "i"), "")
-    .replace(new RegExp(String.raw`\s*[-|–—]\s*(?:${SITES})\s*$`, "i"), ""));
+    .replace(new RegExp(String.raw`\s*[-|–—]\s*(?:${SITES})(?:\s+Jobs)?\s*$`, "i"), ""));
   if (!t || new RegExp(String.raw`^(?:${SITES})$`, "i").test(t)) return { title: "", company: "", location: "" };
   const where = (s?: string) => clean((s ?? "").replace(/,\s*India$/i, ""));
   // LinkedIn's tab title: "Acme Pay hiring Senior Product Manager in Bengaluru, Karnataka, India | LinkedIn"
   const h = linkedin ? t.match(/^(.+?) hiring (?:an? )?(.+?)(?: in (.+))?$/i) : null;
   if (h && !/\bis$/i.test(h[1])) return { company: clean(h[1]), title: clean(h[2]), location: where(h[3]) };
+  // LinkedIn's other title: "Head of Procurement at Acme Pay — Bengaluru, Karnataka, India | LinkedIn Jobs".
+  // A dash-separated part at the end that is only a place is the city, not part of the company.
+  const dash = t.match(/^(.+?)\s+[–—]\s+([^–—]+)$/);
+  // The city is checked on its own: the state that follows ("Karnataka") need not be a known place.
+  if (dash && isPlace(where(dash[2]).split(",")[0])) return { ...titleAndCompanyOnly(clean(dash[1])), location: where(dash[2]) };
   // Naukri: "Senior Product Manager - Acme Pay - 5 to 8 years of experience - Bengaluru"
   const parts = t.split(/\s+[-|–—]\s+/);
   const exp = parts.findIndex((x) => EXPERIENCE.test(x));
@@ -142,6 +149,21 @@ export function notJobPage(url: string): string | null {
   }
   if (host === "naukri.com" || host.endsWith(".naukri.com")) return /job-listings-/.test(u.pathname) ? null : "Naukri";
   return null;
+}
+
+
+/**
+ * A stand-in title and company for a job shared as a bare link, so it can be saved in one tap and
+ * named later: "LinkedIn job 4499149221", or "Job from example.com". Null without a usable link.
+ */
+export function nameLater(url: string): { title: string; company: string } | null {
+  const link = safeUrl(url);
+  if (!link) return null;
+  const u = new URL(link);
+  const host = u.hostname.replace(/^www\./, "");
+  const id = u.pathname.match(/(\d{6,})\/?$/)?.[1] ?? u.searchParams.get("currentJobId") ?? "";
+  const site = /(^|\.)linkedin\.com$/.test(host) ? "LinkedIn" : /(^|\.)naukri\.com$/.test(host) ? "Naukri" : "";
+  return { title: site ? `${site} job${id ? ` ${id}` : ""}` : `Job from ${host}`, company: UNNAMED_COMPANY };
 }
 
 /**
