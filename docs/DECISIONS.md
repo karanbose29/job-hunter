@@ -66,6 +66,13 @@
 - `/admin` lists titles not on the role list, most used first, and marks those used by 3 or more candidates. The founder approves (under a tidied or better name) or rejects each. Approved titles show under "More roles" in everyone's role picker; nothing is added without review, because typed titles can be typos, jokes or name a person.
 - Rejecting an approved title takes it off the list for new choices; roles candidates already chose stay as they are. Approved titles have no other names, so matching jobs by them works as it does for any typed title.
 
+## Admin bin: 30-day removal with restore (17 Dec 2026)
+
+- On `/admin`, "Remove…" on a person moves the account to a bin with an optional reason. It reuses account deletion's freeze (an `account_deletions` row), so nothing of the account can change and background jobs and Job Hunter's AI skip it; it also sets `auth.users.banned_until` and ends every session, so a page already open stops working within the hour its access token has left. Admins cannot bin themselves or another admin.
+- Restore undoes it until deletion starts. Deleting for good needs the account's email typed, "empty bin" for the whole bin, or nothing once 30 days are up; accounts past 30 days are deleted when `/admin` next opens (up to 5 a visit). The nightly jobs cannot do it: they have no sign-in, and production has no service role key.
+- Deletion works like self-deletion: CV files first, through the Storage API with the admin's own sign-in, which storage policies allow only for an account whose deletion has started (`admin_may_purge_folder`); then the login, which removes every row. The log keeps that an account was binned and deleted, without the reason or email.
+- Self-deletion on Settings is unchanged and immediate.
+
 ## Unresolved inputs
 
 - Hosting plan for commercial use (see above), and a separate database for preview deployments.

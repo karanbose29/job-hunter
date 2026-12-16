@@ -88,7 +88,9 @@ describe("role title bank", () => {
     expect(shown).toContain(`AI prompt engineer ${tag}`);
     expect(shown.some((t) => t.startsWith("Silly title"))).toBe(false);
 
-    const log = (await boss.client.rpc("admin_list_log", { p_limit: 2 })).data as { action: string; detail: string }[];
+    // Other tests write to the same log at the same time, so only this test's entries are compared.
+    const log = ((await boss.client.rpc("admin_list_log", { p_limit: 200 })).data as { action: string; detail: string | null }[])
+      .filter((r) => r.detail?.includes(tag)).slice(0, 2);
     expect(log.map((r) => [r.action, r.detail])).toEqual([["role_reject", `Silly title ${tag}`], ["role_approve", `AI prompt engineer ${tag}`]]);
 
     expect((await boss.client.rpc("admin_review_role_title", { p_key: key, p_approve: false })).error).toBeNull();

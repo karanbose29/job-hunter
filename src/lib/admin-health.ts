@@ -8,6 +8,7 @@ export type AdminReads = {
   summary: { error: unknown; data: unknown };
   log: { error: unknown };
   bank: { error: unknown };
+  bin?: { error: unknown };
 };
 
 export function missingDbChanges(r: AdminReads): string[] {
@@ -18,5 +19,6 @@ export function missingDbChanges(r: AdminReads): string[] {
   if (r.accounts.first && !("cv_used" in r.accounts.first && "cv_bonus" in r.accounts.first)) out.push("free CV build counts (admin controls)");
   if (r.log.error) out.push("recent changes (admin controls)");
   if (r.bank.error) out.push("role titles to review (role title bank)");
+  if (r.bin?.error) out.push("the bin (admin bin)");
   return out;
 }

@@ -10,6 +10,7 @@ import { UserError } from "@/lib/services/types";
 import { hostedLimits } from "@/lib/services/hunt";
 import { tidyRole } from "@/lib/preference-values";
 import { splitBank, SUGGEST_AT, type BankRow } from "@/lib/services/role-bank";
+import { binAccount, daysLeft, dueForPurge, purgeAccount, restoreAccount, type BinRow } from "@/lib/services/admin-bin";
 
 export const metadata = { title: "Admin · Job Hunter" };
 
@@ -17,7 +18,7 @@ type Row = {
   user_id: string; email: string | null; name: string | null; provider: string | null; join_source: string | null;
   created_at: string; last_sign_in_at: string | null; runs_used: number; bonus: number; cv_used: number; cv_bonus: number;
 };
-type Summary = { accounts: number; with_credits: number; sources: Record<string, number>; calls_today: number; calls_month: number; paused: boolean };
+type Summary = { accounts: number; with_credits: number; sources: Record<string, number>; calls_today: number; calls_month: number; paused: boolean; binned?: number };
 
 const PROVIDER: Record<string, string> = { email: "Email", google: "Google", linkedin_oidc: "LinkedIn" };
 const when = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
@@ -104,6 +105,68 @@ async function setPaused(paused: boolean) {
   });
 }
 
+async function binAction(formData: FormData) {
+  "use server";
+  const a = await requireAdmin();
+  const user = formData.get("user");
+  const q = String(formData.get("q") ?? "").slice(0, 100);
+  const who = String(formData.get("who") ?? "this person").slice(0, 200);
+  const reason = String(formData.get("reason") ?? "").trim().slice(0, 200) || null;
+  await runAction(backTo(q), `Moved ${who} to the bin. They cannot sign in, and their account is deleted in 30 days unless you restore it.`, async () => {
+    if (!isId(user)) throw new Error("bad user id");
+    await binAccount(a, user, reason);
+  });
+}
+
+async function restoreAction(formData: FormData) {
+  "use server";
+  const a = await requireAdmin();
+  const user = formData.get("user");
+  const who = String(formData.get("who") ?? "this person").slice(0, 200);
+  await runAction("/admin", `Restored ${who}. They can sign in again.`, async () => {
+    if (!isId(user)) throw new Error("bad user id");
+    await restoreAccount(a, user);
+  });
+}
+
+async function purgeAction(formData: FormData) {
+  "use server";
+  const a = await requireAdmin();
+  const user = formData.get("user");
+  const confirm = String(formData.get("confirm") ?? "").slice(0, 320);
+  await runAction("/admin", "Deleted that account for good, with its CV files.", async () => {
+    if (!isId(user)) throw new Error("bad user id");
+    if (!confirm.trim()) throw new UserError("Type their email to delete them.");
+    await purgeAccount(a, user, confirm);
+  });
+}
+
+async function emptyBinAction(formData: FormData) {
+  "use server";
+  const a = await requireAdmin();
+  const typed = String(formData.get("confirm") ?? "").trim().toLowerCase();
+  let n = 0;
+  await runAction("/admin", () => `Emptied the bin: deleted ${n} ${n === 1 ? "account" : "accounts"} for good.`, async () => {
+    if (typed !== "empty bin") throw new UserError("Type empty bin to delete everyone in the bin.");
+    const { data, error } = await a.supabase.rpc("admin_list_bin");
+    if (error) throw new Error(error.message);
+    for (const r of (data ?? []) as BinRow[]) {
+      await purgeAccount(a, r.user_id, "empty bin");
+      n++;
+    }
+  });
+}
+
+/** Delete binned accounts whose 30 days are up, a few each time /admin opens. Failures stay in the bin for next time. */
+async function purgeDue(a: Awaited<ReturnType<typeof requireAdmin>>, rows: BinRow[]) {
+  let done = 0, failed = 0;
+  for (const r of dueForPurge(rows).slice(0, 5)) {
+    try { await purgeAccount(a, r.user_id, null); done++; }
+    catch (e) { failed++; console.error("admin bin: purge failed", e instanceof Error ? e.message : "unknown"); }
+  }
+  return { done, failed };
+}
+
 async function approveTitleAction(formData: FormData) {
   "use server";
   await reviewTitle(formData, true);
@@ -128,13 +191,18 @@ async function reviewTitle(formData: FormData, approve: boolean) {
 
 export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const sp = await searchParams;
-  const { supabase } = await requireAdmin();
+  const me = await requireAdmin();
+  const { supabase } = me;
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
-  const [{ data: rows, error }, { data: summary, error: summaryError }, { data: logRows, error: logError }, { data: bankRows, error: bankError }] = await Promise.all([
+  // Accounts whose 30 days in the bin are up are deleted first, so the lists below are current.
+  const firstBin = await supabase.rpc("admin_list_bin");
+  const purged = firstBin.error ? { done: 0, failed: 0 } : await purgeDue(me, (firstBin.data ?? []) as BinRow[]);
+  const [{ data: rows, error }, { data: summary, error: summaryError }, { data: logRows, error: logError }, { data: bankRows, error: bankError }, { data: binRows, error: binError }] = await Promise.all([
     supabase.rpc("admin_list_accounts", { p_search: q || null }),
     supabase.rpc("admin_summary"),
     supabase.rpc("admin_list_log", { p_limit: 30 }),
     supabase.rpc("admin_list_role_titles"),
+    supabase.rpc("admin_list_bin"),
   ]);
   if (error) throw new Error(error.message);
   const list = (rows ?? []) as Row[];
@@ -147,15 +215,17 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
     summary: { error: summaryError, data: summary },
     log: { error: logError },
     bank: { error: bankError },
+    bin: { error: binError },
   });
-  if (missing.length) console.error("admin: database is behind the code", { summaryError, logError, bankError, missing });
+  if (missing.length) console.error("admin: database is behind the code", { summaryError, logError, bankError, binError, missing });
+  const bin = (binRows ?? []) as BinRow[];
 
   return (
     <section className="max-w-3xl space-y-5">
       <div>
         <h1>Admin</h1>
         <p className="hint mt-1">
-          {s.accounts} accounts · {s.with_credits} with beta credits · Job Hunter&apos;s AI today {s.calls_today} of 100 calls, this month {s.calls_month} of 1,500.
+          {s.accounts} accounts · {s.with_credits} with beta credits{s.binned ? ` · ${s.binned} in the bin` : ""} · Job Hunter&apos;s AI today {s.calls_today} of 100 calls, this month {s.calls_month} of 1,500.
         </p>
       </div>
       <Flash ok={sp.ok} err={sp.err} />
@@ -164,6 +234,13 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
           <p className="font-medium">The database is missing a change this page needs.</p>
           <p>Not shown correctly: {missing.join("; ")}. Run the newest migrations on production in the Supabase SQL editor, then reload this page.</p>
         </div>
+      )}
+
+      {purged.done > 0 && (
+        <p className="notice notice-ok" role="status">Deleted {purged.done} binned {purged.done === 1 ? "account" : "accounts"} whose 30 days were up.</p>
+      )}
+      {purged.failed > 0 && (
+        <p className="notice notice-warn" role="alert">Could not finish deleting {purged.failed} binned {purged.failed === 1 ? "account" : "accounts"}. They stay in the bin and are tried again next time you open this page.</p>
       )}
 
       <div className={`card flex flex-wrap items-center gap-3 ${s.paused ? "notice" : ""}`}>
@@ -241,6 +318,61 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
         )}
       </details>
 
+      <details className="card">
+        <summary className="cursor-pointer font-medium">
+          Bin<span className="hint font-normal"> · {bin.length} {bin.length === 1 ? "account" : "accounts"} · each is deleted 30 days after it was binned</span>
+        </summary>
+        <p className="hint mt-2">People in the bin cannot sign in, and nothing of theirs can change. Restore gives everything back. Deleting removes their account, profile and CV files for good.</p>
+        {bin.length === 0 ? (
+          <p className="hint mt-2">The bin is empty.</p>
+        ) : (
+          <>
+            <ul className="mt-3 space-y-3">
+              {bin.map((r) => {
+                const who = r.name ?? r.email ?? "this person";
+                const left = daysLeft(r.purge_after);
+                return (
+                  <li key={r.user_id} className="rounded-md border border-border p-3 space-y-2">
+                    <div className="space-y-0.5">
+                      <p className="font-medium break-words">{r.name ?? r.email ?? "No email"}</p>
+                      {r.name && <p className="text-sm break-all">{r.email}</p>}
+                      <p className="hint">
+                        {r.reason ? `"${r.reason}" · ` : ""}binned {when(r.binned_at)}{r.binned_by_email ? ` by ${r.binned_by_email}` : ""} · {r.purging_at ? "deletion started, not finished" : left === 0 ? "deleted next time this page opens" : `deleted in ${left} ${left === 1 ? "day" : "days"}`}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-start gap-2">
+                      {!r.purging_at && (
+                        <form>
+                          <input type="hidden" name="user" value={r.user_id} />
+                          <input type="hidden" name="who" value={who} />
+                          <SubmitButton formAction={restoreAction} className="btn">Restore</SubmitButton>
+                        </form>
+                      )}
+                      <details>
+                        <summary className="btn cursor-pointer">Delete now…</summary>
+                        <form className="mt-2 grid gap-2">
+                          <input type="hidden" name="user" value={r.user_id} />
+                          <label htmlFor={`c-${r.user_id}`} className="hint">Type {r.email ?? "their email"} to delete this account, its profile and CV files for good. This cannot be undone.</label>
+                          <input id={`c-${r.user_id}`} name="confirm" type="email" autoComplete="off" required className="input min-h-11" />
+                          <SubmitButton formAction={purgeAction} className="btn btn-danger justify-self-start">Delete for good</SubmitButton>
+                        </form>
+                      </details>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            <form className="mt-4 grid gap-2 border-t border-border pt-3">
+              <label htmlFor="empty-bin" className="hint">To delete everyone in the bin for good, type <strong>empty bin</strong>. This cannot be undone.</label>
+              <span className="flex flex-wrap gap-2">
+                <input id="empty-bin" name="confirm" autoComplete="off" required className="input min-h-11 min-w-0 flex-1" />
+                <SubmitButton formAction={emptyBinAction} className="btn btn-danger">Empty bin</SubmitButton>
+              </span>
+            </form>
+          </>
+        )}
+      </details>
+
       {sources.length > 0 && (
         <div className="card">
           <h2 className="text-base">Group links</h2>
@@ -297,6 +429,20 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
                     {cv.bonus > 0 && <SubmitButton formAction={takeCvAction} className="btn">−1</SubmitButton>}
                   </span>
                 </form>
+                {r.user_id !== me.user.id && (
+                  <details className="basis-full text-sm">
+                    <summary className="link cursor-pointer w-fit">Remove…</summary>
+                    <form className="mt-2 flex flex-wrap items-center gap-2">
+                      <input type="hidden" name="user" value={r.user_id} />
+                      <input type="hidden" name="who" value={who} />
+                      <input type="hidden" name="q" value={q} />
+                      <label htmlFor={`r-${r.user_id}`} className="sr-only">Reason for {who}</label>
+                      <input id={`r-${r.user_id}`} name="reason" maxLength={200} placeholder="Reason, for example spam or duplicate (optional)" className="input min-h-11 min-w-0 flex-1" />
+                      <SubmitButton formAction={binAction} className="btn btn-danger">Move to bin</SubmitButton>
+                    </form>
+                    <p className="hint mt-1">They cannot sign in from then on. You can restore them for 30 days; after that the account is deleted.</p>
+                  </details>
+                )}
               </li>
             );
           })}

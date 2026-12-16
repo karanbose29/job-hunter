@@ -40,6 +40,19 @@ describe("role title bank", () => {
   });
 });
 
+describe("admin bin log wording", () => {
+  const base = { at: "2026-12-17T00:00:00Z", amount: null, admin_email: "a@x.test", target_email: "s@x.test", target_name: "Spam Bot" };
+  it("says what happened, with the reason while the account exists", () => {
+    expect(describeLog({ ...base, action: "bin", detail: "spam" })).toBe('Moved Spam Bot to the bin ("spam")');
+    expect(describeLog({ ...base, action: "bin", detail: null })).toBe("Moved Spam Bot to the bin");
+    expect(describeLog({ ...base, action: "restore" })).toBe("Restored Spam Bot from the bin");
+  });
+  it("keeps no name once an account is deleted", () => {
+    expect(describeLog({ ...base, target_email: null, target_name: null, action: "purge" })).toBe("Deleted a binned account for good");
+    expect(describeLog({ ...base, target_email: null, target_name: null, action: "bin", detail: null })).toBe("Moved a deleted account to the bin");
+  });
+});
+
 describe("free CV builds line on /admin", () => {
   it("shows 0 of 1 for a new account", () => {
     expect(cvBuildLine(0, 0).text).toBe("0 of 1 used");
