@@ -6,9 +6,10 @@ export function describeLog(r: LogRow): string {
   const who = r.target_name ?? r.target_email ?? "a deleted account";
   const n = Math.abs(r.amount ?? 0);
   const up = (r.amount ?? 0) > 0;
+  const note = r.detail ? ` ("${r.detail}")` : "";
   switch (r.action) {
-    case "bonus": return up ? `Gave ${n} Prepare runs to ${who}` : `Took back ${n} Prepare runs from ${who}`;
-    case "cv_bonus": return up ? `Gave ${n} free CV ${n === 1 ? "build" : "builds"} to ${who}` : `Took back ${n} free CV ${n === 1 ? "build" : "builds"} from ${who}`;
+    case "bonus": return (up ? `Gave ${n} Prepare ${n === 1 ? "run" : "runs"} to ${who}` : `Took back ${n} Prepare ${n === 1 ? "run" : "runs"} from ${who}`) + note;
+    case "cv_bonus": return (up ? `Gave ${n} free CV ${n === 1 ? "build" : "builds"} to ${who}` : `Took back ${n} free CV ${n === 1 ? "build" : "builds"} from ${who}`) + note;
     case "pause": return "Paused Job Hunter's AI for everyone";
     case "resume": return "Turned Job Hunter's AI back on";
     case "role_approve": return `Approved the role title "${r.detail ?? ""}"`;

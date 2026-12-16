@@ -5,6 +5,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { runAction } from "@/lib/action";
 import { cvBuildLine, describeLog, runsUsed, type LogRow } from "@/lib/admin-log";
 import { missingDbChanges } from "@/lib/admin-health";
+import { adjustedMessage, MAX_CV, MAX_RUNS, parseAmount, type Adjusted } from "@/lib/admin-credits";
 import { requireUser } from "@/lib/auth";
 import { UserError } from "@/lib/services/types";
 import { hostedLimits } from "@/lib/services/hunt";
@@ -46,18 +47,7 @@ async function takeAction(formData: FormData) {
 }
 
 async function changeBonus(formData: FormData, delta: 5 | -5) {
-  const { supabase } = await requireAdmin();
-  const user = formData.get("user");
-  const q = String(formData.get("q") ?? "").slice(0, 100);
-  const who = String(formData.get("who") ?? "this person").slice(0, 200);
-  let bonus = 0;
-  await runAction(backTo(q), () =>
-    `${delta > 0 ? "Gave" : "Took back"} 5 runs ${delta > 0 ? "to" : "from"} ${who}: ${hostedLimits(bonus).runs} a month now.`, async () => {
-    if (!isId(user)) throw new Error("bad user id");
-    const { data, error } = await supabase.rpc("admin_change_bonus", { p_user: user, p_delta: delta });
-    if (error) throw new Error(error.message);
-    bonus = data as number;
-  });
+  await adjustCredits(formData, { runs: delta, cv: 0 });
 }
 
 async function giveCvAction(formData: FormData) {
@@ -71,19 +61,34 @@ async function takeCvAction(formData: FormData) {
 }
 
 async function changeCvBonus(formData: FormData, delta: 1 | -1) {
+  await adjustCredits(formData, { runs: 0, cv: delta });
+}
+
+async function otherAmountAction(formData: FormData) {
+  "use server";
+  const runs = parseAmount(formData.get("runs"), MAX_RUNS);
+  const cv = parseAmount(formData.get("cv"), MAX_CV);
+  await adjustCredits(formData, runs === null || cv === null ? null : { runs, cv });
+}
+
+/** Give or take back credits; the message says what was actually given, which a limit can make less. */
+async function adjustCredits(formData: FormData, asked: { runs: number; cv: number } | null) {
   const { supabase } = await requireAdmin();
   const user = formData.get("user");
   const q = String(formData.get("q") ?? "").slice(0, 100);
   const who = String(formData.get("who") ?? "this person").slice(0, 200);
-  let bonus = 0;
-  await runAction(backTo(q), () => {
-    const total = 1 + bonus;
-    return `${delta > 0 ? "Gave" : "Took back"} 1 free CV build ${delta > 0 ? "to" : "from"} ${who}: ${total} in all now.`;
-  }, async () => {
+  const note = String(formData.get("note") ?? "").trim().slice(0, 200) || null;
+  let got: Adjusted | null = null;
+  await runAction(backTo(q), () => adjustedMessage(who, asked!, got!), async () => {
     if (!isId(user)) throw new Error("bad user id");
-    const { data, error } = await supabase.rpc("admin_change_cv_bonus", { p_user: user, p_delta: delta });
-    if (error) throw new Error(error.message);
-    bonus = data as number;
+    if (!asked) throw new UserError(`Use whole numbers: runs from -${MAX_RUNS} to ${MAX_RUNS}, CV builds from -${MAX_CV} to ${MAX_CV}. A minus takes back.`);
+    if (asked.runs === 0 && asked.cv === 0) throw new UserError("Enter a number of runs or CV builds to give or take back.");
+    const { data, error } = await supabase.rpc("admin_adjust_credits", { p_user: user, p_runs: asked.runs, p_cv: asked.cv, p_note: note });
+    if (error) {
+      if (/being deleted/.test(error.message)) throw new UserError("That account is being deleted, so its credits cannot change.");
+      throw new Error(error.message);
+    }
+    got = data as Adjusted;
   });
 }
 
@@ -429,6 +434,28 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
                     {cv.bonus > 0 && <SubmitButton formAction={takeCvAction} className="btn">−1</SubmitButton>}
                   </span>
                 </form>
+                <details className="basis-full text-sm">
+                  <summary className="link cursor-pointer w-fit">Other amount…</summary>
+                  <form className="mt-2 flex flex-wrap items-end gap-2">
+                    <input type="hidden" name="user" value={r.user_id} />
+                    <input type="hidden" name="who" value={who} />
+                    <input type="hidden" name="q" value={q} />
+                    <span className="grid gap-1">
+                      <label htmlFor={`runs-${r.user_id}`} className="hint">Runs</label>
+                      <input id={`runs-${r.user_id}`} name="runs" type="number" inputMode="numeric" step={1} min={-MAX_RUNS} max={MAX_RUNS} defaultValue={0} className="input min-h-11 w-24" />
+                    </span>
+                    <span className="grid gap-1">
+                      <label htmlFor={`cv-${r.user_id}`} className="hint">CV builds</label>
+                      <input id={`cv-${r.user_id}`} name="cv" type="number" inputMode="numeric" step={1} min={-MAX_CV} max={MAX_CV} defaultValue={0} className="input min-h-11 w-24" />
+                    </span>
+                    <span className="grid min-w-0 flex-1 gap-1">
+                      <label htmlFor={`note-${r.user_id}`} className="hint">Note (optional)</label>
+                      <input id={`note-${r.user_id}`} name="note" maxLength={200} placeholder="For example: WhatsApp group A" className="input min-h-11" />
+                    </span>
+                    <SubmitButton formAction={otherAmountAction} className="btn btn-primary">Apply</SubmitButton>
+                  </form>
+                  <p className="hint mt-1">A minus number takes back. A person holds 0 to {MAX_RUNS} extra runs a month and 0 to {MAX_CV} extra CV builds.</p>
+                </details>
                 {r.user_id !== me.user.id && (
                   <details className="basis-full text-sm">
                     <summary className="link cursor-pointer w-fit">Remove…</summary>
