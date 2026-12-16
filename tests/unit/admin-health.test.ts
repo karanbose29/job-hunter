@@ -28,6 +28,9 @@ describe("/admin warning when the database is behind", () => {
       "role titles to review (role title bank)",
     ]);
   });
+  it("names the bin when its migration is missing", () => {
+    expect(missingDbChanges({ ...ok, bin: { error: { message: "function admin_list_bin does not exist" } } })).toEqual(["the bin (admin bin)"]);
+  });
   it("names the totals when they fail to load", () => {
     expect(missingDbChanges({ ...ok, summary: { error: { message: "x" }, data: null } })).toEqual(["the totals at the top"]);
   });

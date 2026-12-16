@@ -139,6 +139,11 @@ export default function PrivacyPage() {
         files that were already removed. Copies may remain in our providers&apos; backups and logs until those
         expire on the provider&apos;s schedule; we do not restore deleted accounts from them. Email hello@job-hunter.tech if deletion does not finish.
       </p>
+      <p>
+        We may also remove an account that breaks our terms, such as spam or a duplicate. We first lock it for 30 days: you cannot sign
+        in and nothing can change, and we can undo it if we made a mistake (email hello@job-hunter.tech). After 30 days, or sooner if we
+        decide, we delete it the same way, CV files first, then the login and every record linked to it.
+      </p>
 
       <h2>Your choices</h2>
       <ul className="list-disc pl-5 space-y-1">

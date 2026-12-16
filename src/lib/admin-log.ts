@@ -13,6 +13,9 @@ export function describeLog(r: LogRow): string {
     case "resume": return "Turned Job Hunter's AI back on";
     case "role_approve": return `Approved the role title "${r.detail ?? ""}"`;
     case "role_reject": return `Rejected the role title "${r.detail ?? ""}"`;
+    case "bin": return `Moved ${who} to the bin${r.detail ? ` ("${r.detail}")` : ""}`;
+    case "restore": return `Restored ${who} from the bin`;
+    case "purge": return "Deleted a binned account for good";
     default: return r.action;
   }
 }
