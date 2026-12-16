@@ -207,3 +207,6 @@ next-env.d.ts
 
 # Replies saved by npm run eval
 evals/runs/
+
+# Built by scripts/pack-extension.mjs before dev and build
+/public/downloads/

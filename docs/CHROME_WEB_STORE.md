@@ -103,6 +103,13 @@ Certify all three: not sold or transferred to third parties outside the approved
 
 ## Beta testers, before the store approves it
 
+Send people to **https://job-hunter.tech/extension** (also in the account menu as "Chrome extension", and linked from Save jobs). It needs no sign-in. It offers the beta zip, served at `/downloads/job-hunter-extension.zip`, with the install steps. The zip is rebuilt from `extension/` before every deploy and dev start (`prebuild` and `predev` in package.json), so it always matches the code.
+
+- **Install walkthrough:** set `EXTENSION_DEMO_URL` on Vercel to the Supademo share link (`https://app.supademo.com/demo/...`) and redeploy; the page embeds it. Other sites are ignored.
+- **When the store copy is live:** set `CHROME_STORE_LIVE=1` (with `CHROME_STORE_EXTENSION_ID` already set) and redeploy. The page then shows "Add to Chrome from the Chrome Web Store" and stops offering the zip.
+
+To make the zip by hand:
+
 `node scripts/pack-extension.mjs --beta` writes `dist/job-hunter-extension-<version>-beta.zip`: the store build, but keeping the dev `key`, so it has the id the server already accepts. Testers load it unpacked:
 
 1. Download the zip and unzip it into a folder they will keep (Chrome loads it from there each time).

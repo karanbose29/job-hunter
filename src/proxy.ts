@@ -25,7 +25,9 @@ export async function proxy(request: NextRequest) {
     path.startsWith("/forgot-password") || path.startsWith("/privacy") || path.startsWith("/terms") || path === "/health" ||
     path === "/unsubscribe" || path === "/unsubscribe/one-click" || path === "/unsubscribe/updates" || path === "/unsubscribe/updates/one-click" || path === "/api/cron/alerts" || path === "/api/cron/boards" || path === "/api/trial/preview" ||
     // The install manifest and its icons: phones fetch them without a session.
-    path === "/manifest.webmanifest" || path.startsWith("/app-icon/");
+    path === "/manifest.webmanifest" || path.startsWith("/app-icon/") ||
+    // The Chrome extension's page and download: shared as a link with people not signed in yet.
+    path === "/extension" || path === "/downloads/job-hunter-extension.zip";
   if (!data.user && !isPublic) {
     // API calls from the app's own pages and the Chrome extension get a status, not a sign-in page.
     if (path.startsWith("/api/hunt/") || path.startsWith("/api/extension/")) return NextResponse.json({ error: "Sign in first." }, { status: 401 });

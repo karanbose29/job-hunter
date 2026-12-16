@@ -45,7 +45,7 @@ The landing page's match preview needs no new variables either: it is on with `J
 
 ### Chrome extension
 
-The extension in `extension/` is not deployed by Vercel; each person loads it into Chrome ([steps](../extension/README.md)). It needs no environment variable and no migration. Its side panel calls `GET /api/extension/ready-packages` and `POST /api/extension/mark-applied` with the candidate's normal session cookie, so row-level security applies as on the site. Those endpoints accept our own pages and the extension ids in `EXTENSION_ORIGINS` (`src/lib/same-origin.ts`). The unpacked copy's id is fixed by the public `key` in the manifest. The Chrome Web Store copy gets its own id: set it as `CHROME_STORE_EXTENSION_ID` on Vercel (see [CHROME_WEB_STORE.md](CHROME_WEB_STORE.md)).
+The extension in `extension/` is not deployed by Vercel; each person loads it into Chrome ([steps](../extension/README.md)). It needs no environment variable and no migration. Its side panel calls `GET /api/extension/ready-packages` and `POST /api/extension/mark-applied` with the candidate's normal session cookie, so row-level security applies as on the site. Those endpoints accept our own pages and the extension ids in `EXTENSION_ORIGINS` (`src/lib/same-origin.ts`). The unpacked copy's id is fixed by the public `key` in the manifest. The Chrome Web Store copy gets its own id: set it as `CHROME_STORE_EXTENSION_ID` on Vercel (see [CHROME_WEB_STORE.md](CHROME_WEB_STORE.md)). The `/extension` page offers the beta zip, built before each deploy; `EXTENSION_DEMO_URL` (a Supademo link) adds the walkthrough, and `CHROME_STORE_LIVE=1` switches it to the store link.
 
 ### Turning on own AI keys
 

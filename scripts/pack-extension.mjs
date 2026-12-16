@@ -17,6 +17,9 @@ const OUT = "dist";
 // --beta: a copy for beta testers to load unpacked before the store approves the item. It keeps the
 // dev key, so it has the id the server already accepts (EXTENSION_ORIGINS).
 const BETA = process.argv.includes("--beta");
+// --public (with --beta): also put it where the site serves it, /downloads/job-hunter-extension.zip,
+// for the /extension page. Runs before every build and dev start (prebuild, predev).
+const PUBLIC = process.argv.includes("--public");
 const LOCAL = "http://localhost:3000";
 
 function files(dir) {
@@ -63,6 +66,12 @@ const tile = await sharp({ create: { width: 440, height: 280, channels: 3, backg
 mkdirSync(OUT, { recursive: true });
 writeFileSync(join(OUT, "store-promo-440x280.png"), tile);
 const zipPath = join(OUT, `job-hunter-extension-${manifest.version}${BETA ? "-beta" : ""}.zip`);
-writeFileSync(zipPath, zipSync(out, { level: 9 }));
+const zip = zipSync(out, { level: 9 });
+writeFileSync(zipPath, zip);
+if (PUBLIC) {
+  if (!BETA) throw new Error("--public serves the beta build: pass --beta too.");
+  mkdirSync("public/downloads", { recursive: true });
+  writeFileSync("public/downloads/job-hunter-extension.zip", zip);
+}
 writeFileSync(join(OUT, "store-icon-128.png"), out["icons/icon-128.png"]);
 console.log(`Wrote ${zipPath} (${Object.keys(out).length} files) and ${join(OUT, "store-icon-128.png")}`);
