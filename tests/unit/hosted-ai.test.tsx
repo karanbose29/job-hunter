@@ -53,12 +53,12 @@ const prepare = (d: HuntDeps) => prepareApplicationPackage(ctx, { jobId: JOB }, 
 const refused = (reason: HostedClaim["reason"], runs = 0) => ({ claimHosted: vi.fn(async (): Promise<HostedClaim> => ({ ok: false, reason, runs, cap: 5, period_start: PERIOD })) });
 
 describe("which AI drafts", () => {
-  it("is off unless both the flag and the key are set", () => {
-    expect(hostedEnabled()).toBe(false);
+  it("is off unless both the flag and the key are set", async () => {
+    expect(await hostedEnabled()).toBe(false);
     vi.stubEnv("HOSTED_AI_ENABLED", "1");
-    expect(hostedEnabled()).toBe(false);
+    expect(await hostedEnabled()).toBe(false);
     on();
-    expect(hostedEnabled()).toBe(true);
+    expect(await hostedEnabled()).toBe(true);
   });
   it("prefers the candidate's own usable key, then Job Hunter's, then neither", () => {
     expect(pickEngine([own], true)).toMatchObject({ kind: "own", provider: "openai" });

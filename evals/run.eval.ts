@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, it } from "vitest";
 import { runHostedCompletion } from "@/lib/ai/byok-router";
-import { HOSTED } from "@/lib/ai/hosted";
+import { HOSTED, HOSTED_DEFAULT } from "@/lib/ai/hosted";
 import { draftsFromReply } from "@/lib/services/documents";
 import { buildHuntPrompt, HUNT_SYSTEM_PROMPT } from "@/lib/services/hunt";
 import { CASES, requestFor } from "./cases";
@@ -66,7 +66,7 @@ it.skipIf(process.env.EVAL_RESCORE === "1")("drafts the invented cases and score
     for (const p of s.problems) console.log(`  ${p.warned ? "warned" : "MISSED"}  ${p.where} ${p.kind}: ${p.what}\n          ${p.text}`);
     for (const w of s.warningsToReview) console.log(`  false alarm?  ${w.warning}\n          ${w.text}`);
   }
-  const summary = { model: HOSTED.model, thinking, ...totals, seconds_each: Math.round(seconds.reduce((a, b) => a + b, 0) / Math.max(1, seconds.length)), thinking_tokens_each: Math.round(meter.thinking / Math.max(1, meter.calls)), usd: Number(meter.spent.toFixed(4)), stopped_at_limit: stopped };
+  const summary = { model: HOSTED_DEFAULT.model, thinking, ...totals, seconds_each: Math.round(seconds.reduce((a, b) => a + b, 0) / Math.max(1, seconds.length)), thinking_tokens_each: Math.round(meter.thinking / Math.max(1, meter.calls)), usd: Number(meter.spent.toFixed(4)), stopped_at_limit: stopped };
   console.log("\n" + JSON.stringify(summary, null, 1));
   mkdirSync(path.join(dir, "runs"), { recursive: true });
   writeFileSync(path.join(dir, "runs", `${new Date().toISOString().replace(/[:.]/g, "-")}-${thinking.toLowerCase()}.json`), JSON.stringify({ summary, scores, replies }, null, 1));

@@ -1,5 +1,13 @@
+import { engineName, isProvider } from "@/lib/ai/providers";
+
 /** One line of /admin's change log (migration 20261226100000_admin_controls.sql: admin_list_log). */
 export type LogRow = { at: string; action: string; amount: number | null; admin_email: string | null; target_email: string | null; target_name: string | null; detail?: string | null };
+
+/** "anthropic claude-haiku-5-5", as admin_set_hosted_engine logs it, as "Anthropic Claude Haiku 5.5". */
+function engineLabel(detail: string | null | undefined): string {
+  const [provider, model] = (detail ?? "").split(" ");
+  return isProvider(provider) && model ? engineName(provider, model) : detail || "another model";
+}
 
 /** What a log entry says, in plain words. An account deleted since shows as "a deleted account". */
 export function describeLog(r: LogRow): string {
@@ -17,6 +25,7 @@ export function describeLog(r: LogRow): string {
     case "bin": return `Moved ${who} to the bin${r.detail ? ` ("${r.detail}")` : ""}`;
     case "restore": return `Restored ${who} from the bin`;
     case "purge": return "Deleted a binned account for good";
+    case "engine": return `Switched Job Hunter's AI to ${engineLabel(r.detail)}`;
     default: return r.action;
   }
 }

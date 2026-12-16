@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildHandoffPackage, normText, sameWording, tenseRules, type HandoffRequest, type ImportedResult } from "@/lib/ai/handoff";
 import { ByokConfigurationError, ByokProviderError, runByokCompletion, runHostedCompletion, type ByokCompletion } from "@/lib/ai/byok-router";
-import { HOSTED, hostedEnabled } from "@/lib/ai/hosted";
+import { HOSTED_DEFAULT, hostedEnabled, hostedEngine, readEngine, type HostedEngine } from "@/lib/ai/hosted";
 import type { Provider } from "@/lib/ai/providers";
 import { extractRequirements } from "@/lib/fit/assess";
 import type { Match } from "@/lib/fit/match";
@@ -100,15 +100,23 @@ export const hostedLimits = (bonus = 0) => ({ runs: HOSTED_MONTHLY_RUNS + bonus,
 export type HostedState = QuotaState & { agreed: boolean };
 
 /** The candidate's allowance on Job Hunter's key and whether they agreed to use it. */
-export async function getHostedQuota(ctx: Ctx, now = new Date()): Promise<HostedState> {
-  const res = await ctx.supabase.from("accounts").select("hosted_ai_used, hosted_ai_calls, hosted_ai_period_start, hosted_ai_agreed_at, hosted_ai_bonus").eq("user_id", ctx.userId).maybeSingle();
+export async function getHostedQuota(ctx: Ctx, now = new Date(), provider?: Provider): Promise<HostedState> {
+  const [res, nowProvider] = await Promise.all([
+    ctx.supabase.from("accounts").select("hosted_ai_used, hosted_ai_calls, hosted_ai_period_start, hosted_ai_agreed_at, hosted_ai_agreed_providers, hosted_ai_bonus").eq("user_id", ctx.userId).maybeSingle(),
+    provider ?? hostedEngine().then((e) => e.provider),
+  ]);
   if (res.error) throw new Error("load hosted runs: " + res.error.message);
-  const a = res.data as { hosted_ai_used: number; hosted_ai_calls: number; hosted_ai_period_start: string; hosted_ai_agreed_at: string | null; hosted_ai_bonus?: number } | null;
+  const a = res.data as { hosted_ai_used: number; hosted_ai_calls: number; hosted_ai_period_start: string; hosted_ai_agreed_at: string | null; hosted_ai_agreed_providers?: string[] | null; hosted_ai_bonus?: number } | null;
   const limits = hostedLimits(a?.hosted_ai_bonus ?? 0);
   const state = quotaState({ monthly_agent_runs: a?.hosted_ai_used ?? 0, quota_period_start: a?.hosted_ai_period_start ?? monthStart(now).toISOString() }, now, limits.runs);
   const current = !!a && new Date(a.hosted_ai_period_start).getTime() >= monthStart(now).getTime();
   const spent = current && a.hosted_ai_calls >= limits.calls;
-  return { ...state, remaining: spent ? 0 : state.remaining, agreed: !!a?.hosted_ai_agreed_at };
+  return { ...state, remaining: spent ? 0 : state.remaining, agreed: agreedTo(a, nowProvider) };
+}
+
+/** Whether the candidate agreed to the provider Job Hunter's AI uses now (a switch on /admin asks again). */
+export function agreedTo(a: { hosted_ai_agreed_at: string | null; hosted_ai_agreed_providers?: string[] | null } | null, provider: Provider): boolean {
+  return !!a?.hosted_ai_agreed_at && (a.hosted_ai_agreed_providers ?? []).includes(provider);
 }
 
 /** Record that the candidate agrees, or no longer agrees, to their facts being sent to Job Hunter's AI provider. */
@@ -119,7 +127,7 @@ export async function setHostedAgreed(ctx: Ctx, agreed: boolean): Promise<void> 
 
 export type Claim = { ok: boolean; runs: number; cap: number; period_start: string };
 /** Why a claim on Job Hunter's key was refused: not agreed, paused from /admin, this candidate's limit, or everyone's. */
-export type HostedClaim = Claim & { reason?: "consent" | "paused" | "month" | "busy" };
+export type HostedClaim = Claim & { reason?: "consent" | "paused" | "month" | "busy"; provider?: string; model?: string };
 
 export function cronSecret(deps: { cronSecret?: string }) {
   const s = deps.cronSecret ?? process.env.CRON_SECRET;
@@ -241,17 +249,19 @@ export function pickConnection(connections: AiConnection[], override?: Provider)
 export type Engine = { kind: "own"; provider: Provider; model: string } | { kind: "hosted"; provider: Provider; model: string };
 
 /** The candidate's own usable key first (they chose it), then Job Hunter's, then nothing. */
-export function pickEngine(connections: AiConnection[], hosted: boolean, override?: Provider): Engine | null {
+export function pickEngine(connections: AiConnection[], hosted: boolean, override?: Provider, hostedAs: HostedEngine = HOSTED_DEFAULT): Engine | null {
   const own = pickConnection(connections, override);
   if (own) return { kind: "own", provider: own.provider, model: own.default_model };
-  return hosted && !override ? { kind: "hosted", ...HOSTED } : null;
+  return hosted && !override ? { kind: "hosted", provider: hostedAs.provider, model: hostedAs.model } : null;
 }
 
 /** The AI this candidate's drafts use now, or null when there is none. */
 export const currentEngine = (ctx: Ctx, deps: HuntDeps = {}) => engineFor(ctx, withDefaults(deps));
 
-const engineFor = async (ctx: Ctx, d: Deps, override?: Provider) =>
-  pickEngine(d.enabled() ? await d.listAiConnections(ctx) : [], d.hosted(), override);
+const engineFor = async (ctx: Ctx, d: Deps, override?: Provider) => {
+  const hosted = await d.hosted();
+  return pickEngine(d.enabled() ? await d.listAiConnections(ctx) : [], hosted, override, hosted ? await d.hostedEngine() : HOSTED_DEFAULT);
+};
 
 export type PackageInput = { jobId: string; providerOverride?: Provider; questions?: string[] };
 
@@ -286,7 +296,8 @@ export type HuntDeps = {
   complete?: typeof runByokCompletion;
   claimRun?: (userId: string, cost: number) => Promise<Claim>;
   releaseRun?: (userId: string, periodStart: string, cost: number) => Promise<void>;
-  hosted?: () => boolean;
+  hosted?: () => boolean | Promise<boolean>;
+  hostedEngine?: () => Promise<HostedEngine>;
   completeHosted?: typeof runHostedCompletion;
   claimHosted?: (userId: string, cost: number) => Promise<HostedClaim>;
   releaseHosted?: (userId: string, periodStart: string, cost: number) => Promise<void>;
@@ -378,7 +389,9 @@ export async function countedRun<T>(ctx: Ctx, engine: Engine, cost: number, deps
   if (!claim.ok) throw new QuotaExceededError(hosted && claim.runs + cost <= claim.cap ? claim.cap : claim.runs, claim.cap, quotaState({ monthly_agent_runs: claim.runs, quota_period_start: claim.period_start }).resetsAt, cost);
 
   try {
-    const value = await work((prompts) => (hosted ? d.completeHosted(prompts)
+    // The claim names the provider it checked consent for; a switch on /admin since then does not change it.
+    const as = readEngine(claim) ?? { provider: engine.provider, model: engine.model };
+    const value = await work((prompts) => (hosted ? d.completeHosted({ ...prompts, engine: as })
       : d.complete({ userId: ctx.userId, provider: engine.provider, model: engine.model, ...prompts }, { anon: deps.anon, cronSecret: deps.cronSecret })));
     return { claim, value };
   } catch (e) {
@@ -750,10 +763,11 @@ function withDefaults(deps: HuntDeps) {
     claimRun: deps.claimRun ?? ((userId: string, cost: number) => claimRunDb(userId, cost, deps)),
     releaseRun: deps.releaseRun ?? ((userId: string, periodStart: string, cost: number) => releaseRunDb(userId, periodStart, cost, deps)),
     hosted: deps.hosted ?? hostedEnabled,
+    hostedEngine: deps.hostedEngine ?? hostedEngine,
     completeHosted: deps.completeHosted ?? runHostedCompletion,
     claimHosted: deps.claimHosted ?? ((userId: string, cost: number) => claimRunDb(userId, cost, deps, "hosted_claim_run")),
     releaseHosted: deps.releaseHosted ?? ((userId: string, periodStart: string, cost: number) => releaseRunDb(userId, periodStart, cost, deps, "hosted_release_run")),
-    getHostedQuota: deps.getHostedQuota ?? ((ctx: Ctx) => getHostedQuota(ctx)),
+    getHostedQuota: deps.getHostedQuota ?? ((ctx: Ctx) => getHostedQuota(ctx, new Date(), undefined)),
     markKeyInvalid: deps.markKeyInvalid ?? ((userId: string, provider: Provider) => markKeyInvalidDb(userId, provider, deps)),
     getApprovedProfile: deps.getApprovedProfile ?? getApprovedProfile,
     getJobWithApplication: deps.getJobWithApplication ?? getJobWithApplication,

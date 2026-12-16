@@ -5,6 +5,9 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { runAction } from "@/lib/action";
 import { cvBuildLine, describeLog, runsUsed, type LogRow } from "@/lib/admin-log";
 import { missingDbChanges } from "@/lib/admin-health";
+import { engineOptions, parseEngineChoice } from "@/lib/admin-engine";
+import { hostedEngineName, hostedKeyFor, hostedKeysSet, HOSTED_KEY_ENV, readEngine } from "@/lib/ai/hosted";
+import { engineTestMessage, testHostedEngine } from "@/lib/services/hosted-test";
 import { adjustedMessage, MAX_CV, MAX_RUNS, parseAmount, type Adjusted } from "@/lib/admin-credits";
 import { requireUser } from "@/lib/auth";
 import { UserError } from "@/lib/services/types";
@@ -172,6 +175,38 @@ async function purgeDue(a: Awaited<ReturnType<typeof requireAdmin>>, rows: BinRo
   return { done, failed };
 }
 
+/** The provider and model chosen under "Change AI…", with its key set; else a message saying why not. */
+function chosenEngine(formData: FormData) {
+  const engine = parseEngineChoice(formData.get("engine"), formData.get("openrouter_model"));
+  if (!engine) throw new UserError("Choose a provider and model from the list. An OpenRouter model id looks like google/gemini-3.5-flash-lite.");
+  if (!hostedKeyFor(engine.provider)) throw new UserError(`There is no key for ${hostedEngineName(engine)}. Add ${HOSTED_KEY_ENV[engine.provider]} in Vercel and redeploy first.`);
+  return engine;
+}
+
+async function testEngineAction(formData: FormData) {
+  "use server";
+  await requireAdmin();
+  let text = "";
+  await runAction("/admin", () => text, async () => {
+    const engine = chosenEngine(formData);
+    const msg = engineTestMessage(hostedEngineName(engine), await testHostedEngine(engine));
+    if (!msg.ok) throw new UserError(msg.text);
+    text = msg.text;
+  });
+}
+
+async function switchEngineAction(formData: FormData) {
+  "use server";
+  const { supabase } = await requireAdmin();
+  let name = "";
+  await runAction("/admin", () => `Job Hunter's AI now runs on ${name}. Anyone who has not agreed to this company is asked before their next draft.`, async () => {
+    const engine = chosenEngine(formData);
+    name = hostedEngineName(engine);
+    const { error } = await supabase.rpc("admin_set_hosted_engine", { p_provider: engine.provider, p_model: engine.model });
+    if (error) throw /already in use/.test(error.message) ? new UserError(`Job Hunter's AI already runs on ${name}.`) : new Error(error.message);
+  });
+}
+
 async function approveTitleAction(formData: FormData) {
   "use server";
   await reviewTitle(formData, true);
@@ -202,12 +237,13 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   // Accounts whose 30 days in the bin are up are deleted first, so the lists below are current.
   const firstBin = await supabase.rpc("admin_list_bin");
   const purged = firstBin.error ? { done: 0, failed: 0 } : await purgeDue(me, (firstBin.data ?? []) as BinRow[]);
-  const [{ data: rows, error }, { data: summary, error: summaryError }, { data: logRows, error: logError }, { data: bankRows, error: bankError }, { data: binRows, error: binError }] = await Promise.all([
+  const [{ data: rows, error }, { data: summary, error: summaryError }, { data: logRows, error: logError }, { data: bankRows, error: bankError }, { data: binRows, error: binError }, { data: engineRow, error: engineError }] = await Promise.all([
     supabase.rpc("admin_list_accounts", { p_search: q || null }),
     supabase.rpc("admin_summary"),
     supabase.rpc("admin_list_log", { p_limit: 30 }),
     supabase.rpc("admin_list_role_titles"),
     supabase.rpc("admin_list_bin"),
+    supabase.rpc("hosted_engine"),
   ]);
   if (error) throw new Error(error.message);
   const list = (rows ?? []) as Row[];
@@ -221,8 +257,12 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
     log: { error: logError },
     bank: { error: bankError },
     bin: { error: binError },
+    engine: { error: engineError },
   });
-  if (missing.length) console.error("admin: database is behind the code", { summaryError, logError, bankError, binError, missing });
+  const engine = readEngine(engineRow);
+  const keys = hostedKeysSet();
+  const options = engineOptions(keys);
+  if (missing.length) console.error("admin: database is behind the code", { summaryError, logError, bankError, binError, engineError, missing });
   const bin = (binRows ?? []) as BinRow[];
 
   return (
@@ -251,6 +291,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
       <div className={`card flex flex-wrap items-center gap-3 ${s.paused ? "notice" : ""}`}>
         <div className="min-w-0 flex-1 space-y-0.5">
           <h2 className="text-base">{s.paused ? "Job Hunter's AI is paused" : "Job Hunter's AI is on"}</h2>
+          {engine && <p className="text-sm">Runs on {hostedEngineName(engine)}{keys[engine.provider] ? "" : " · its key is not set, so it is off"}</p>}
           <p className="hint">
             {s.paused
               ? "No one can prepare an application or build a free CV on it. Their own AI keys and AI apps still work."
@@ -262,6 +303,29 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
             ? <SubmitButton formAction={resumeAction} className="btn btn-primary">Turn it back on</SubmitButton>
             : <SubmitButton formAction={pauseAction} className="btn">Pause it</SubmitButton>}
         </form>
+        {engine && (
+          <details className="basis-full text-sm">
+            <summary className="link cursor-pointer w-fit">Change AI…</summary>
+            <form className="mt-2 grid gap-2">
+              <label htmlFor="engine" className="hint">Provider and model</label>
+              <select id="engine" name="engine" defaultValue={`${engine.provider} ${options.some((o) => o.provider === engine.provider && o.model === engine.model) ? engine.model : options.find((o) => o.provider === engine.provider)?.model}`} className="input min-h-11">
+                {options.map((o) => <option key={o.value} value={o.value} disabled={!o.keySet}>{o.label}</option>)}
+              </select>
+              <label htmlFor="openrouter_model" className="hint">Another OpenRouter model (optional, used only with OpenRouter)</label>
+              <input id="openrouter_model" name="openrouter_model" maxLength={120} placeholder="For example google/gemini-3.5-flash-lite"
+                defaultValue={engine.provider === "openrouter" ? engine.model : ""} className="input min-h-11" spellCheck={false} autoComplete="off" />
+              <span className="flex flex-wrap gap-2">
+                <SubmitButton formAction={testEngineAction} className="btn">Test</SubmitButton>
+                <SubmitButton formAction={switchEngineAction} className="btn btn-primary">Switch</SubmitButton>
+              </span>
+              <p className="hint">
+                Test drafts one made-up application on that model and checks it, for one paid call. Switch moves everyone at once; anyone who
+                has not agreed to that company is asked before their next draft. A provider needs its key in Vercel ({Object.values(HOSTED_KEY_ENV).join(", ")}),
+                and adding one means paying that provider: set a spending limit in its console first.
+              </p>
+            </form>
+          </details>
+        )}
       </div>
 
       <details className="card">

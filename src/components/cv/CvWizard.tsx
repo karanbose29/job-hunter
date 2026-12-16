@@ -72,7 +72,7 @@ export function CvWizard({ state, lastCv }: { state: CvBuildState; lastCv: strin
 
   const spent = state.used >= state.allowed;
   const free = state.hosted && !spent;
-  const engine = free ? "Google's Gemini" : state.ownEngine;
+  const engine = free ? state.hostedAs.name : state.ownEngine;
 
   const intake = () => mode === "text"
     ? { mode, fullName, targetRole, text }
@@ -203,8 +203,8 @@ export function CvWizard({ state, lastCv }: { state: CvBuildState; lastCv: strin
       )}
       {asking && (
         <div role="group" aria-labelledby="cv-agree" className="notice space-y-2">
-          <p id="cv-agree" className="font-medium">Before your first draft</p>
-          <p>Job Hunter&apos;s AI is Google&apos;s Gemini. To write your CV we send it the work history, results, skills and other text you entered here. We take out your name, email, phone number and links. Google does not use this to improve its products.</p>
+          <p id="cv-agree" className="font-medium">Before we send anything</p>
+          <p>Job Hunter&apos;s AI is {state.hostedAs.name}. To write your CV we send {state.hostedAs.to} the work history, results, skills and other text you entered here. We take out your name, email, phone number and links. {state.hostedAs.terms}</p>
           <p>Agreeing also turns on Job Hunter&apos;s AI for preparing applications. You can turn it off in Settings.</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn btn-primary" autoFocus onClick={() => build("auto", true)}>Agree and build</button>

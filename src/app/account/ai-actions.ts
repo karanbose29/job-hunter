@@ -36,7 +36,7 @@ export async function hostedAiAction(fd: FormData) {
   const { supabase, user } = await requireUser();
   const on = fd.get("on") === "1";
   await runAction(BACK, on ? "Job Hunter's AI is on." : "Job Hunter's AI is off. Nothing more is sent to it.", async () => {
-    if (on && !hostedEnabled()) throw new UserError("Job Hunter's AI is not available yet.");
+    if (on && !(await hostedEnabled())) throw new UserError("Job Hunter's AI is not available yet.");
     await setHostedAgreed({ supabase, userId: user.id }, on);
   });
 }

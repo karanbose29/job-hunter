@@ -1,16 +1,22 @@
 import Link from "next/link";
-import { hostedEnabled } from "@/lib/ai/hosted";
+import { hostedCopy, hostedEnabled, hostedEngine } from "@/lib/ai/hosted";
+import { PROVIDER_INFO } from "@/lib/ai/providers";
 import { sessionRecordingEnabled } from "@/lib/analytics";
 
 export const metadata = { title: "Privacy · Job Hunter" };
 
-export default function PrivacyPage() {
-  const hosted = hostedEnabled();
+export default async function PrivacyPage() {
+  const [hosted, engine] = await Promise.all([hostedEnabled(), hostedEngine()]);
+  const ai = hostedCopy(engine);
+  // Every company Job Hunter's AI may move to, so this notice stays true after a switch on /admin.
+  const others = (["gemini", "openai", "anthropic", "openrouter"] as const)
+    .filter((p) => p !== engine.provider)
+    .map((p) => hostedCopy({ provider: p, model: PROVIDER_INFO[p].defaultModel }));
   const recording = sessionRecordingEnabled();
   return (
     <article className="max-w-3xl space-y-4 text-sm leading-relaxed">
       <h1>Privacy notice</h1>
-      <p className="hint">Last updated 16 December 2026</p>
+      <p className="hint">Last updated 17 December 2026</p>
 
       <h2>What we keep</h2>
       <ul className="list-disc pl-5 space-y-1">
@@ -39,13 +45,17 @@ export default function PrivacyPage() {
       {hosted && (
         <>
           <h2 id="job-hunter-ai">If you use Job Hunter&apos;s AI</h2>
-          <p>Job Hunter can draft your CV wording, cover notes and answers for you, using Google&apos;s Gemini. This is optional: you can use your own AI app or key instead.</p>
+          <p>Job Hunter can draft your CV wording, cover notes and answers for you. It runs on {ai.name} now. This is optional: you can use your own AI app or key instead.</p>
           <ul className="list-disc pl-5 space-y-1">
-            <li>We ask you before the first draft and keep the date you agreed. You can turn it off on the Settings page at any time; nothing is sent after that.</li>
-            <li>Only when you ask for a draft, we send Google your approved profile facts, headline, years of experience and skills, the job&apos;s details, and any new screening questions. If you choose to adapt an earlier application, we also send its CV wording, its cover note, and that job&apos;s title and company. We do not add your name, email or phone number, but anything you wrote inside a fact is sent as it is. We do not send your CV file.</li>
-            <li>If you ask us to improve your CV, we send Google your experience lines, your skills and the answers you type there, also without your name, email or phone number.</li>
-            <li>If you use your free CV build, we send Google the work history, results, skills and target job you type, or the profile or CV text you paste or read from a file. We take out your name, email, phone number and links first. You see and can edit that text before you press Build.</li>
-            <li>We use Google&apos;s paid service. Under its terms Google does not use what we send, or the drafts, to improve its products, and keeps logs for a limited time to detect misuse. Google may process them outside India.</li>
+            <li>We ask you before the first draft and keep the date you agreed and which company you agreed to. You can turn it off on the Settings page at any time; nothing is sent after that.</li>
+            <li>Only when you ask for a draft, we send {ai.to} your approved profile facts, headline, years of experience and skills, the job&apos;s details, and any new screening questions. If you choose to adapt an earlier application, we also send its CV wording, its cover note, and that job&apos;s title and company. We do not add your name, email or phone number, but anything you wrote inside a fact is sent as it is. We do not send your CV file.</li>
+            <li>If you ask us to improve your CV, we send {ai.to} your experience lines, your skills and the answers you type there, also without your name, email or phone number.</li>
+            <li>If you use your free CV build, we send {ai.to} the work history, results, skills and target job you type, or the profile or CV text you paste or read from a file. We take out your name, email, phone number and links first. You see and can edit that text before you press Build.</li>
+            <li>{ai.terms} {ai.where}</li>
+            <li>
+              We may move Job Hunter&apos;s AI to another of these companies. If we do, nothing is sent to the new one until you agree to it.
+              {" "}{others.map((o) => `${o.name}: ${o.terms}`).join(" ")}
+            </li>
             <li>We count how many drafts you have made this month, and whether you have used your free CV build, to keep to the free limits.</li>
           </ul>
         </>
@@ -123,7 +133,7 @@ export default function PrivacyPage() {
       <ul className="list-disc pl-5 space-y-1">
         <li><strong>Supabase</strong> stores the database, your CV files, sign-in and any AI key you connect, in Mumbai, India.</li>
         <li><strong>Vercel</strong> runs the website. Your requests pass through its servers, which may be outside India, and it keeps short-lived request logs. These can include the address of a page you open, which for a job you share or send carries its link, title and description or selected text.</li>
-        {hosted && <li><strong>Google</strong> runs the AI that writes your drafts, only if you agree to use it, as described above.</li>}
+        {hosted && <li><strong>{ai.to}</strong> runs the AI that writes your drafts, only if you agree to use it, as described above.</li>}
         <li><strong>Your AI provider</strong>, only if you connect your own key, as described above.</li>
         <li><strong>Google</strong> and <strong>LinkedIn</strong>, only if you choose to sign in with them. They learn that you signed in to Job Hunter.</li>
         <li><strong>Resend</strong> sends our emails: account emails, alert emails if you turn them on, and updates and offers unless you unsubscribe. It receives your email address and the email it sends, which for alerts and matching jobs includes the titles of jobs and tasks.</li>

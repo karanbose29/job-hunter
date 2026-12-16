@@ -79,6 +79,14 @@
 - The limits per person are unchanged: 0 to 100 extra runs a month and 0 to 20 extra CV builds. A request past them gives what fits; the message says so, and the change log records what was actually given. The shared daily and monthly limits still bound total AI spend.
 - All four buttons now use `admin_adjust_credits`, so the log is always the real change. Notes are cleared when a binned account is deleted.
 
+## Choosing which company runs Job Hunter's AI (17 Dec 2026)
+
+- On /admin, under "Change AI…", the founder picks Gemini, OpenAI, Anthropic or OpenRouter, and a model. A provider without its key in Vercel cannot be picked. The switch moves everyone at once and is logged.
+- Agreement is per company. A candidate who agreed to Gemini is asked again before anything goes to another company; the agreement screens, Settings, the CV builder, the home page and the privacy notice name the current one. Everyone who agreed before this change counts as agreeing to Gemini.
+- Test, next to Switch, drafts one invented application (the first eval case, no real person's data) on the chosen model with the real prompt and runs the eval checks. One paid call, not counted against anyone.
+- No new key is added by this change. Adding `HOSTED_OPENAI_API_KEY`, `HOSTED_ANTHROPIC_API_KEY` or `HOSTED_OPENROUTER_API_KEY` is the founder's decision to pay that provider, with a spending limit set first. OpenRouter must be set to skip providers that train on data, as the privacy notice says.
+- Gemini's thinking setting is sent only to Gemini. The shared and per-person limits count runs, not tokens, so they apply unchanged on every provider.
+
 ## Unresolved inputs
 
 - Hosting plan for commercial use (see above), and a separate database for preview deployments.

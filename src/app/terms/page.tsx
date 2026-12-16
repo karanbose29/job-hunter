@@ -3,7 +3,8 @@ import { hostedEnabled } from "@/lib/ai/hosted";
 
 export const metadata = { title: "Terms · Job Hunter" };
 
-export default function TermsPage() {
+export default async function TermsPage() {
+  const hosted = await hostedEnabled();
   return (
     <article className="max-w-3xl space-y-4 text-sm leading-relaxed">
       <h1>Terms of use</h1>
@@ -12,7 +13,7 @@ export default function TermsPage() {
       <h2>What Job Hunter is</h2>
       <p>
         Job Hunter helps you organise your job search: keep your profile, find and track jobs, compare a job description with your own facts,
-        and prepare wording with {hostedEnabled() && "Job Hunter's AI, "}your own AI app or your own AI key. It does not apply for you, contact employers, or promise interviews or offers.
+        and prepare wording with {hosted && "Job Hunter's AI, "}your own AI app or your own AI key. It does not apply for you, contact employers, or promise interviews or offers.
       </p>
 
       <h2>You review and submit</h2>
@@ -28,7 +29,7 @@ export default function TermsPage() {
         Naukri or employer portals, and we never ask for your passwords to them. Postings can be out of date or wrong; check the employer&apos;s own page before you apply.
       </p>
 
-      {hostedEnabled() && (
+      {hosted && (
         <>
           <h2>If you use Job Hunter&apos;s AI</h2>
           <p>

@@ -9,6 +9,7 @@ export type AdminReads = {
   log: { error: unknown };
   bank: { error: unknown };
   bin?: { error: unknown };
+  engine?: { error: unknown };
 };
 
 export function missingDbChanges(r: AdminReads): string[] {
@@ -20,5 +21,6 @@ export function missingDbChanges(r: AdminReads): string[] {
   if (r.log.error) out.push("recent changes (admin controls)");
   if (r.bank.error) out.push("role titles to review (role title bank)");
   if (r.bin?.error) out.push("the bin (admin bin)");
+  if (r.engine?.error) out.push("the AI provider (hosted provider)");
   return out;
 }

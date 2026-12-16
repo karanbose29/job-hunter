@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { anonClient } from "@/lib/supabase/anon";
 import { redact } from "@/lib/redact";
-import { HOSTED, hostedEnabled, hostedKey } from "./hosted";
+import { HOSTED, hostedEngine, hostedKeyFor, type HostedEngine } from "./hosted";
 import { parseImportedResult } from "./handoff";
 import { PROVIDER_INFO, modelAllowed, type Provider } from "./providers";
 
@@ -260,14 +260,22 @@ export async function runByokCompletion(input: CompletionInput & { userId: strin
   return complete(input, model, await loadKey(input.userId, input.provider, deps), deps);
 }
 
-/** The same on Job Hunter's own key. The caller claims the run first: that is what limits spending. */
-export async function runHostedCompletion(input: Pick<CompletionInput, "systemPrompt" | "userPrompt" | "maxTokens" | "thinkingLevel" | "noThinking">, deps: Pick<ByokDeps, "fetcher"> = {}): Promise<ByokCompletion> {
-  const key = hostedEnabled() ? hostedKey() : null;
+/**
+ * The same on Job Hunter's own key, on the provider and model chosen on /admin (or `engine`, which the
+ * claim names). The caller claims the run first: that is what limits spending, and checks consent.
+ */
+export async function runHostedCompletion(input: Pick<CompletionInput, "systemPrompt" | "userPrompt" | "maxTokens" | "thinkingLevel" | "noThinking"> & { engine?: HostedEngine }, deps: Pick<ByokDeps, "fetcher"> = {}): Promise<ByokCompletion> {
+  const engine = input.engine ?? await hostedEngine();
+  const key = process.env.HOSTED_AI_ENABLED === "1" ? hostedKeyFor(engine.provider) : null;
   if (!key) throw new ByokConfigurationError("Job Hunter's AI is not set up.");
+  const gemini = engine.provider === "gemini";
   return complete({
-    ...input, provider: HOSTED.provider, thinkingLevel: input.noThinking ? undefined : input.thinkingLevel ?? HOSTED.thinkingLevel,
+    systemPrompt: input.systemPrompt, userPrompt: input.userPrompt, provider: engine.provider,
+    // Thinking levels are Gemini's; other providers use their own defaults.
+    thinkingLevel: gemini && !input.noThinking ? input.thinkingLevel ?? HOSTED.thinkingLevel : undefined,
+    noThinking: input.noThinking,
     maxTokens: input.maxTokens ?? HOSTED.maxTokens, timeoutMs: HOSTED.timeoutMs,
-  }, HOSTED.model, key, deps);
+  }, engine.model, key, deps);
 }
 
 async function complete(input: CompletionInput, model: string, apiKey: string, deps: ByokDeps): Promise<ByokCompletion> {
