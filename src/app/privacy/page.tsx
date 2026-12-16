@@ -1,14 +1,16 @@
 import Link from "next/link";
 import { hostedEnabled } from "@/lib/ai/hosted";
+import { sessionRecordingEnabled } from "@/lib/analytics";
 
 export const metadata = { title: "Privacy · Job Hunter" };
 
 export default function PrivacyPage() {
   const hosted = hostedEnabled();
+  const recording = sessionRecordingEnabled();
   return (
     <article className="max-w-3xl space-y-4 text-sm leading-relaxed">
       <h1>Privacy notice</h1>
-      <p className="hint">Last updated 14 December 2026</p>
+      <p className="hint">Last updated 16 December 2026</p>
 
       <h2>What we keep</h2>
       <ul className="list-disc pl-5 space-y-1">
@@ -20,7 +22,8 @@ export default function PrivacyPage() {
         <li>Fit checks, the requests and documents you prepare and approve, your saved answers and message drafts, with a note of which AI app or provider was used.</li>
         <li>People you add as contacts, such as a recruiter&apos;s name and email. Only you see them, and we never contact them. If you import a contacts file from LinkedIn, Google or your phone, it is read in your browser, and we keep only the names, companies, job titles, email addresses and LinkedIn links of the people you choose, up to 2,000 people. You can remove an import at any time. If you choose to, the people with a company stay in your own browser, on that device only, so we can offer the ones at companies you look at later; that copy is never uploaded, and you can forget it on the Referrals page.</li>
         <li>If you connect your own AI key: the key itself, stored encrypted, and its last four characters so you can recognise it.</li>
-        <li>Your alert settings, and a log of CV upload attempts that we use to limit abuse.</li>
+        <li>Your alert settings, your email choices, and a log of CV upload attempts that we use to limit abuse.</li>
+        <li>Your plan, when you last signed in, and which parts of Job Hunter you have used, such as whether you have added a CV or prepared an application.</li>
       </ul>
 
       <h2>Where jobs come from</h2>
@@ -69,6 +72,31 @@ export default function PrivacyPage() {
         <li>It shows your approved documents and verified answers using your normal sign-in, and copies one only when you press Copy. It does not fill in or submit forms.</li>
       </ul>
 
+      {recording && (
+        <>
+          <h2 id="recordings">How we see what works</h2>
+          <p>We use PostHog to record how people use the Job Hunter website, so we can find what is confusing or broken and fix it.</p>
+          <ul className="list-disc pl-5 space-y-1">
+            <li>A recording shows the pages you open, where you click and scroll, how long things take, and any errors, with your browser, device type and approximate location worked out from your IP address.</li>
+            <li>Before a recording leaves your browser, we hide everything you type and the contents of your CV, profile, prepared documents, answers, notes and contacts. We do not record the sign-in pages or the Chrome extension.</li>
+            <li>PostHog stores an identifier in your browser so that visits can be linked. Once you sign in, we link recordings to your account, so we can look into a problem you report.</li>
+            <li>PostHog may process recordings outside India. We keep them for up to 90 days.</li>
+            <li>If your browser sends Global Privacy Control or Do Not Track, we do not record. You can also email us to stop recording your account.</li>
+          </ul>
+        </>
+      )}
+
+      <h2 id="emails">Emails we send you</h2>
+      <ul className="list-disc pl-5 space-y-1">
+        <li><strong>Account emails</strong>, such as sign-up confirmation, password reset, account deletion, security notices, payment receipts and changes to these terms. We send these while you have an account.</li>
+        <li><strong>Alerts</strong>, only if you turn them on.</li>
+        <li><strong>Updates from Job Hunter</strong>, whether you use a free or a paid plan: new features, jobs that match your profile, reminders when you have not visited for a while, tips, offers on our own plans, and requests for feedback. Someone from our team may also write to you personally. To choose what to send, we use your name, email address, plan, when you last signed in and which parts of Job Hunter you have used, and for matching jobs the roles, skills and places in your profile.</li>
+        <li><strong>Offers from our partners</strong>: from time to time we may tell you about offers from companies we work with, such as courses, CV reviews, interview coaching, recruitment firms and other services for people looking for work. We may earn a fee or commission if you take one up. We send these emails ourselves, and we do not give partners your email address, CV, profile or any other personal data. If you open an offer, the partner may learn that you came from Job Hunter, and anything you give them is covered by their own terms.</li>
+        <li>Every update and offer email has an unsubscribe link that stops them in one click. Unsubscribing does not stop account emails, or alerts you have turned on.</li>
+        <li>We may also show news about Job Hunter and partner offers inside the app. An offer is always marked as one.</li>
+        <li>We do not use the phone number in your CV, or any other phone number, to call, text or WhatsApp you with updates or offers.</li>
+      </ul>
+
       <h2>If you try the preview without an account</h2>
       <p>
         We read the CV you choose in our server&apos;s memory, compare its job titles, skills and city with open jobs, and drop it when the
@@ -78,9 +106,14 @@ export default function PrivacyPage() {
 
       <h2>What we do not do</h2>
       <ul className="list-disc pl-5 space-y-1">
-        <li>We do not sell your data, show ads, or share your data with employers or recruiters.</li>
+        <li>We do not sell your data, or share it with employers, recruiters or our partners unless you ask us to for a particular job or offer.</li>
+        <li>We do not show ads from advertising networks, and they cannot track you on Job Hunter.</li>
         <li>We do not send your data to any AI provider unless you {hosted ? "agree to use Job Hunter's AI or connect your own key, and then" : "connect your own key and"} ask us to prepare an application or build or improve your CV. If you copy a request into your own AI app (such as ChatGPT, Claude or Gemini), that app&apos;s own terms and privacy settings apply to what you paste there.</li>
-        <li>We do not use analytics or advertising cookies. The only cookies keep you signed in. If you pick the light or dark theme, that choice is saved in your browser only.</li>
+        {recording ? (
+          <li>We do not use advertising cookies. Apart from the cookies that keep you signed in, PostHog stores an identifier in your browser, as described above. If you pick the light or dark theme, that choice is saved in your browser only.</li>
+        ) : (
+          <li>We do not use analytics or advertising cookies. The only cookies keep you signed in. If you pick the light or dark theme, that choice is saved in your browser only.</li>
+        )}
         <li>We never submit an application for you or contact anyone on your behalf. We prepare drafts; you review them, fill in the form and submit it on the employer&apos;s site yourself.</li>
       </ul>
 
@@ -91,7 +124,8 @@ export default function PrivacyPage() {
         {hosted && <li><strong>Google</strong> runs the AI that writes your drafts, only if you agree to use it, as described above.</li>}
         <li><strong>Your AI provider</strong>, only if you connect your own key, as described above.</li>
         <li><strong>Google</strong> and <strong>LinkedIn</strong>, only if you choose to sign in with them. They learn that you signed in to Job Hunter.</li>
-        <li><strong>Resend</strong> sends account emails such as sign-up confirmation and password reset, and alert emails if you turn them on. It receives your email address and the email it sends, which for alerts includes the titles of your tasks and jobs.</li>
+        <li><strong>Resend</strong> sends our emails: account emails, alert emails if you turn them on, and updates and offers unless you unsubscribe. It receives your email address and the email it sends, which for alerts and matching jobs includes the titles of jobs and tasks.</li>
+        {recording && <li><strong>PostHog</strong> keeps the recordings described above, possibly outside India.</li>}
       </ul>
 
       <h2>How long we keep it</h2>
@@ -109,6 +143,8 @@ export default function PrivacyPage() {
         <li><a href="/account/export" className="link">Download your records</a> at any time from the Settings page, including links to your original CV files. The file leaves out your sign-in details and the AI key itself.</li>
         <li>Correct your profile, or edit and delete any job, whenever you like.</li>
         <li>Remove a connected AI key, unfollow a feed or turn off alert emails at any time.</li>
+        <li>Unsubscribe from updates and partner offers with the link in any of those emails, or by emailing us.</li>
+        {recording && <li>Ask us to stop recording your visits.</li>}
         <li>Delete your account at any time.</li>
       </ul>
 

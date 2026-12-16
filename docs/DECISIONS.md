@@ -36,6 +36,12 @@
 - Hosting: Vercel (own team), Hobby for now; Supabase in its own account; auth email via Resend. See DEPLOYMENT.md.
 - Vercel Pro: the founder will upgrade when the app is ready, with explicit approval.
 
+## Emails, partner offers and session recording (16 Dec 2026)
+
+- The privacy notice and terms now allow update emails to free and paid users (re-engagement, matching jobs, own-plan offers, personal outreach) and partner offers that Job Hunter sends itself; partners get no personal data, and we may earn a fee. No calls, texts or WhatsApp to CV phone numbers.
+- Every update and offer email must carry a one-click unsubscribe that leaves account emails and alerts alone. This is a promise to build before the first such email goes out.
+- PostHog session recording is described only while `NEXT_PUBLIC_POSTHOG_KEY` is set (`src/lib/analytics.ts`). When it is wired up it must mask every input and the CV, profile, documents, answers, notes and contacts; skip the sign-in pages and the extension; honour Global Privacy Control and Do Not Track; and keep recordings for 90 days at most.
+
 ## Unresolved inputs
 
 - Hosting plan for commercial use (see above), and a separate database for preview deployments.

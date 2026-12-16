@@ -7,7 +7,7 @@ export default function TermsPage() {
   return (
     <article className="max-w-3xl space-y-4 text-sm leading-relaxed">
       <h1>Terms of use</h1>
-      <p className="hint">Last updated 13 December 2026</p>
+      <p className="hint">Last updated 16 December 2026</p>
 
       <h2>What Job Hunter is</h2>
       <p>
@@ -61,6 +61,13 @@ export default function TermsPage() {
       <p>
         Job Hunter is provided as it is, and may change as we improve it. We work to keep your data safe and available, but cannot guarantee
         the service will always be available or error-free, so keep your own copy of anything important (you can download your records from the Settings page).
+      </p>
+
+      <h2>Emails and offers</h2>
+      <p>
+        We send account emails while you have an account. We may also email you, whether you use a free or a paid plan, about Job Hunter and
+        about offers from our partners, and may earn a fee if you take an offer up. Partners do not get your personal data from us, and you
+        can unsubscribe from updates and offers at any time. The <Link href="/privacy#emails" className="link">privacy notice</Link> has the details.
       </p>
 
       <h2>Ending</h2>
