@@ -96,7 +96,7 @@ async function compose(name: string, left: Buffer, right: Buffer) {
   const divider = await sharp({ create: { width: 1, height: H, channels: 4, background: "#c9ced6" } }).png().toBuffer();
   const img = await sharp({ create: { width: W, height: H, channels: 4, background: "#ffffff" } })
     .composite([{ input: left, left: 0, top: 0 }, { input: right, left: W - PANEL, top: 0 }, { input: divider, left: W - PANEL, top: 0 }])
-    .flatten({ background: "#ffffff" }).png().toBuffer();
+    .flatten({ background: "#ffffff" }).removeAlpha().png().toBuffer(); // the store refuses PNGs with alpha
   writeFileSync(join(OUT, name), img);
 }
 

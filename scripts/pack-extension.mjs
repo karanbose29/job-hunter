@@ -47,7 +47,18 @@ out["icons/icon-128.png"] = await sharp({ create: { width: 128, height: 128, cha
 const check = new TextDecoder().decode(out["manifest.json"]) + new TextDecoder().decode(out["lib.js"]) + new TextDecoder().decode(out["sidepanel.html"]);
 if (check.includes("localhost") || check.includes('"key"')) throw new Error("The store build still mentions localhost or a key.");
 
+// Small promo tile for the listing: 440 x 280, no alpha (the store refuses PNGs with it).
+const mark = await sharp(join(SRC, "icons/mark.svg")).resize(112, 112).png().toBuffer();
+const words = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="440" height="280">
+  <text x="168" y="128" font-family="Helvetica, Arial, sans-serif" font-size="38" font-weight="700" fill="#0E0E10">Job Hunter</text>
+  <text x="168" y="162" font-family="Helvetica, Arial, sans-serif" font-size="17" fill="#3a3a40">Save jobs. Copy your approved</text>
+  <text x="168" y="184" font-family="Helvetica, Arial, sans-serif" font-size="17" fill="#3a3a40">answers into any form.</text>
+</svg>`);
+const tile = await sharp({ create: { width: 440, height: 280, channels: 3, background: "#FFF4EC" } })
+  .composite([{ input: mark, left: 36, top: 84 }, { input: words, left: 0, top: 0 }]).removeAlpha().png().toBuffer();
+
 mkdirSync(OUT, { recursive: true });
+writeFileSync(join(OUT, "store-promo-440x280.png"), tile);
 const zipPath = join(OUT, `job-hunter-extension-${manifest.version}.zip`);
 writeFileSync(zipPath, zipSync(out, { level: 9 }));
 writeFileSync(join(OUT, "store-icon-128.png"), out["icons/icon-128.png"]);

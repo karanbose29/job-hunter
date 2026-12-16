@@ -51,9 +51,12 @@ Raise `version` in `extension/manifest.json` before every new upload. The store 
 
 - **Store icon:** `dist/store-icon-128.png`
 - **Screenshots:** the three files in `dist/store-screenshots/`, in order.
-- **Small promo tile (440 × 280):** optional. Skip it for now.
-- **Official URL:** https://job-hunter.tech (once the site is verified in Google Search Console for the developer account; optional).
-- **Support URL:** mailto:hello@job-hunter.tech, or https://job-hunter.tech
+- **Small promo tile (440 × 280):** `dist/store-promo-440x280.png` (made by `pack:extension`).
+- **Promo video:** YouTube links only. Leave it empty, or upload a short screen recording to YouTube as Unlisted and paste that link.
+- **Official URL:** leave empty until job-hunter.tech is verified in Google Search Console with the publisher's Google account; then pick it from the list.
+- **Homepage URL:** https://job-hunter.tech
+- **Support URL:** https://job-hunter.tech/privacy (it has the contact email) until there is a help page.
+- **Mature content:** off.
 
 ## 4. Privacy practices tab
 
