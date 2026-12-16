@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeLog, type LogRow } from "@/lib/admin-log";
+import { cvBuildLine, describeLog, runsUsed, type LogRow } from "@/lib/admin-log";
 import { listedRoleWith } from "@/lib/preference-values";
 import { splitBank, type BankRow } from "@/lib/services/role-bank";
 
@@ -37,5 +37,26 @@ describe("role title bank", () => {
     const out = splitBank([r("CEO", "pending", 9), r("Growth hacker", "pending", 3), r("Prompt engineer", "approved"), r("lol", "rejected")]);
     expect(out.pending.map((x) => x.title)).toEqual(["Growth hacker"]);
     expect(out.approved.map((x) => x.title)).toEqual(["Prompt engineer"]);
+  });
+});
+
+describe("free CV builds line on /admin", () => {
+  it("shows 0 of 1 for a new account", () => {
+    expect(cvBuildLine(0, 0).text).toBe("0 of 1 used");
+  });
+  it("counts extra builds given on /admin", () => {
+    expect(cvBuildLine(1, 1)).toEqual({ used: 1, allowed: 2, bonus: 1, text: "1 of 2 used" });
+  });
+  it("never shows NaN when the database leaves a count out", () => {
+    for (const [u, b] of [[undefined, undefined], [null, null], ["", "x"], [NaN, Infinity]] as const) {
+      const line = cvBuildLine(u, b);
+      expect(line.text).toBe("0 of 1 used");
+      expect(line.text).not.toContain("NaN");
+    }
+  });
+  it("reads counts that arrive as text", () => {
+    expect(cvBuildLine("2", "3").text).toBe("2 of 4 used");
+    expect(runsUsed("4")).toBe(4);
+    expect(runsUsed(undefined)).toBe(0);
   });
 });

@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { runAction } from "@/lib/action";
-import { describeLog, type LogRow } from "@/lib/admin-log";
+import { cvBuildLine, describeLog, runsUsed, type LogRow } from "@/lib/admin-log";
+import { missingDbChanges } from "@/lib/admin-health";
 import { requireUser } from "@/lib/auth";
 import { UserError } from "@/lib/services/types";
 import { hostedLimits } from "@/lib/services/hunt";
@@ -129,7 +130,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const sp = await searchParams;
   const { supabase } = await requireAdmin();
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
-  const [{ data: rows, error }, { data: summary }, { data: logRows }, { data: bankRows }] = await Promise.all([
+  const [{ data: rows, error }, { data: summary, error: summaryError }, { data: logRows, error: logError }, { data: bankRows, error: bankError }] = await Promise.all([
     supabase.rpc("admin_list_accounts", { p_search: q || null }),
     supabase.rpc("admin_summary"),
     supabase.rpc("admin_list_log", { p_limit: 30 }),
@@ -141,6 +142,13 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const sources = Object.entries(s.sources).sort((a, b) => b[1] - a[1]);
   const log = (logRows ?? []) as LogRow[];
   const bank = splitBank((bankRows ?? []) as BankRow[]);
+  const missing = missingDbChanges({
+    accounts: { error, first: (rows?.[0] ?? null) as Record<string, unknown> | null },
+    summary: { error: summaryError, data: summary },
+    log: { error: logError },
+    bank: { error: bankError },
+  });
+  if (missing.length) console.error("admin: database is behind the code", { summaryError, logError, bankError, missing });
 
   return (
     <section className="max-w-3xl space-y-5">
@@ -151,6 +159,12 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
         </p>
       </div>
       <Flash ok={sp.ok} err={sp.err} />
+      {missing.length > 0 && (
+        <div className="notice notice-warn space-y-1" role="alert">
+          <p className="font-medium">The database is missing a change this page needs.</p>
+          <p>Not shown correctly: {missing.join("; ")}. Run the newest migrations on production in the Supabase SQL editor, then reload this page.</p>
+        </div>
+      )}
 
       <div className={`card flex flex-wrap items-center gap-3 ${s.paused ? "notice" : ""}`}>
         <div className="min-w-0 flex-1 space-y-0.5">
@@ -251,6 +265,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
           {list.map((r) => {
             const who = r.name ?? r.email ?? "this person";
             const limits = hostedLimits(r.bonus);
+            const cv = cvBuildLine(r.cv_used, r.cv_bonus);
             return (
               <li key={r.user_id} className="card flex flex-wrap items-center gap-3">
                 <div className="min-w-0 flex-1 space-y-0.5">
@@ -261,12 +276,12 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
                     {r.last_sign_in_at && ` · last signed in ${when(r.last_sign_in_at)}`}
                   </p>
                   <p className="text-sm">
-                    Prepare: {Number(r.runs_used)} of {limits.runs} this month
+                    Prepare: {runsUsed(r.runs_used)} of {limits.runs} this month
                     {r.bonus > 0 && <span className="hint"> (5 + {r.bonus} beta credits)</span>}
                   </p>
                   <p className="text-sm">
-                    Free CV builds: {r.cv_used} of {1 + r.cv_bonus} used
-                    {r.cv_bonus > 0 && <span className="hint"> (1 + {r.cv_bonus} extra)</span>}
+                    Free CV builds: {cv.text}
+                    {cv.bonus > 0 && <span className="hint"> (1 + {cv.bonus} extra)</span>}
                   </p>
                 </div>
                 <form className="flex flex-col gap-2">
@@ -279,7 +294,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
                   </span>
                   <span className="flex gap-2">
                     <SubmitButton formAction={giveCvAction} className="btn">+1 CV build</SubmitButton>
-                    {r.cv_bonus > 0 && <SubmitButton formAction={takeCvAction} className="btn">−1</SubmitButton>}
+                    {cv.bonus > 0 && <SubmitButton formAction={takeCvAction} className="btn">−1</SubmitButton>}
                   </span>
                 </form>
               </li>
