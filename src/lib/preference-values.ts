@@ -45,6 +45,13 @@ export function tidyRole(s: string): string {
 
 /** The name a typed role is kept under: the listed one if there is one, else the typed one, tidied. */
 export const roleName = (s: string): string => listedRole(s) ?? tidyRole(s);
+
+/** As listedRole, also finding the titles approved on /admin (role_title_bank), by their exact words. */
+export function listedRoleWith(more: readonly string[]): (s: string) => string | undefined {
+  if (!more.length) return listedRole;
+  const extra = new Map(more.map((n) => [low(n), n] as const));
+  return (s) => listedRole(s) ?? extra.get(low(s));
+}
 export const listedPlace = (s: string): string | undefined => PLACE_NAMES.get(low(s));
 
 /** The list with what was typed added: one entry each, under the listed name where there is one. */

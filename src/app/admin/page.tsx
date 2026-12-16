@@ -5,7 +5,10 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { runAction } from "@/lib/action";
 import { describeLog, type LogRow } from "@/lib/admin-log";
 import { requireUser } from "@/lib/auth";
+import { UserError } from "@/lib/services/types";
 import { hostedLimits } from "@/lib/services/hunt";
+import { tidyRole } from "@/lib/preference-values";
+import { splitBank, SUGGEST_AT, type BankRow } from "@/lib/services/role-bank";
 
 export const metadata = { title: "Admin · Job Hunter" };
 
@@ -100,20 +103,44 @@ async function setPaused(paused: boolean) {
   });
 }
 
+async function approveTitleAction(formData: FormData) {
+  "use server";
+  await reviewTitle(formData, true);
+}
+
+async function rejectTitleAction(formData: FormData) {
+  "use server";
+  await reviewTitle(formData, false);
+}
+
+async function reviewTitle(formData: FormData, approve: boolean) {
+  const { supabase } = await requireAdmin();
+  const key = String(formData.get("key") ?? "").slice(0, 200);
+  const name = tidyRole(String(formData.get("title") ?? "").replace(/,/g, " ").slice(0, 80));
+  await runAction("/admin", approve ? `Added "${name}" to everyone's role list.` : "Rejected that title. No one else will see it.", async () => {
+    if (!key) throw new Error("no title key");
+    if (approve && !/\p{L}/u.test(name)) throw new UserError("Give the title at least one letter.");
+    const { error } = await supabase.rpc("admin_review_role_title", { p_key: key, p_approve: approve, p_title: approve ? name : null });
+    if (error) throw new Error(error.message);
+  });
+}
+
 export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const sp = await searchParams;
   const { supabase } = await requireAdmin();
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
-  const [{ data: rows, error }, { data: summary }, { data: logRows }] = await Promise.all([
+  const [{ data: rows, error }, { data: summary }, { data: logRows }, { data: bankRows }] = await Promise.all([
     supabase.rpc("admin_list_accounts", { p_search: q || null }),
     supabase.rpc("admin_summary"),
     supabase.rpc("admin_list_log", { p_limit: 30 }),
+    supabase.rpc("admin_list_role_titles"),
   ]);
   if (error) throw new Error(error.message);
   const list = (rows ?? []) as Row[];
   const s = (summary ?? { accounts: 0, with_credits: 0, sources: {}, calls_today: 0, calls_month: 0, paused: false }) as Summary;
   const sources = Object.entries(s.sources).sort((a, b) => b[1] - a[1]);
   const log = (logRows ?? []) as LogRow[];
+  const bank = splitBank((bankRows ?? []) as BankRow[]);
 
   return (
     <section className="max-w-3xl space-y-5">
@@ -155,6 +182,48 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
               </li>
             ))}
           </ul>
+        )}
+      </details>
+
+      <details className="card" open={bank.pending.some((r) => r.uses >= SUGGEST_AT)}>
+        <summary className="cursor-pointer font-medium">
+          Role titles to review{bank.pending.length > 0 && <span className="hint font-normal"> · {bank.pending.length} waiting</span>}
+        </summary>
+        <p className="hint mt-2">Titles candidates use that are not on the role list, with how many used each. Who used them is not kept. Approve one, under a better name if needed, to offer it to everyone; reject typos, jokes and anything that names a person.</p>
+        {bank.pending.length === 0 ? (
+          <p className="hint mt-2">Nothing waiting.</p>
+        ) : (
+          <ul className="mt-3 space-y-3">
+            {bank.pending.slice(0, 50).map((r) => (
+              <li key={r.key}>
+                <form className="flex flex-wrap items-center gap-2">
+                  <input type="hidden" name="key" value={r.key} />
+                  <label htmlFor={`t-${r.key}`} className="sr-only">Title for {r.title}</label>
+                  <input id={`t-${r.key}`} name="title" defaultValue={r.title} maxLength={80} className="input min-h-11 min-w-0 flex-1" />
+                  <span className={`tag ${r.uses >= SUGGEST_AT ? "tag-ok" : ""}`}>{r.uses} {r.uses === 1 ? "candidate" : "candidates"}</span>
+                  <SubmitButton formAction={approveTitleAction} className="btn btn-primary">Approve</SubmitButton>
+                  <SubmitButton formAction={rejectTitleAction} className="btn">Reject</SubmitButton>
+                </form>
+              </li>
+            ))}
+          </ul>
+        )}
+        {bank.pending.length > 50 && <p className="hint mt-2">Showing the 50 most used.</p>}
+        {bank.approved.length > 0 && (
+          <div className="mt-4 space-y-2">
+            <h3 className="text-sm font-medium">On everyone&apos;s list ({bank.approved.length})</h3>
+            <ul className="flex flex-wrap gap-2 text-sm">
+              {bank.approved.map((r) => (
+                <li key={r.key}>
+                  <form className="flex items-center gap-1 rounded-md border border-border pl-2">
+                    <input type="hidden" name="key" value={r.key} />
+                    <span>{r.approved_title}</span>
+                    <SubmitButton formAction={rejectTitleAction} className="btn">Remove</SubmitButton>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </details>
 
