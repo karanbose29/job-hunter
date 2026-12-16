@@ -28,7 +28,7 @@ Raise `version` in `extension/manifest.json` before every new upload. The store 
 
 ## 3. Store listing tab
 
-- **Name** (from the manifest): Job Hunter — Side-Panel Copilot
+- **Name** (from the manifest): Job Hunter: Side-Panel Copilot
 - **Summary** (from the manifest, 132 characters at most): Save the job you are viewing and copy your approved cover note, CV highlights and answers into any application form.
 - **Category:** Productivity → Workflow & Planning (or Tools)
 - **Language:** English (India). English (United States) also works.
