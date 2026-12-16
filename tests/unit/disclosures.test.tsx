@@ -49,3 +49,26 @@ it("both pages say the candidate submits, and neither offers retired email forwa
     expect(page).not.toMatch(/inbound|forward (your|job|alert)/i);
   }
 });
+
+describe("emails, offers and recordings", () => {
+  it("says what we email, that partners get no personal data, and how to unsubscribe", () => {
+    expect(privacy).toContain("Offers from our partners");
+    expect(privacy).toContain("we do not give partners your email address, CV, profile or any other personal data");
+    expect(privacy).toContain("unsubscribe link that stops them in one click");
+    expect(terms).toContain("Partners do not get your personal data from us");
+  });
+
+  it("mentions PostHog and its identifier only while recording is switched on", async () => {
+    expect(privacy).not.toContain("PostHog");
+    expect(privacy).toContain("The only cookies keep you signed in.");
+    process.env.NEXT_PUBLIC_POSTHOG_KEY = "phc_test";
+    try {
+      const on = text(renderToStaticMarkup(<PrivacyPage />));
+      expect(on).toContain("we hide everything you type");
+      expect(on).toContain("PostHog stores an identifier in your browser");
+      expect(on).not.toContain("The only cookies keep you signed in.");
+    } finally {
+      delete process.env.NEXT_PUBLIC_POSTHOG_KEY;
+    }
+  });
+});
