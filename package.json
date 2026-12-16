@@ -13,7 +13,8 @@
     "eval": "vitest run --config vitest.evals.config.ts",
     "db:start": "supabase start",
     "db:reset": "supabase db reset",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "pack:extension": "node scripts/pack-extension.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
@@ -39,6 +40,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
     "jszip": "^3.10.2",
+    "sharp": "^0.35.6",
     "supabase": "^3.6.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
