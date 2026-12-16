@@ -100,3 +100,13 @@ Certify all three: not sold or transferred to third parties outside the approved
 1. The dashboard shows the item's **ID** (32 letters). Set it on Vercel as `CHROME_STORE_EXTENSION_ID` (Production) and redeploy. Until then the store copy's panel cannot load packages: the server accepts only the extension ids it knows (`src/lib/same-origin.ts`).
 2. Optional: to give your unpacked copy the same ID, open Package → View public key, and put that key (one line, without the BEGIN/END lines) in `extension/manifest.json` as `key`. Then update `EXTENSION_ORIGINS` to the new ID. Until you do, the unpacked copy keeps its current ID, which the server also accepts.
 3. Link the store page from Job Hunter (the extension's install instructions) once it is approved.
+
+## Beta testers, before the store approves it
+
+`node scripts/pack-extension.mjs --beta` writes `dist/job-hunter-extension-<version>-beta.zip`: the store build, but keeping the dev `key`, so it has the id the server already accepts. Testers load it unpacked:
+
+1. Download the zip and unzip it into a folder they will keep (Chrome loads it from there each time).
+2. Open `chrome://extensions`, turn on **Developer mode** (top right), click **Load unpacked**, and choose that folder.
+3. Pin Job Hunter from the puzzle-piece menu, and sign in at job-hunter.tech.
+
+It works in desktop Chrome, Edge and Brave, not on phones. It does not update by itself. Once the store copy is live, testers should remove this one and install from the store.
