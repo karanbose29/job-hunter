@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { approvedRoleTitles } from "@/lib/services/role-bank";
+import { MoreRoles } from "@/components/profile/MoreRoles";
 import { CvUpload } from "@/components/CvUpload";
 import { Flash } from "@/components/Flash";
 import { ProfileEditor } from "@/components/profile/ProfileEditor";
@@ -41,12 +43,13 @@ export const maxDuration = 120;
 export default async function ProfilePage({ searchParams }: PageProps<"/profile">) {
   const sp = await searchParams;
   const { supabase, user } = await requireUser();
-  const { draft, approved } = await getProfileState({ supabase, userId: user.id });
+  const [{ draft, approved }, moreRoles] = await Promise.all([getProfileState({ supabase, userId: user.id }), approvedRoleTitles({ supabase })]);
 
   if (draft) {
     return (
       <section className="profile-page" aria-label="Your profile">
         <Flash ok={sp.ok} err={sp.err} />
+        <MoreRoles titles={moreRoles}>
         <ProfileEditor
           // A new draft (after an upload or a save) starts the editor fresh.
           key={`${draft.id}-${draft.version}-${sp.ok ?? ""}`}
@@ -57,6 +60,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
           discardAction={discardDraftAction}
           replaceCv={<ReplaceCv on="draft" hasApproved={!!approved} />}
         />
+        </MoreRoles>
       </section>
     );
   }
@@ -77,7 +81,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
             ai={engine && { name: `${engine.kind === "hosted" ? "Job Hunter's AI" : "your own AI key"} (${engine.kind === "hosted" ? "Google's Gemini" : engineName(engine.provider, engine.model)})`, hosted: engine.kind === "hosted" }}
             ask={!hosted?.agreed}
           />
-          <LookingFor prefs={approved.preferences} findJobs={sourcesEnabled()} />
+          <MoreRoles titles={moreRoles}><LookingFor prefs={approved.preferences} findJobs={sourcesEnabled()} /></MoreRoles>
           <SkillsSection skills={d.skills} lines={of("skills")} cvText={cvTextOf(d)} work={`${roles} ${d.headline}`} />
           <div className="profile-sheet min-w-0">
             <div className="py-5">
