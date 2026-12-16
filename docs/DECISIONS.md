@@ -51,7 +51,7 @@
 
 - Job Hunter stays open to everyone during the beta: no waiting list or invite gate (both were tried in this change and dropped, so fund reviewers and anyone else can sign up and use it straight away).
 - Share `job-hunter.tech/join/<group>` in WhatsApp groups. The link keeps the group's name in a cookie for 30 days; email sign-ups carry it in their metadata and `/auth/confirm` hands it over for Google and LinkedIn (only for an account made in the last day). `/admin` counts accounts per group.
-- The founder picks beta users on `/admin` and gives them +5 Prepare runs at a time (or −5). The bonus raises their monthly allowance until taken back. The shared limits (100 calls a day, 1,500 a month) stay, so total AI spend stays bounded within the approved Gemini credit.
+- The founder picks beta users on `/admin` and gives them +5 Prepare runs at a time (or −5), or since 17 Dec 2026 any whole amount under "Other amount…". The bonus raises their monthly allowance until taken back. The shared limits (100 calls a day, 1,500 a month) stay, so total AI spend stays bounded within the approved Gemini credit.
 - `/admin` is for accounts in `app_admins` (added by hand in the SQL editor), shows only name, email, sign-in method, group, join and sign-in dates and Prepare use (no CVs, profiles or letters), and every database function checks the admin itself; no service role key is used.
 
 ## Admin controls: pause switch, extra CV builds and change log (16 Dec 2026)
@@ -72,6 +72,12 @@
 - Restore undoes it until deletion starts. Deleting for good needs the account's email typed, "empty bin" for the whole bin, or nothing once 30 days are up; accounts past 30 days are deleted when `/admin` next opens (up to 5 a visit). The nightly jobs cannot do it: they have no sign-in, and production has no service role key.
 - Deletion works like self-deletion: CV files first, through the Storage API with the admin's own sign-in, which storage policies allow only for an account whose deletion has started (`admin_may_purge_folder`); then the login, which removes every row. The log keeps that an account was binned and deleted, without the reason or email.
 - Self-deletion on Settings is unchanged and immediate.
+
+## Custom credit amounts (17 Dec 2026)
+
+- Under "Other amount…" on each person, the founder gives or takes back any whole number of Prepare runs and free CV builds at once, with an optional note. The +5 runs and +1 CV build buttons stay for the usual case.
+- The limits per person are unchanged: 0 to 100 extra runs a month and 0 to 20 extra CV builds. A request past them gives what fits; the message says so, and the change log records what was actually given. The shared daily and monthly limits still bound total AI spend.
+- All four buttons now use `admin_adjust_credits`, so the log is always the real change. Notes are cleared when a binned account is deleted.
 
 ## Unresolved inputs
 
