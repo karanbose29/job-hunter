@@ -12,6 +12,7 @@ import { byokEnabled, listAiConnections } from "@/lib/services/ai-connections";
 import { hostedEnabled } from "@/lib/ai/hosted";
 import { getHostedQuota } from "@/lib/services/hunt";
 import { disconnectAiKeyAction, hostedAiAction } from "./ai-actions";
+import { getEmailChoices, saveEmailChoices } from "@/lib/services/email-choices";
 
 const STOPPED = "We could not finish deleting your account. It stays locked, so nothing new is saved, and nothing is lost by trying again. Press Finish deleting, or email hello@job-hunter.tech if it keeps failing.";
 
@@ -32,13 +33,20 @@ async function deleteAction(formData: FormData) {
   }, "/");
 }
 
+async function emailChoicesAction(formData: FormData) {
+  "use server";
+  const { supabase, user } = await requireUser();
+  await runAction("/account", "Email choices saved.", () =>
+    saveEmailChoices({ supabase, userId: user.id }, { updates: formData.get("updates") === "on", offers: formData.get("offers") === "on" }));
+}
+
 export default async function AccountPage({ searchParams }: PageProps<"/account">) {
   const sp = await searchParams;
   const { supabase, user } = await requireUser();
   const ctx = { supabase, userId: user.id };
   const byok = byokEnabled();
-  const [account, deletion, connections, hosted] = await Promise.all([
-    getAccount(ctx), getDeletionState(ctx), byok ? listAiConnections(ctx) : Promise.resolve([]), hostedEnabled() ? getHostedQuota(ctx) : null,
+  const [account, deletion, connections, hosted, emails] = await Promise.all([
+    getAccount(ctx), getDeletionState(ctx), byok ? listAiConnections(ctx) : Promise.resolve([]), hostedEnabled() ? getHostedQuota(ctx) : null, getEmailChoices(ctx),
   ]);
   const ends = trialEndsAt(account?.trial_started_at ?? null);
   const fmt = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
@@ -105,6 +113,21 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
           <AiKeyForm connected={connections.map((c) => c.provider)} />
           </div>
         </details>
+      )}
+      {!deletion && (
+        <form id="emails" action={emailChoicesAction} className="card space-y-2">
+          <h2>Emails from Job Hunter</h2>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" name="updates" defaultChecked={emails.updates} className="mt-1" />
+            <span><strong>Updates</strong>: new features, jobs that match your profile, reminders and tips.</span>
+          </label>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" name="offers" defaultChecked={emails.offers} className="mt-1" />
+            <span><strong>Offers from our partners</strong>, sent by us. Partners do not get your details.</span>
+          </label>
+          <p className="hint">Account emails, such as password resets, always arrive. Alert emails are set on the <Link href="/alerts" className="link">Job alerts</Link> page. See the <Link href="/privacy#emails" className="link">privacy notice</Link>.</p>
+          <button className="btn">Save email choices</button>
+        </form>
       )}
       <div className="card space-y-2">
         <h2>Export your data</h2>

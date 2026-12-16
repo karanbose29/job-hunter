@@ -39,7 +39,7 @@
 ## Emails, partner offers and session recording (16 Dec 2026)
 
 - The privacy notice and terms now allow update emails to free and paid users (re-engagement, matching jobs, own-plan offers, personal outreach) and partner offers that Job Hunter sends itself; partners get no personal data, and we may earn a fee. No calls, texts or WhatsApp to CV phone numbers.
-- Every update and offer email must carry a one-click unsubscribe that leaves account emails and alerts alone. This is a promise to build before the first such email goes out.
+- Every update and offer email must carry a one-click unsubscribe that leaves account emails and alerts alone. Built: `email_choices` (Settings has separate Updates and Offers boxes; the email link stops both), `/unsubscribe/updates` and its RFC 8058 one-click route. A sender must check `mayEmail` per recipient and use `marketingLinks` and `marketingFooter` from `src/lib/services/email-choices.ts`. No campaign sender exists yet; listing recipients without a signed-in candidate will need a narrow, key-locked function like the alert sender's.
 - PostHog session recording is described only while `NEXT_PUBLIC_POSTHOG_KEY` is set (`src/lib/analytics.ts`). When it is wired up it must mask every input and the CV, profile, documents, answers, notes and contacts; skip the sign-in pages and the extension; honour Global Privacy Control and Do Not Track; and keep recordings for 90 days at most.
 
 ## Unresolved inputs
