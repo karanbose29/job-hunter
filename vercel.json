@@ -3,7 +3,6 @@
   "regions": ["bom1"],
   "crons": [
     { "path": "/api/cron/boards", "schedule": "0 3 * * *" },
-    { "path": "/api/cron/alerts", "schedule": "30 3 * * *" },
-    { "path": "/api/cron/waiting", "schedule": "0 4 * * *" }
+    { "path": "/api/cron/alerts", "schedule": "30 3 * * *" }
   ]
 }

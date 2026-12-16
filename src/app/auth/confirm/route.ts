@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { PROVIDERS, isProvider } from "@/lib/auth-providers";
+import { JOIN_COOKIE, readJoinCookie } from "@/lib/beta";
 
 // Landing page for the links in Supabase's emails (sign-up confirmation and password reset),
 // and the return from Google or LinkedIn sign-in (`via=<provider>`, with a PKCE `code`).
@@ -29,7 +30,17 @@ export async function GET(request: NextRequest) {
     ok = !(await supabase.auth.verifyOtp({ token_hash: tokenHash, type })).error;
   }
 
-  if (ok) return NextResponse.redirect(here(request, isReset ? "/reset-password" : "/profile"));
+  if (ok) {
+    const response = NextResponse.redirect(here(request, isReset ? "/reset-password" : "/profile"));
+    // A beta /join link's group reaches Google and LinkedIn accounts here (email sign-ups carried it
+    // already). Kept only on an account made in the last day; the cookie has done its job either way.
+    const source = readJoinCookie(request.cookies.get(JOIN_COOKIE)?.value);
+    if (source) {
+      await supabase.rpc("claim_join_source", { p_source: source });
+      response.cookies.delete(JOIN_COOKIE);
+    }
+    return response;
+  }
 
   if (isReset) {
     // Reset links are single-use, expire after an hour, and must be opened in the browser that asked for them.

@@ -2,30 +2,23 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
-import { resendSender } from "@/lib/alerts/email";
-import { requireUser } from "@/lib/auth";
-import { approvedEmail } from "@/lib/beta-email";
 import { runAction } from "@/lib/action";
-import { appUrl } from "@/lib/supabase/anon";
-import { UserError } from "@/lib/services/types";
+import { requireUser } from "@/lib/auth";
+import { hostedLimits } from "@/lib/services/hunt";
 
 export const metadata = { title: "Admin · Job Hunter" };
 
-const TABS = { waiting: "Waiting", approved: "Approved", declined: "Declined" } as const;
-type Tab = keyof typeof TABS;
-const isTab = (v: unknown): v is Tab => typeof v === "string" && Object.hasOwn(TABS, v);
-
 type Row = {
-  user_id: string; email: string | null; name: string | null; provider: string | null; status: Tab; how: string | null;
-  join_source: string | null; wanted_role: string | null; wanted_city: string | null; requested_at: string; decided_at: string | null;
+  user_id: string; email: string | null; name: string | null; provider: string | null; join_source: string | null;
+  created_at: string; last_sign_in_at: string | null; runs_used: number; bonus: number;
 };
-type Counts = { status: Partial<Record<Tab, number>>; sources: Record<string, number>; approval_required: boolean };
+type Summary = { accounts: number; with_credits: number; sources: Record<string, number>; calls_today: number; calls_month: number };
 
-const HOW: Record<string, string> = { open: "no approval needed", invited_email: "invited email", code: "invite code", admin: "approved by you", existing: "joined before the beta" };
 const PROVIDER: Record<string, string> = { email: "Email", google: "Google", linkedin_oidc: "LinkedIn" };
-const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+const when = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 
-/** Admins only (public.app_admins); anyone else gets a plain "not found". Checked again by every database function. */
+/** Admins only (public.app_admins); anyone else gets a plain "not found". Every database function checks again. */
 async function requireAdmin() {
   const ctx = await requireUser();
   const { data } = await ctx.supabase.rpc("is_admin");
@@ -34,63 +27,50 @@ async function requireAdmin() {
 }
 
 // Two actions, not one button value: React replaces the name of a button that runs a server action.
-async function approveAction(formData: FormData) {
+async function giveAction(formData: FormData) {
   "use server";
-  await decide(formData, "approved");
+  await changeBonus(formData, 5);
 }
 
-async function declineAction(formData: FormData) {
+async function takeAction(formData: FormData) {
   "use server";
-  await decide(formData, "declined");
+  await changeBonus(formData, -5);
 }
 
-async function decide(formData: FormData, decision: "approved" | "declined") {
+async function changeBonus(formData: FormData, delta: 5 | -5) {
   const { supabase } = await requireAdmin();
-  const tab = isTab(formData.get("tab")) ? (formData.get("tab") as Tab) : "waiting";
-  const ids = formData.getAll("user").map(String).filter((id) => /^[0-9a-f-]{36}$/i.test(id));
-  let summary = "";
-  await runAction(`/admin?tab=${tab}`, () => summary, async () => {
-    if (ids.length === 0) throw new UserError("Tick at least one person first.");
-    const { data, error } = await supabase.rpc("admin_decide", { p_users: ids, p_decision: decision });
+  const user = formData.get("user");
+  const q = String(formData.get("q") ?? "").slice(0, 100);
+  const who = String(formData.get("who") ?? "this person").slice(0, 200);
+  let bonus = 0;
+  await runAction(`/admin${q ? `?q=${encodeURIComponent(q)}` : ""}`, () =>
+    `${delta > 0 ? "Gave" : "Took back"} 5 runs ${delta > 0 ? "to" : "from"} ${who}: ${hostedLimits(bonus).runs} a month now.`, async () => {
+    if (!isId(user)) throw new Error("bad user id");
+    const { data, error } = await supabase.rpc("admin_change_bonus", { p_user: user, p_delta: delta });
     if (error) throw new Error(error.message);
-    const toTell = (data ?? []) as { user_id: string; email: string }[];
-    summary = `${decision === "approved" ? "Approved" : "Declined"} ${ids.length}.`;
-    if (decision !== "approved" || toTell.length === 0) return;
-
-    const key = process.env.RESEND_API_KEY;
-    if (!key) {
-      summary += " No email was sent: RESEND_API_KEY is not set.";
-      return;
-    }
-    const send = resendSender(key);
-    const base = appUrl("https://job-hunter.tech");
-    const sent: string[] = [];
-    for (const p of toTell) if ((await send(approvedEmail(p.email, base))).ok) sent.push(p.user_id);
-    if (sent.length) await supabase.rpc("admin_mark_emailed", { p_users: sent });
-    summary += sent.length === toTell.length ? ` Emailed ${sent.length}.` : ` Emailed ${sent.length} of ${toTell.length}; the rest did not send.`;
+    bonus = data as number;
   });
 }
 
 export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const sp = await searchParams;
   const { supabase } = await requireAdmin();
-  const tab: Tab = isTab(sp.tab) ? sp.tab : "waiting";
-  const [{ data: rows, error }, { data: counts }] = await Promise.all([
-    supabase.rpc("admin_list_access", { p_status: tab }),
-    supabase.rpc("admin_access_counts"),
+  const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
+  const [{ data: rows, error }, { data: summary }] = await Promise.all([
+    supabase.rpc("admin_list_accounts", { p_search: q || null }),
+    supabase.rpc("admin_summary"),
   ]);
   if (error) throw new Error(error.message);
   const list = (rows ?? []) as Row[];
-  const c = (counts ?? { status: {}, sources: {}, approval_required: false }) as Counts;
-  const sources = Object.entries(c.sources).filter(([s]) => s !== "none").sort((a, b) => b[1] - a[1]);
+  const s = (summary ?? { accounts: 0, with_credits: 0, sources: {}, calls_today: 0, calls_month: 0 }) as Summary;
+  const sources = Object.entries(s.sources).sort((a, b) => b[1] - a[1]);
 
   return (
     <section className="max-w-3xl space-y-5">
       <div>
         <h1>Admin</h1>
         <p className="hint mt-1">
-          New accounts {c.approval_required ? <strong>wait for your approval</strong> : <strong>get in straight away</strong>}.
-          {" "}Change it in the Supabase SQL editor: <code>update public.beta_settings set approval_required = {c.approval_required ? "false" : "true"};</code>
+          {s.accounts} accounts · {s.with_credits} with beta credits · Job Hunter&apos;s AI today {s.calls_today} of 100 calls, this month {s.calls_month} of 1,500.
         </p>
       </div>
       <Flash ok={sp.ok} err={sp.err} />
@@ -98,54 +78,55 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
       {sources.length > 0 && (
         <div className="card">
           <h2 className="text-base">Group links</h2>
-          <p className="hint">Accounts from each /join link, all statuses.</p>
+          <p className="hint">Accounts that signed up from each /join link.</p>
           <ul className="mt-2 flex flex-wrap gap-2 text-sm">
-            {sources.map(([s, n]) => <li key={s} className="rounded-md border border-border px-2 py-1">{s} · {n}</li>)}
+            {sources.map(([src, n]) => <li key={src} className="rounded-md border border-border px-2 py-1">{src} · {n}</li>)}
           </ul>
         </div>
       )}
 
-      <nav className="flex gap-2" aria-label="Status">
-        {(Object.keys(TABS) as Tab[]).map((t) => (
-          <Link key={t} href={`/admin?tab=${t}`} className="btn" aria-pressed={t === tab}>
-            {TABS[t]} · {c.status[t] ?? 0}
-          </Link>
-        ))}
-      </nav>
+      <form className="flex gap-2" role="search">
+        <label htmlFor="q" className="sr-only">Search by email or name</label>
+        <input id="q" name="q" defaultValue={q} placeholder="Search by email or name" className="input min-h-11 flex-1" />
+        <button className="btn">Search</button>
+        {q && <Link href="/admin" className="btn">Clear</Link>}
+      </form>
 
       {list.length === 0 ? (
-        <p className="card">{tab === "waiting" ? "Nobody is waiting." : `No ${TABS[tab].toLowerCase()} accounts.`}</p>
+        <p className="card">{q ? "No account matches that." : "No accounts yet."}</p>
       ) : (
-        <form className="space-y-3">
-          <input type="hidden" name="tab" value={tab} />
-          <ul className="space-y-2">
-            {list.map((r) => (
-              <li key={r.user_id} className="card">
-                <label className="flex gap-3">
-                  <input type="checkbox" name="user" value={r.user_id} aria-label={`Tick ${r.name ?? r.email ?? "this account"}`} className="mt-1 size-5 shrink-0" />
-                  <span className="min-w-0 space-y-0.5">
-                    <span className="block font-medium break-words">{r.name ?? r.email ?? "No email"}</span>
-                    {r.name && <span className="block text-sm break-all">{r.email}</span>}
-                    <span className="block hint">
-                      {[r.wanted_role, r.wanted_city].filter(Boolean).join(" · ") || "No role or city given yet"}
-                    </span>
-                    <span className="block hint">
-                      {PROVIDER[r.provider ?? ""] ?? r.provider ?? "Unknown"} · {r.join_source ? `from ${r.join_source}` : "no group link"} · signed up {when(r.requested_at)}
-                      {r.how && ` · ${HOW[r.how] ?? r.how}`}
-                    </span>
-                  </span>
-                </label>
+        <ul className="space-y-2">
+          {list.map((r) => {
+            const who = r.name ?? r.email ?? "this person";
+            const limits = hostedLimits(r.bonus);
+            return (
+              <li key={r.user_id} className="card flex flex-wrap items-center gap-3">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <p className="font-medium break-words">{r.name ?? r.email ?? "No email"}</p>
+                  {r.name && <p className="text-sm break-all">{r.email}</p>}
+                  <p className="hint">
+                    {PROVIDER[r.provider ?? ""] ?? r.provider ?? "Unknown"} · {r.join_source ? `from ${r.join_source}` : "no group link"} · joined {when(r.created_at)}
+                    {r.last_sign_in_at && ` · last signed in ${when(r.last_sign_in_at)}`}
+                  </p>
+                  <p className="text-sm">
+                    Prepare: {Number(r.runs_used)} of {limits.runs} this month
+                    {r.bonus > 0 && <span className="hint"> (5 + {r.bonus} beta credits)</span>}
+                  </p>
+                </div>
+                <form className="flex gap-2">
+                  <input type="hidden" name="user" value={r.user_id} />
+                  <input type="hidden" name="who" value={who} />
+                  <input type="hidden" name="q" value={q} />
+                  <SubmitButton formAction={giveAction} className="btn btn-primary">+5 runs</SubmitButton>
+                  {r.bonus > 0 && <SubmitButton formAction={takeAction} className="btn">−5</SubmitButton>}
+                </form>
               </li>
-            ))}
-          </ul>
-          <div className="flex flex-wrap gap-2">
-            {tab !== "approved" && <SubmitButton formAction={approveAction} className="btn btn-primary">Approve ticked</SubmitButton>}
-            {tab !== "declined" && <SubmitButton formAction={declineAction} className="btn btn-danger">Decline ticked</SubmitButton>}
-          </div>
-          {tab === "waiting" && <p className="hint">Approving emails each person that they are in. Accounts still waiting after 30 days are deleted.</p>}
-          {list.length === 500 && <p className="hint">Showing the newest 500.</p>}
-        </form>
+            );
+          })}
+        </ul>
       )}
+      {list.length === 200 && <p className="hint">Showing the newest 200. Search to find someone else.</p>}
+      <p className="hint">Beta credits raise that person&apos;s monthly allowance on Job Hunter&apos;s AI until you take them back. The shared limits above still apply to everyone. Every change is logged.</p>
     </section>
   );
 }

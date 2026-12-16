@@ -1,32 +1,37 @@
 import { describe, expect, it } from "vitest";
-import { normaliseInviteCode, normaliseJoinSource, readJoinCookie, writeJoinCookie } from "@/lib/beta";
-import { approvedEmail } from "@/lib/beta-email";
+import { normaliseJoinSource, readJoinCookie } from "@/lib/beta";
+import { hostedLimits } from "@/lib/services/hunt";
 
-describe("beta helpers", () => {
-  it("normalises a typed invite code the way codes are stored", () => {
-    expect(normaliseInviteCode("  friends-1 ")).toBe("FRIENDS-1");
-    expect(normaliseInviteCode(null)).toBe("");
-    expect(normaliseInviteCode("x".repeat(60))).toHaveLength(40);
-  });
-
+describe("beta join links", () => {
   it("keeps only safe characters of a group name", () => {
     expect(normaliseJoinSource(" PM-Jobs_Bengaluru! ")).toBe("pm-jobsbengaluru");
-    expect(normaliseJoinSource("<script>")).toBe("script");
+    expect(normaliseJoinSource("x".repeat(80))).toHaveLength(60);
     expect(normaliseJoinSource(undefined)).toBe("");
+    expect(readJoinCookie("<script>")).toBe("script");
+    expect(readJoinCookie(undefined)).toBe("");
   });
+});
 
-  it("reads back the join cookie it wrote, and ignores anything malformed", () => {
-    expect(readJoinCookie(writeJoinCookie({ source: "pm-group", code: "FRIENDS" }))).toEqual({ source: "pm-group", code: "FRIENDS" });
-    expect(readJoinCookie(JSON.stringify({ s: "Bad Name!", c: " lower " }))).toEqual({ source: "badname", code: "LOWER" });
-    expect(readJoinCookie("not json")).toEqual({ source: "", code: "" });
-    expect(readJoinCookie(undefined)).toEqual({ source: "", code: "" });
+describe("beta credits", () => {
+  it("raise the monthly applications by the bonus and the calls by 4 for each", () => {
+    expect(hostedLimits()).toEqual({ runs: 5, calls: 20 });
+    expect(hostedLimits(5)).toEqual({ runs: 10, calls: 40 });
+    expect(hostedLimits(10)).toEqual({ runs: 15, calls: 60 });
   });
+});
 
-  it("writes a 'you're in' email with a link to the app and no unsubscribe link", () => {
-    const m = approvedEmail("a@example.test", "https://job-hunter.tech");
-    expect(m.subject).toMatch(/you're in/i);
-    expect(m.text).toContain("https://job-hunter.tech/dashboard");
-    expect(m.html).toContain('href="https://job-hunter.tech/dashboard"');
-    expect(m.oneClickUrl).toBeUndefined();
+describe("the candidate's allowance with beta credits", () => {
+  it("shows 5 + bonus runs, and none left once the raised call limit is used", async () => {
+    const { getHostedQuota } = await import("@/lib/services/hunt");
+    const now = new Date("2026-12-16T10:00:00Z");
+    const ctx = (row: Record<string, unknown>) => ({
+      userId: "u",
+      supabase: { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row, error: null }) }) }) }) },
+    }) as unknown as Parameters<typeof getHostedQuota>[0];
+    const base = { hosted_ai_used: 2, hosted_ai_calls: 3, hosted_ai_period_start: "2026-12-01T00:00:00Z", hosted_ai_agreed_at: "2026-12-02T00:00:00Z" };
+    expect(await getHostedQuota(ctx({ ...base, hosted_ai_bonus: 0 }), now)).toMatchObject({ cap: 5, remaining: 3 });
+    expect(await getHostedQuota(ctx({ ...base, hosted_ai_bonus: 5 }), now)).toMatchObject({ cap: 10, remaining: 8 });
+    expect(await getHostedQuota(ctx({ ...base, hosted_ai_calls: 39, hosted_ai_bonus: 5 }), now)).toMatchObject({ cap: 10, remaining: 8 });
+    expect(await getHostedQuota(ctx({ ...base, hosted_ai_calls: 40, hosted_ai_bonus: 5 }), now)).toMatchObject({ cap: 10, remaining: 0 });
   });
 });

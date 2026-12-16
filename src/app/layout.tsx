@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import { betaStatus } from "@/lib/beta";
 import { Inter } from "next/font/google";
 import Link from "next/link";
 import { AccountMenu } from "@/components/AccountMenu";
@@ -41,8 +40,6 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const email = user?.email ?? "";
   const initials = (name ? name.split(/\s+/).slice(0, 2).map((w) => w[0]) : [email[0] ?? "?"]).join("").toUpperCase();
   const deleting = data.user ? (await supabase.from("account_deletions").select("user_id").eq("user_id", data.user.id).maybeSingle()).data !== null : false;
-  // Accounts waiting for beta approval have nothing behind the main menu yet.
-  const approved = user ? (await betaStatus(supabase, user.id)) === "approved" : false;
   // Signed-out pages share the landing page's width; inside, the bar runs the full width of the screen.
   const width = signedIn ? "max-w-6xl" : "max-w-[1240px]";
   return (
@@ -55,8 +52,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         <header className={signedIn ? "border-b border-border" : ""}>
           <nav aria-label="Main" className={`flex items-center ${signedIn ? "min-h-12 sm:min-h-14 px-3 gap-3 sm:gap-8 sm:px-6" : `min-h-[60px] px-4 mx-auto ${width} py-2.5`}`}>
-            <Link href={signedIn ? (approved ? "/dashboard" : "/waiting") : "/"} aria-label="Job Hunter, home" className={`rounded-md ${signedIn ? "max-[340px]:hidden" : ""}`}><Logo compact={signedIn} /></Link>
-            {signedIn && (approved ? <MainNav jobs={sourcesEnabled()} /> : <span className="flex-1" />)}
+            <Link href={signedIn ? "/dashboard" : "/"} aria-label="Job Hunter, home" className={`rounded-md ${signedIn ? "max-[340px]:hidden" : ""}`}><Logo compact={signedIn} /></Link>
+            {signedIn && <MainNav jobs={sourcesEnabled()} />}
             {signedIn && <AccountMenu initials={initials} name={name} email={email} signOut={signOutAction} />}
             {!signedIn && <SignInLink />}
           </nav>

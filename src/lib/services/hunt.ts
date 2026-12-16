@@ -94,16 +94,20 @@ export async function getAgentQuota(ctx: Ctx, now = new Date()): Promise<QuotaSt
 export const HOSTED_MONTHLY_RUNS = 5;
 export const HOSTED_MONTHLY_CALLS = 20;
 
+/** The monthly limits on Job Hunter's AI with any beta credits from /admin (accounts.hosted_ai_bonus), as hosted_claim_run counts them. */
+export const hostedLimits = (bonus = 0) => ({ runs: HOSTED_MONTHLY_RUNS + bonus, calls: HOSTED_MONTHLY_CALLS + 4 * bonus });
+
 export type HostedState = QuotaState & { agreed: boolean };
 
 /** The candidate's allowance on Job Hunter's key and whether they agreed to use it. */
 export async function getHostedQuota(ctx: Ctx, now = new Date()): Promise<HostedState> {
-  const res = await ctx.supabase.from("accounts").select("hosted_ai_used, hosted_ai_calls, hosted_ai_period_start, hosted_ai_agreed_at").eq("user_id", ctx.userId).maybeSingle();
+  const res = await ctx.supabase.from("accounts").select("hosted_ai_used, hosted_ai_calls, hosted_ai_period_start, hosted_ai_agreed_at, hosted_ai_bonus").eq("user_id", ctx.userId).maybeSingle();
   if (res.error) throw new Error("load hosted runs: " + res.error.message);
-  const a = res.data as { hosted_ai_used: number; hosted_ai_calls: number; hosted_ai_period_start: string; hosted_ai_agreed_at: string | null } | null;
-  const state = quotaState({ monthly_agent_runs: a?.hosted_ai_used ?? 0, quota_period_start: a?.hosted_ai_period_start ?? monthStart(now).toISOString() }, now, HOSTED_MONTHLY_RUNS);
+  const a = res.data as { hosted_ai_used: number; hosted_ai_calls: number; hosted_ai_period_start: string; hosted_ai_agreed_at: string | null; hosted_ai_bonus?: number } | null;
+  const limits = hostedLimits(a?.hosted_ai_bonus ?? 0);
+  const state = quotaState({ monthly_agent_runs: a?.hosted_ai_used ?? 0, quota_period_start: a?.hosted_ai_period_start ?? monthStart(now).toISOString() }, now, limits.runs);
   const current = !!a && new Date(a.hosted_ai_period_start).getTime() >= monthStart(now).getTime();
-  const spent = current && a.hosted_ai_calls >= HOSTED_MONTHLY_CALLS;
+  const spent = current && a.hosted_ai_calls >= limits.calls;
   return { ...state, remaining: spent ? 0 : state.remaining, agreed: !!a?.hosted_ai_agreed_at };
 }
 

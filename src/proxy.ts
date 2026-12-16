@@ -23,7 +23,7 @@ export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
   const isPublic = path === "/" || path.startsWith("/login") || path.startsWith("/auth") ||
     path.startsWith("/forgot-password") || path.startsWith("/privacy") || path.startsWith("/terms") || path === "/health" ||
-    path === "/unsubscribe" || path === "/unsubscribe/one-click" || path === "/unsubscribe/updates" || path === "/unsubscribe/updates/one-click" || path === "/api/cron/alerts" || path === "/api/cron/boards" || path === "/api/cron/waiting" || path === "/api/trial/preview" ||
+    path === "/unsubscribe" || path === "/unsubscribe/one-click" || path === "/unsubscribe/updates" || path === "/unsubscribe/updates/one-click" || path === "/api/cron/alerts" || path === "/api/cron/boards" || path === "/api/trial/preview" ||
     // Beta join links shared in groups: they keep the group name, then send people to sign up.
     path === "/join" || path.startsWith("/join/") ||
     // The install manifest and its icons: phones fetch them without a session.
