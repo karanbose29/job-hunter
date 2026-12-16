@@ -17,6 +17,9 @@ import { anonClient } from "@/lib/supabase/anon";
 import { getApprovedProfile } from "@/lib/services/profile";
 import { assessFit, fitScore } from "@/lib/fit/assess";
 import { FitDetails, fitTone } from "@/components/FitDetails";
+import { CloseFilters } from "@/components/CloseFilters";
+import { Icon } from "@/components/Icon";
+import { NEW_WITHIN, WORK_MODES, locationOptions, readQuickFilters } from "@/lib/sources/job-filters";
 import { addSourceAction, checkSourceAction, dismissAction, followChannelAction, removeSourceAction, saveFoundAction } from "./actions";
 
 export const metadata = { title: "Jobs · Job Hunter" };
@@ -41,7 +44,8 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
   const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
   const show = (SHOW.find((s) => s.key === one("show"))?.key ?? "open") as NonNullable<FeedFilter["show"]>;
   const match = MATCHES.find((m) => m.key && m.key === one("match"))?.key || undefined;
-  const filter: FeedFilter = { q: one("q"), source: one("source"), show, match };
+  const quick = readQuickFilters(sp);
+  const filter: FeedFilter = { q: one("q"), source: one("source"), show, match, ...quick };
   // Jobs for you and matching are conveniences: if they cannot run (for example during account
   // deletion), the list still shows.
   const log = (what: string) => (e: unknown) => console.error(`[${what}]`, e instanceof Error ? e.message.replace(/[0-9a-f-]{36}/gi, "<id>") : "unknown");
@@ -51,7 +55,8 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
     getApprovedProfile(c),
     lastDelivery(c).catch((e) => { log("jobs for you")(e); return null; }),
     listSources(c),
-    supabase.from("catalog_companies").select("id", { count: "exact", head: true }).eq("active", true),
+    // The names fill the Company filter; there are a few dozen.
+    supabase.from("catalog_companies").select("company").eq("active", true).order("company").limit(500),
     supabase.from("catalog_jobs").select("id", { count: "exact", head: true }).is("gone_at", null),
   ]);
   const due = profile ? deliveryDue(last, profile.id) : "fresh";
@@ -72,26 +77,28 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
     listPage(),
   ]);
   const feed = matching.updated > 0 ? await listPage() : firstFeed;
-  const companyCount = companies.count ?? 0;
+  const companyNames = [...new Set([...(companies.data ?? []).map((r) => r.company), ...sources.map((s) => s.company)])].sort((a, b) => a.localeCompare(b));
+  const companyCount = (companies.data ?? []).length;
   const jobCount = openJobs.count ?? 0;
   const searched = profile ? rolesFor(profile.preferences, profile.data) : "";
   const needsRoles = profile !== null && !hasRoles(profile.preferences, profile.data);
-  const filtered = Boolean(filter.q || filter.source || match || show !== "open");
+  const activeFilters = [quick.city.length > 0, quick.mode, quick.days, quick.company, filter.source, match, show !== "open"].filter(Boolean).length;
+  const filtered = Boolean(filter.q) || activeFilters > 0;
   const cities = profile ? (profile.preferences.locations || profile.data.location).split(/[,;/|\n]/).map((x) => x.trim()).filter((x) => x && x.length <= 30 && !/^(india|remote\b.*|anywhere in .*)$/i.test(x)).slice(0, 4) : [];
   const bySource = new Map(sources.map((s) => [s.id, s]));
   const here = (() => {
     const q = new URLSearchParams();
-    for (const k of ["q", "source", "show", "match", "page", "page_dir"]) { const v = one(k); if (v) q.set(k, v); }
+    for (const k of ["q", "source", "show", "match", "mode", "days", "company", "page", "page_dir"]) { const v = one(k); if (v) q.set(k, v); }
+    for (const c of quick.city) q.append("city", c);
     const s = q.toString();
     return s ? `/sources?${s}` : "/sources";
   })();
 
   return (
-    <section className="mx-auto max-w-[960px] space-y-6">
+    <section className="mx-auto max-w-[960px] space-y-5">
       <div>
         <h1>Jobs</h1>
-        <p className="text-secondary">Open roles from {companyCount} hiring companies, matched to the roles and skills in your profile. New ones arrive every morning. Save the ones you want; you apply on the company&apos;s own site.</p>
-        <p className="text-sm mt-1"><a href="#channels" className="link">More places to find jobs</a></p>
+        <p className="text-sm text-muted mt-0.5">Matched roles from {companyCount} hiring companies, updated daily. <a href="#channels" className="link no-underline font-medium">Add sources →</a></p>
       </div>
       <Flash ok={sp.ok} err={sp.err} />
       <InstallApp />
@@ -112,9 +119,29 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
             </label>
             <button className="btn">Search</button>
           </div>
-          <details open={Boolean(filter.source || match || show !== "open")} className="text-sm">
-            <summary className="cursor-pointer w-fit">Filters</summary>
-            <div className="mt-2 flex flex-wrap gap-2 items-end">
+          <CloseFilters />
+          <div className="filter-chips" role="group" aria-label="Filters">
+            <FilterChip label="Location" value={quick.city.join(", ")}>
+              {locationOptions([...quick.city, ...cities]).map((c) => (
+                <label key={c} className="filter-option"><input type="checkbox" name="city" value={c} defaultChecked={quick.city.includes(c)} />{c}</label>
+              ))}
+            </FilterChip>
+            <FilterChip label="Work mode" value={WORK_MODES.find((m) => m.key === quick.mode)?.label}>
+              <label className="filter-option"><input type="radio" name="mode" value="" defaultChecked={!quick.mode} />Any</label>
+              {WORK_MODES.map((m) => <label key={m.key} className="filter-option"><input type="radio" name="mode" value={m.key} defaultChecked={quick.mode === m.key} />{m.label}</label>)}
+            </FilterChip>
+            <FilterChip label="Found" value={NEW_WITHIN.find((d) => d.key === quick.days)?.label}>
+              <label className="filter-option"><input type="radio" name="days" value="" defaultChecked={!quick.days} />Any time</label>
+              {NEW_WITHIN.map((d) => <label key={d.key} className="filter-option"><input type="radio" name="days" value={d.key} defaultChecked={quick.days === d.key} />{d.label}</label>)}
+            </FilterChip>
+            <FilterChip label="Company" value={quick.company ?? (filter.source ? (filter.source === "catalog" ? "Job Hunter's list" : bySource.get(filter.source)?.company) : undefined)}>
+              <label className="block">
+                <span className="label">Name</span>
+                <select name="company" defaultValue={quick.company ?? ""} className="input">
+                  <option value="">All companies</option>
+                  {companyNames.map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </label>
               <label className="block">
                 <span className="label">From</span>
                 <select name="source" defaultValue={filter.source ?? ""} className="input">
@@ -123,22 +150,20 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
                   {sources.map((s) => <option key={s.id} value={s.id}>{s.company}</option>)}
                 </select>
               </label>
-              <label className="block">
-                <span className="label">Show</span>
-                <select name="show" defaultValue={show} className="input">
-                  {SHOW.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-                </select>
-              </label>
-              <label className="block">
-                <span className="label">Match</span>
-                <select name="match" defaultValue={match ?? ""} className="input">
-                  {MATCHES.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
-                </select>
-              </label>
-              <button className="btn">Apply filters</button>
-            </div>
-          </details>
-          {filtered && <p className="text-sm"><Link href="/sources" className="link">Clear search and filters</Link></p>}
+            </FilterChip>
+            <FilterChip label="Match" value={match ? MATCHES.find((m) => m.key === match)?.label : undefined}>
+              {MATCHES.map((m) => <label key={m.key} className="filter-option"><input type="radio" name="match" value={m.key} defaultChecked={(match ?? "") === m.key} />{m.label}</label>)}
+            </FilterChip>
+            <FilterChip label="Show" value={show !== "open" ? SHOW.find((x) => x.key === show)?.label : undefined}>
+              {SHOW.map((x) => <label key={x.key} className="filter-option"><input type="radio" name="show" value={x.key} defaultChecked={show === x.key} />{x.label}</label>)}
+            </FilterChip>
+          </div>
+          {filtered && (
+            <p className="flex items-center gap-3 text-sm text-muted">
+              {activeFilters > 0 && <span>{activeFilters} {activeFilters === 1 ? "filter" : "filters"} on</span>}
+              <Link href={activeFilters > 0 && filter.q ? `/sources?${new URLSearchParams({ q: filter.q })}` : "/sources"} className="link">{activeFilters > 0 ? "Reset" : "Clear search"}</Link>
+            </p>
+          )}
         </form>
         {matching.stale > 0 && <p className="hint text-sm">{matching.stale} jobs are still being matched. Reload to see them.</p>}
         {feed.rows.length === 0 ? (
@@ -301,5 +326,26 @@ function FoundRow({ f, source, back, profile }: { f: FoundJob; source?: JobSourc
         {source && <span className="hint text-xs">via {credit ? <a className="link" href={credit.siteUrl} target="_blank" rel="noopener noreferrer">{credit.site}</a> : sourceLabel(source)}</span>}
       </div>
     </li>
+  );
+}
+
+/**
+ * One quick filter: a chip that opens its choices, with Apply sending the whole form. Plain
+ * <details> elements sharing a name, so one opens at a time and it works before scripts load. On a
+ * phone the choices rise from the bottom of the screen, and tapping outside them closes it.
+ */
+function FilterChip({ label, value, children }: { label: string; value?: string; children: React.ReactNode }) {
+  return (
+    <details name="job-filter" className="filter-chip">
+      <summary className={value ? "chip chip-set" : "chip"}>
+        {value ? <><span className="sr-only">{label}: </span><span className="truncate max-w-[12rem]">{value}</span></> : label}
+        <Icon name="chevronDown" size={14} />
+      </summary>
+      <fieldset className="filter-panel">
+        <legend className="filter-panel-title">{label}</legend>
+        <div className="space-y-1">{children}</div>
+        <button className="btn btn-primary w-full justify-center mt-3">Apply</button>
+      </fieldset>
+    </details>
   );
 }

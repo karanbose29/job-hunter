@@ -18,7 +18,7 @@ export function ThemeSwitch() {
       {OPTIONS.map((o) => (
         <button key={o.theme} type="button" role="menuitemradio" aria-checked={theme === o.theme} aria-label={o.label} title={o.label}
           onClick={() => { applyTheme(o.theme); setTheme(o.theme); }}>
-          <Icon name={o.icon} />
+          <Icon name={o.icon} size={16} />
         </button>
       ))}
     </div>

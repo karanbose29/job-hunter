@@ -130,6 +130,44 @@ describe("B2 sources", () => {
     expect((await listFound(A, { source: s.id, show: "dismissed" })).rows).toEqual([]);
   });
 
+  it("filters found jobs by city, work mode, how new and company, together with search and paging", async () => {
+    const s = await addSource(A, { board: "lever:quick-filters", company: "Quick Co" });
+    await checkSource(A, s.id, serve(leverPostings(110, "qf")));
+    const ids = (await admin.from("found_jobs").select("id, external_id").eq("source_id", s.id)).data!;
+    const byExt = (n: number) => ids.find((r) => r.external_id === `qf-${n}`)!.id;
+    // qf-1 is remote in Bengaluru, qf-2 hybrid in Gurugram at another company, qf-3 found a week ago.
+    await admin.from("found_jobs").update({ workplace: "remote" }).eq("id", byExt(1));
+    await admin.from("found_jobs").update({ workplace: "hybrid", location: "Gurugram", company: "Other_Co%" }).eq("id", byExt(2));
+    await admin.from("found_jobs").update({ first_seen_at: new Date(Date.now() - 8 * 86_400_000).toISOString() }).eq("id", byExt(3));
+    // Every page, following the cursor with the same filter.
+    const all = async (f: Parameters<typeof listFound>[1]) => {
+      const rows = [];
+      for (let page = await listFound(A, { source: s.id, ...f }); ; page = await listFound(A, { source: s.id, ...f }, page.older!, "older")) {
+        rows.push(...page.rows);
+        if (!page.older) return rows;
+      }
+    };
+    const ext = async (f: Parameters<typeof listFound>[1]) => (await all(f)).map((r) => r.external_id).sort();
+
+    expect(await ext({ mode: "remote" })).toEqual(["qf-1"]);
+    expect(await ext({ city: ["Remote"], q: "qf 1" })).toEqual(["qf-1"]);
+    expect(await ext({ city: ["Delhi NCR"] })).toEqual(["qf-2"]);
+    expect(await ext({ city: ["Delhi NCR", "Remote"] })).toEqual(["qf-1", "qf-2"]);
+    expect(await ext({ company: "Other_Co%" })).toEqual(["qf-2"]);
+    expect(await ext({ company: "Other" })).toEqual([]);
+    expect((await ext({ days: 7 })).includes("qf-3")).toBe(false);
+    expect((await ext({ days: 7 })).length).toBe(109);
+    // Bengaluru is every odd posting: 55, over a page boundary, with the city kept on each page.
+    expect((await listFound(A, { source: s.id, city: ["Bangalore"] })).rows).toHaveLength(50);
+    const blr = await all({ city: ["Bangalore"] });
+    expect(blr).toHaveLength(55);
+    expect(blr.every((r) => r.location === "Bengaluru")).toBe(true);
+    const pune = await all({ city: ["Pune"], days: 7 }); // the even ones but qf-2, now in Gurugram
+    expect(pune).toHaveLength(54);
+    expect(pune.every((r) => r.location === "Pune")).toBe(true);
+    await removeSource(A, s.id);
+  });
+
   it("saves a posting as a Saved card with the full description, once", async () => {
     const s = await addSource(A, { board: "lever:save-test", company: "Save Co" });
     const board = leverPostings(2, "sv");

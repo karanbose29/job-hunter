@@ -8,6 +8,7 @@ import { UserError, isUuid, maybe, must, type Ctx } from "./types";
 import type { Application, Job } from "./applications";
 import { getApprovedProfile } from "./profile";
 import { MATCH_METHOD, matchPosting, rolesFor, titleHasRole, type Match, type MatchLevel } from "@/lib/fit/match";
+import { cityCondition, exactLike, type QuickFilters } from "@/lib/sources/job-filters";
 
 /** Job discovery from employers' public boards and job feeds. Off unless JOB_SOURCES_ENABLED=1. */
 export const sourcesEnabled = () => process.env.JOB_SOURCES_ENABLED === "1";
@@ -151,7 +152,7 @@ export async function checkSource(ctx: Ctx, sourceId: string, fetcher?: Fetcher)
   return rec.data as { added: number; gone: number; listed: number };
 }
 
-export type FeedFilter = { q?: string; /** A followed board's id, or "catalog" for Job Hunter's company list. */ source?: string; show?: "open" | "saved" | "dismissed" | "gone"; match?: MatchLevel | "fits" };
+export type FeedFilter = Partial<QuickFilters> & { q?: string; /** A followed board's id, or "catalog" for Job Hunter's company list. */ source?: string; show?: "open" | "saved" | "dismissed" | "gone"; match?: MatchLevel | "fits" };
 
 const MATCH_BATCH = 500;
 const MATCH_ROUNDS = 4;
@@ -195,6 +196,8 @@ export async function refreshMatches(ctx: Ctx, known?: Awaited<ReturnType<typeof
 export async function listFound(ctx: Ctx, filter: FeedFilter, cursor?: string, dir?: "older" | "newer") {
   const term = (filter.q ?? "").replace(/[^\p{L}\p{N} +#.&/-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
   const search = term ? ["title", "company", "location", "department"].map((c) => `${c}.ilike.${JSON.stringify(`%${term}%`)}`).join(",") : null;
+  const cities = cityCondition(filter.city ?? []);
+  const since = new Date(Date.now() - (filter.days ?? 0) * 86_400_000).toISOString();
   return keysetPage<FoundJob>("first_seen_at", FEED_PAGE, cursor, dir, ({ or, ascending, limit }) => {
     // With the catalog's full text, for the fit check on each card.
     let q = ctx.supabase.from("found_jobs").select("*, catalog_jobs(details)").eq("user_id", ctx.userId);
@@ -207,9 +210,13 @@ export async function listFound(ctx: Ctx, filter: FeedFilter, cursor?: string, d
     else if (filter.source && isUuid(filter.source)) q = q.eq("source_id", filter.source);
     if (filter.match === "fits") q = q.in("match_level", ["meets", "partly"]);
     else if (filter.match) q = q.eq("match_level", filter.match);
-    // One `or` parameter: the page boundary and the search must both hold.
-    if (or && search) q = q.or(`and(or(${or}),or(${search}))`);
-    else if (or || search) q = q.or((or ?? search)!);
+    if (filter.mode) q = q.eq("workplace", filter.mode);
+    if (filter.days) q = q.gte("first_seen_at", since);
+    if (filter.company) q = q.ilike("company", exactLike(filter.company));
+    // One `or` parameter: the page boundary, the search and the cities must all hold.
+    const groups = [or, search, cities].filter((g): g is string => Boolean(g));
+    if (groups.length > 1) q = q.or(`and(${groups.map((g) => `or(${g})`).join(",")})`);
+    else if (groups.length === 1) q = q.or(groups[0]);
     return q.order("first_seen_at", { ascending }).order("id", { ascending }).limit(limit);
   }, "found jobs");
 }

@@ -62,7 +62,7 @@ test("the account menu explains how to share jobs from other apps", async ({ pag
   await page.goto("/account");
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: "Your profile and account" }).click();
-  await page.getByRole("menuitem", { name: "Save jobs from other apps" }).click();
+  await page.getByRole("menuitem", { name: "Save jobs" }).click();
   await expect(page.getByRole("heading", { name: "Save jobs from other apps", level: 1 })).toBeVisible();
   await expect(page.getByText("Add to Home screen")).toBeVisible();
 });

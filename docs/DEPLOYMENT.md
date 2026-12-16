@@ -179,7 +179,7 @@ CV text is extracted in a worker thread (`src/lib/cv/parse-worker.mjs`, which lo
 
 ## Alert emails (B4)
 
-Built and off. The in-app Notify me page (`/alerts`) works without any of this. Steps 1, 3 (`CRON_SECRET` only) and 4 were done on 12 Dec 2026 for the board re-check. To send alert emails, what remains is step 2 and the rest of step 3 (`RESEND_API_KEY`, `APP_URL`, `ALERTS_EMAIL_ENABLED=1`), with the founder's approval, then a redeploy:
+Built and off. The in-app Job alerts page (`/alerts`) works without any of this. Steps 1, 3 (`CRON_SECRET` only) and 4 were done on 12 Dec 2026 for the board re-check. To send alert emails, what remains is step 2 and the rest of step 3 (`RESEND_API_KEY`, `APP_URL`, `ALERTS_EMAIL_ENABLED=1`), with the founder's approval, then a redeploy:
 
 1. **Database secret.** Generate a secret of at least 32 characters (for example `openssl rand -hex 32`). In the Supabase SQL editor run `insert into public.alert_cron_keys (key_hash) values (extensions.digest('<secret>', 'sha256'));`. The app holds no all-access database key; this secret unlocks only `claim_alert_digests` and `record_alert_delivery`.
 2. **Resend key.** Create a separate **sending-only** Resend API key for alerts (not the Supabase SMTP key).

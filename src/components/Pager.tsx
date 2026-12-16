@@ -12,7 +12,9 @@ export function Pager({ path, param, older, newer, current, label }: {
   const href = (cursor: string, dir: "older" | "newer") => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(current)) {
-      if (typeof v === "string" && k !== param && k !== `${param}_dir` && k !== "ok" && k !== "err") q.set(k, v);
+      if (k === param || k === `${param}_dir` || k === "ok" || k === "err") continue;
+      // A filter with several values (Jobs' cities) keeps them all.
+      for (const one of typeof v === "string" ? [v] : v ?? []) q.append(k, one);
     }
     q.set(param, cursor);
     q.set(`${param}_dir`, dir);

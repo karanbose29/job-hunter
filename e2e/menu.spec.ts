@@ -110,7 +110,7 @@ test("the menus link every page, on wide screens and on a phone", async ({ page 
   const button = nav.getByRole("button", { name: "Your profile and account" });
   // Jobs is linked only while job discovery is on (JOB_SOURCES_ENABLED=1; off in CI).
   const discoveryOn = (await page.request.get("/sources", { maxRedirects: 0 })).status() === 200;
-  const places = ["Hunt", "Referrals", ...(discoveryOn ? ["Jobs"] : []), "Track"];
+  const places = [...(discoveryOn ? ["Jobs"] : []), "Hunt", "Track", "Referrals"];
 
   for (const width of [1280, 375, 360]) {
     await test.step(`top bar at ${width}px`, async () => {
@@ -144,7 +144,7 @@ test("the menus link every page, on wide screens and on a phone", async ({ page 
 
   await test.step("the account menu holds the rest", async () => {
     const pages: [string, RegExp, string][] = [
-      ["Notify me", /\/alerts$/, "Notify me"],
+      ["Job alerts", /\/alerts$/, "Job alerts"],
       ["Saved answers", /\/answers$/, "Saved answers"],
       ["Closed jobs", /\/track\/closed$/, "Closed jobs"],
     ];
@@ -156,7 +156,7 @@ test("the menus link every page, on wide screens and on a phone", async ({ page 
     }
     // With no approved profile yet, the CV link goes to the profile page.
     await button.click();
-    await page.getByRole("menuitem", { name: "Download CV (Word)" }).click();
+    await page.getByRole("menuitem", { name: "Download CV" }).click();
     await expect(page).toHaveURL(/\/profile$/);
   });
 });
