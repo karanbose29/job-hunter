@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { PROVIDERS, isProvider } from "@/lib/auth-providers";
+import { NOT_INVITED_VIA_PROVIDER, refusedForInvite } from "@/lib/beta";
 
 // Landing page for the links in Supabase's emails (sign-up confirmation and password reset),
 // and the return from Google or LinkedIn sign-in (`via=<provider>`, with a PKCE `code`).
@@ -39,6 +40,10 @@ export async function GET(request: NextRequest) {
 
   const via = params.get("via");
   if (isProvider(via)) {
+    // The beta invite check refused a new account (supabase/migrations/20261225100000_beta_invites.sql).
+    if (refusedForInvite(params.get("error_description"))) {
+      return NextResponse.redirect(here(request, `/login?err=${encodeURIComponent(NOT_INVITED_VIA_PROVIDER)}`));
+    }
     const err = `Sign-in with ${PROVIDERS[via]} was cancelled or did not finish. Please try again, or use your email and password.`;
     return NextResponse.redirect(here(request, `/login?err=${encodeURIComponent(err)}`));
   }

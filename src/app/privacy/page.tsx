@@ -24,6 +24,7 @@ export default function PrivacyPage() {
         <li>If you connect your own AI key: the key itself, stored encrypted, and its last four characters so you can recognise it.</li>
         <li>Your alert settings, your email choices, and a log of CV upload attempts that we use to limit abuse.</li>
         <li>Your plan, when you last signed in, and which parts of Job Hunter you have used, such as whether you have added a CV or prepared an application.</li>
+        <li>If you joined with an invite: the invite code you used. If we invited your email address, we keep it on our invite list, with when we added it and when you joined. Deleting your account removes it from the list; if you never joined, email us and we remove it.</li>
       </ul>
 
       <h2>Where jobs come from</h2>

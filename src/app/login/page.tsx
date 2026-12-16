@@ -8,6 +8,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { createClient } from "@/lib/supabase/server";
 import { PROVIDERS, enabledProviders, isProvider } from "@/lib/auth-providers";
 import { afterSignIn } from "@/lib/share";
+import { inviteOnly, normaliseInviteCode } from "@/lib/beta";
 
 const creds = z.object({
   email: z.string().trim().email("Enter a valid email address."),
@@ -37,9 +38,14 @@ async function signUp(formData: FormData) {
   const supabase = await createClient();
   // Send the confirmation link back to this site; Supabase only accepts URLs on its redirect allow-list.
   const origin = (await headers()).get("origin");
+  // During the invite-only beta, Supabase's sign-up hook reads the code from the new user's metadata.
+  const code = normaliseInviteCode(formData.get("invite_code"));
   const { data, error } = await supabase.auth.signUp({
     ...parsed.data,
-    options: origin ? { emailRedirectTo: `${origin}/auth/confirm` } : undefined,
+    options: {
+      ...(origin ? { emailRedirectTo: `${origin}/auth/confirm` } : {}),
+      ...(code ? { data: { invite_code: code } } : {}),
+    },
   });
   if (error?.status === 429) {
     redirect(`/login?err=${encodeURIComponent("We just sent you an email. Please wait a minute before trying again.")}`);
@@ -70,6 +76,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const sp = await searchParams;
   const providers = await enabledProviders();
   const next = afterSignIn(sp.next);
+  const invite = await inviteOnly();
   return (
     <section className="mx-auto w-full max-w-[400px] sm:pt-6">
       <div className="card sm:p-6!">
@@ -79,6 +86,9 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           <Flash ok={sp.ok} err={sp.err} />
           {next && <p className="notice">Sign in to save the job you shared.</p>}
           {!next && sp.from === "preview" && <p className="notice">Create a free account to open these jobs. Then add your CV once more, and they appear in Jobs with new ones as they open.</p>}
+          {invite && (
+            <p className="notice">Job Hunter is invite-only for now. Already have an account? Sign in as usual. New here? Use the email you were invited with, or create an account below with your invite code.</p>
+          )}
           {providers.length > 0 && (
             <>
               <form action={signInWithProvider} className="space-y-2.5">
@@ -103,6 +113,13 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
               <input id="password" name="password" type="password" autoComplete="current-password" minLength={8} required className="input min-h-11" />
               <p className="hint mt-1">At least 8 characters.</p>
             </div>
+            {invite && (
+              <div>
+                <label htmlFor="invite_code" className="label">Invite code <span className="hint">(new accounts only)</span></label>
+                <input id="invite_code" name="invite_code" type="text" autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={40} className="input min-h-11 uppercase" />
+                <p className="hint mt-1">Leave it empty if your email was invited.</p>
+              </div>
+            )}
             <div className="space-y-2.5 pt-1">
               <SubmitButton formAction={signIn} className="btn btn-lg btn-primary w-full justify-center">Sign in</SubmitButton>
               <SubmitButton formAction={signUp} className="btn btn-lg w-full justify-center">Create account</SubmitButton>

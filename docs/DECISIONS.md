@@ -47,6 +47,12 @@
 - The LinkedIn app's Share sends only the link (`/jobs/view/<number>/`), with no title or company. Reading LinkedIn's page to get them was tried once (an honestly labelled preview request) and LinkedIn refused it (HTTP 429), so Job Hunter does not open shared pages, and will not disguise requests to get past such blocks.
 - Instead a bare link can be saved in one tap as "LinkedIn job <number>" with the company "Company not added yet" (`src/lib/unnamed.ts`). The job page, the Track card and the edit form then ask for the title and company.
 
+## Invite-only beta (16 Dec 2026)
+
+- Beta users join in controlled waves. While `beta_settings.invite_only` is on, Supabase Auth's "before user created" hook (`public.before_user_created`) creates an account only for an email on `beta_invites` or an email sign-up with a `beta_codes` code that has uses left. It runs in the database, so Google and LinkedIn sign-ups are checked too; they cannot carry a code, so they need an invited email. Existing accounts sign in as before, and accounts made from the Supabase dashboard skip the check.
+- Off by default, so deploying it changes nothing. On the hosted project the hook must be switched on in Authentication → Hooks after the migration is applied; then turn on `invite_only` and add a wave's emails or codes in the SQL editor (examples at the top of the migration).
+- The sign-in page shows the invite notice and code field only when `invite_only()` says so; if that check fails, it shows neither.
+
 ## Unresolved inputs
 
 - Hosting plan for commercial use (see above), and a separate database for preview deployments.
