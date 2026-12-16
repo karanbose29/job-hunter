@@ -1,0 +1,22 @@
+/**
+ * What /admin cannot show because production's database is behind the code: a migration that was
+ * not applied. Each part of the page reads its own database function; when one fails, or answers
+ * without a field the page needs, it is named here so the page can warn instead of showing blanks.
+ */
+export type AdminReads = {
+  accounts: { error: unknown; first: Record<string, unknown> | null };
+  summary: { error: unknown; data: unknown };
+  log: { error: unknown };
+  bank: { error: unknown };
+};
+
+export function missingDbChanges(r: AdminReads): string[] {
+  const out: string[] = [];
+  const summary = r.summary.data && typeof r.summary.data === "object" ? (r.summary.data as Record<string, unknown>) : null;
+  if (r.summary.error) out.push("the totals at the top");
+  else if (summary && !("paused" in summary)) out.push("the pause switch (admin controls)");
+  if (r.accounts.first && !("cv_used" in r.accounts.first && "cv_bonus" in r.accounts.first)) out.push("free CV build counts (admin controls)");
+  if (r.log.error) out.push("recent changes (admin controls)");
+  if (r.bank.error) out.push("role titles to review (role title bank)");
+  return out;
+}
