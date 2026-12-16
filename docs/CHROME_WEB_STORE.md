@@ -55,7 +55,7 @@ Raise `version` in `extension/manifest.json` before every new upload. The store 
 - **Promo video:** YouTube links only. Leave it empty, or upload a short screen recording to YouTube as Unlisted and paste that link.
 - **Official URL:** leave empty until job-hunter.tech is verified in Google Search Console with the publisher's Google account; then pick it from the list.
 - **Homepage URL:** https://job-hunter.tech
-- **Support URL:** https://job-hunter.tech/privacy (it has the contact email) until there is a help page.
+- **Support URL:** https://job-hunter.tech until there is a help page.
 - **Mature content:** off.
 
 ## 4. Privacy practices tab
