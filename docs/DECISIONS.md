@@ -87,6 +87,13 @@
 - No new key is added by this change. Adding `HOSTED_OPENAI_API_KEY`, `HOSTED_ANTHROPIC_API_KEY` or `HOSTED_OPENROUTER_API_KEY` is the founder's decision to pay that provider, with a spending limit set first. OpenRouter must be set to skip providers that train on data, as the privacy notice says.
 - Gemini's thinking setting is sent only to Gemini. The shared and per-person limits count runs, not tokens, so they apply unchanged on every provider.
 
+## Admin console for thousands of accounts (17 Dec 2026)
+
+- /admin is a full-width page with tabs (Users, Recent changes, Role titles, Bin), a table of 25, 50 or 100 people per page, filters and sort kept in the page link, and a slide-over panel per person (`?user=`). Chosen over expanding rows and a split view because it keeps every column and handles thousands of people.
+- Filters: search, batch, join link, location, experience band, target role and activity. Location, experience and target role come only from the latest approved profile and preferences, as the candidate wrote them; Bengaluru and Bangalore stay separate. Company, function, industry and age are not shown: they are not recorded, and guessing them from CVs would be wrong and, for age, sensitive. The privacy notice says what admins can see.
+- A batch label (Wave 1 ...) is set only by admins and never shown to candidates. It is separate from the join link, which records where someone signed up.
+- Bulk changes (runs, CV builds, batch) always ask first; above 50 people the admin types the number. The database refuses if the number no longer matches. Each bulk change is one line in Recent changes, with one line per person shown in their panel. The per-person limits still apply. There is no bulk Move to bin: removing stays one person at a time.
+
 ## Unresolved inputs
 
 - Hosting plan for commercial use (see above), and a separate database for preview deployments.
