@@ -2,10 +2,12 @@ import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import Link from "next/link";
 import { AccountMenu } from "@/components/AccountMenu";
+import { HostedAi } from "@/components/HostedAi";
 import { InstallBar } from "@/components/InstallBar";
 import { Logo } from "@/components/Logo";
 import { SignInLink } from "@/components/SignInLink";
 import { MainNav } from "@/components/MainNav";
+import { hostedCopy, hostedEngine } from "@/lib/ai/hosted";
 import { INSTALL_SCRIPT } from "@/lib/install-script";
 import { sourcesEnabled } from "@/lib/services/sources";
 import { createClient } from "@/lib/supabase/server";
@@ -42,6 +44,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const deleting = data.user ? (await supabase.from("account_deletions").select("user_id").eq("user_id", data.user.id).maybeSingle()).data !== null : false;
   // Signed-out pages share the landing page's width; inside, the bar runs the full width of the screen.
   const width = signedIn ? "max-w-6xl" : "max-w-[1240px]";
+  const ai = hostedCopy(await hostedEngine());
   return (
     // The theme script sets data-theme on <html> before React starts, so the two may differ here.
     <html lang="en" className={`${inter.variable} h-full antialiased`} suppressHydrationWarning>
@@ -64,7 +67,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
               Your account deletion has not finished, so nothing new is saved. <Link href="/account" className="link">Finish deleting it</Link>.
             </p>
           )}
-          {children}
+          <HostedAi copy={ai}>{children}</HostedAi>
         </main>
         <footer className="border-t border-border">
           <div className={`mx-auto w-full ${width} px-4 py-3 sm:py-5 text-xs leading-relaxed text-muted flex flex-wrap gap-x-6 gap-y-1`}>

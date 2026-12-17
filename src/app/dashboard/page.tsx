@@ -33,7 +33,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   const c = { supabase, userId: user.id };
   const byok = byokEnabled();
   const [{ approved: profile, draft }, board, tasks, pending, connections, ownQuota, hostedQuota] = await Promise.all([
-    getProfileState(c), listBoard(c), openTasks(c), listAwaitingConfirmation(c), byok ? listAiConnections(c) : [], getAgentQuota(c), hostedEnabled() ? getHostedQuota(c) : null,
+    getProfileState(c), listBoard(c), openTasks(c), listAwaitingConfirmation(c), byok ? listAiConnections(c) : [], getAgentQuota(c), hostedEnabled().then((on) => (on ? getHostedQuota(c) : null)),
   ]);
   const active = board.columns.reduce((n, x) => n + x.total, 0);
   if (!profile && !draft && active + board.closedTotal === 0) redirect("/profile");

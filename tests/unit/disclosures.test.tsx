@@ -11,8 +11,8 @@ import { PROVIDERS, PROVIDER_INFO } from "@/lib/ai/providers";
 import { CHANNELS } from "@/lib/sources/channels";
 
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
-const privacy = text(renderToStaticMarkup(<PrivacyPage />));
-const terms = text(renderToStaticMarkup(<TermsPage />));
+const privacy = text(renderToStaticMarkup(await PrivacyPage()));
+const terms = text(renderToStaticMarkup(await TermsPage()));
 
 describe("the privacy notice", () => {
   it("names every AI provider a key can be connected for, and when anything is sent", () => {
@@ -63,7 +63,7 @@ describe("emails, offers and recordings", () => {
     expect(privacy).toContain("The only cookies keep you signed in.");
     process.env.NEXT_PUBLIC_POSTHOG_KEY = "phc_test";
     try {
-      const on = text(renderToStaticMarkup(<PrivacyPage />));
+      const on = text(renderToStaticMarkup(await PrivacyPage()));
       expect(on).toContain("we hide everything you type");
       expect(on).toContain("PostHog stores an identifier in your browser");
       expect(on).not.toContain("The only cookies keep you signed in.");

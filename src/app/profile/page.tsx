@@ -10,7 +10,7 @@ import { rolesFor } from "@/lib/fit/match";
 import { LookingFor } from "@/components/profile/LookingFor";
 import { EducationView, ExperienceView, SectionHead } from "@/components/profile/ProfileView";
 import { ImproveCv } from "@/components/profile/ImproveCv";
-import { hostedEnabled } from "@/lib/ai/hosted";
+import { hostedCopy, hostedEnabled } from "@/lib/ai/hosted";
 import { engineName } from "@/lib/ai/providers";
 import { requireUser } from "@/lib/auth";
 import { sectionOf } from "@/lib/profile-display";
@@ -69,7 +69,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
     const d = approved.data;
     const c = { supabase, userId: user.id };
     const roles = rolesFor(approved.preferences, d);
-    const [engine, postings, hosted] = await Promise.all([currentEngine(c), matchedPostings(c), hostedEnabled() ? getHostedQuota(c) : null]);
+    const [engine, postings, hosted] = await Promise.all([currentEngine(c), matchedPostings(c), hostedEnabled().then((on) => (on ? getHostedQuota(c) : null))]);
     const of = (s: ReturnType<typeof sectionOf>) => d.facts.filter((f) => sectionOf(f.kind) === s);
     return (
       <section className="profile-page" aria-label="Your profile">
@@ -78,7 +78,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
           <div className="min-w-0 grid gap-4 content-start">
           <ImproveCv
             keywords={missingKeywords(d, postings, `${roles} ${d.headline}`)} current={currentRole(d)} target={roles.slice(0, 200)}
-            ai={engine && { name: `${engine.kind === "hosted" ? "Job Hunter's AI" : "your own AI key"} (${engine.kind === "hosted" ? "Google's Gemini" : engineName(engine.provider, engine.model)})`, hosted: engine.kind === "hosted" }}
+            ai={engine && { name: `${engine.kind === "hosted" ? "Job Hunter's AI" : "your own AI key"} (${engine.kind === "hosted" ? hostedCopy(engine).name : engineName(engine.provider, engine.model)})`, hosted: engine.kind === "hosted" }}
             ask={!hosted?.agreed}
           />
           <MoreRoles titles={moreRoles}><LookingFor prefs={approved.preferences} findJobs={sourcesEnabled()} /></MoreRoles>

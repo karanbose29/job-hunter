@@ -37,7 +37,7 @@ function inRollback(body: (secret: string, id: string) => string): string[] {
     delete from public.hosted_ai_days where day = current_date;
     insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, raw_app_meta_data, created_at, updated_at)
       values ('${id}', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ctl-${id}@example.test', '{}', '{"provider":"email"}', now(), now());
-    update public.accounts set hosted_ai_agreed_at = now() where user_id = '${id}';
+    update public.accounts set hosted_ai_agreed_at = now(), hosted_ai_agreed_providers = array['gemini'] where user_id = '${id}';
     ${body(secret, id)}
     rollback;` }).toString());
 }

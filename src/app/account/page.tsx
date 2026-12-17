@@ -9,7 +9,7 @@ import { UserError } from "@/lib/services/types";
 import { AiKeyForm } from "@/components/AiKeyForm";
 import { PROVIDER_INFO } from "@/lib/ai/providers";
 import { byokEnabled, listAiConnections } from "@/lib/services/ai-connections";
-import { hostedEnabled } from "@/lib/ai/hosted";
+import { hostedCopy, hostedEnabled, hostedEngine } from "@/lib/ai/hosted";
 import { getHostedQuota } from "@/lib/services/hunt";
 import { disconnectAiKeyAction, hostedAiAction } from "./ai-actions";
 import { getEmailChoices, saveEmailChoices } from "@/lib/services/email-choices";
@@ -45,8 +45,10 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
   const { supabase, user } = await requireUser();
   const ctx = { supabase, userId: user.id };
   const byok = byokEnabled();
+  const [hostedOn, engine] = await Promise.all([hostedEnabled(), hostedEngine()]);
+  const ai = hostedCopy(engine);
   const [account, deletion, connections, hosted, emails] = await Promise.all([
-    getAccount(ctx), getDeletionState(ctx), byok ? listAiConnections(ctx) : Promise.resolve([]), hostedEnabled() ? getHostedQuota(ctx) : null, getEmailChoices(ctx),
+    getAccount(ctx), getDeletionState(ctx), byok ? listAiConnections(ctx) : Promise.resolve([]), hostedOn ? getHostedQuota(ctx, new Date(), engine.provider) : null, getEmailChoices(ctx),
   ]);
   const ends = trialEndsAt(account?.trial_started_at ?? null);
   const fmt = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
@@ -72,7 +74,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
             Drafts your CV wording and cover notes on the Hunt page, with nothing to set up. You have {hosted.remaining} of {hosted.cap} free runs left this month.
           </p>
           <p className="hint">
-            It sends your approved profile facts, headline, skills and years of experience, any new screening questions, and the job&apos;s details to Google&apos;s Gemini, only when you press Prepare. Your one free CV build sends what you enter there, only when you press Build.
+            It sends your approved profile facts, headline, skills and years of experience, any new screening questions, and the job&apos;s details to {ai.name}, only when you press Prepare. Your one free CV build sends what you enter there, only when you press Build.
             See the <Link href="/privacy#job-hunter-ai" className="link">privacy notice</Link>.
           </p>
           <input type="hidden" name="on" value={hosted.agreed ? "0" : "1"} />

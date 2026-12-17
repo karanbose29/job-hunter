@@ -4,7 +4,7 @@ import { BoardShot } from "@/components/BoardShot";
 import { Flash } from "@/components/Flash";
 import { Icon } from "@/components/Icon";
 import { MatchPreview } from "@/components/MatchPreview";
-import { hostedEnabled } from "@/lib/ai/hosted";
+import { hostedCopy, hostedEnabled, hostedEngine } from "@/lib/ai/hosted";
 import { byokEnabled } from "@/lib/services/ai-connections";
 import { sourcesEnabled } from "@/lib/services/sources";
 import { createClient } from "@/lib/supabase/server";
@@ -16,7 +16,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   if (data.user) redirect("/dashboard");
   // The page describes what works in this deployment: drafts by Job Hunter's AI, else on the
   // candidate's own key, else copying prepared requests into the AI app they already use.
-  const hosted = hostedEnabled();
+  const [hosted, engine] = await Promise.all([hostedEnabled(), hostedEngine()]);
+  const ai = hostedCopy(engine);
   const byok = byokEnabled();
   const agentReady = hosted || byok;
   const intro = (
@@ -48,7 +49,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         {hosted ? (
           <ul className="list-disc pl-5 space-y-1">
             <li>Press Prepare on a job and Job Hunter&apos;s AI drafts your CV wording and a cover note. There is nothing to set up, and 5 applications a month are free.</li>
-            <li>It uses only the facts you approved, and we flag anything your CV does not support. It runs on Google&apos;s Gemini, and only after you agree.</li>
+            <li>It uses only the facts you approved, and we flag anything your CV does not support. It runs on {ai.name}, and only after you agree.</li>
             <li>You read and approve each draft, then apply on the employer&apos;s own site.{byok && " You can also use your own AI app or key."}</li>
           </ul>
         ) : byok ? (

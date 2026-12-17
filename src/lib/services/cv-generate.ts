@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ByokConfigurationError, ByokProviderError, runByokCompletion, runHostedCompletion } from "@/lib/ai/byok-router";
-import { HOSTED, hostedEnabled, hostedEngineName } from "@/lib/ai/hosted";
+import { HOSTED, HOSTED_DEFAULT, hostedCopy, hostedEnabled, hostedEngine, hostedEngineName, type HostedCopy, type HostedEngine } from "@/lib/ai/hosted";
 import { engineName, type Provider } from "@/lib/ai/providers";
 import { buildCvPrompt, CV_SYSTEM_PROMPT, cvFromReply, parseCvReply, sourcesOf, type CvReply, type Sources } from "@/lib/cv/generate";
 import { intakeSchema, type Intake } from "@/lib/cv/intake";
@@ -11,7 +11,7 @@ import { roleName } from "@/lib/preference-values";
 import { preferencesSchema } from "@/lib/profile";
 import { anonClient } from "@/lib/supabase/anon";
 import { byokEnabled, listAiConnections } from "./ai-connections";
-import { ConsentNeededError, cronSecret, HuntUpstreamError, markKeyInvalidDb, pickConnection, setHostedAgreed } from "./hunt";
+import { agreedTo, ConsentNeededError, cronSecret, HuntUpstreamError, markKeyInvalidDb, pickConnection, setHostedAgreed } from "./hunt";
 import { getProfileState, storeCv, writeDraft } from "./profile";
 import { UserError, type Ctx } from "./types";
 
@@ -43,6 +43,8 @@ export type CvBuildState = {
   /** Free builds this account gets: FREE_CV_BUILDS plus any extra from /admin. */
   allowed: number;
   agreed: boolean;
+  /** Who Job Hunter's AI is now, in the words the page uses. */
+  hostedAs: HostedCopy;
   /** The candidate's own usable AI key, by name. */
   ownEngine: string | null;
   hasDraft: boolean;
@@ -51,7 +53,8 @@ export type CvBuildState = {
 
 type Db = { anon?: SupabaseClient; cronSecret?: string };
 export type CvDeps = Db & {
-  hosted?: () => boolean;
+  hosted?: () => boolean | Promise<boolean>;
+  hostedEngine?: () => Promise<HostedEngine>;
   enabled?: () => boolean;
   consume?: (userId: string) => Promise<"free" | "used" | "busy">;
   release?: (userId: string) => Promise<void>;
@@ -102,6 +105,7 @@ async function saveDb(ctx: Ctx, intake: Intake, src: Sources, reply: CvReply) {
 function withDefaults(deps: CvDeps) {
   return {
     hosted: deps.hosted ?? hostedEnabled,
+    hostedEngine: deps.hostedEngine ?? hostedEngine,
     enabled: deps.enabled ?? byokEnabled,
     consume: deps.consume ?? ((u: string) => consumeDb(u, deps)),
     release: deps.release ?? ((u: string) => releaseDb(u, deps)),
@@ -143,12 +147,14 @@ export async function buildCv(ctx: Ctx, input: { intake: unknown; route?: BuildR
   if (route === "app") return handoff("chosen");
 
   let why: HandoffReason = route === "own" ? "chosen" : "off";
-  if (route === "auto" && d.hosted()) {
+  if (route === "auto" && await d.hosted()) {
     if (input.agree) await d.setAgreed(ctx, true);
+    // Read before the build is taken: consume_free_cv_build checks consent against the same setting.
+    const engine = await d.hostedEngine();
     const free = await d.consume(ctx.userId);
     if (free === "free") {
       try {
-        const reply = await d.completeHosted({ ...prompts, thinkingLevel: HOSTED.cvThinkingLevel });
+        const reply = await d.completeHosted({ ...prompts, engine, thinkingLevel: HOSTED.cvThinkingLevel });
         await d.save(ctx, intake, src, usable(reply.raw));
       } catch (e) {
         await d.release(ctx.userId);
@@ -161,7 +167,7 @@ export async function buildCv(ctx: Ctx, input: { intake: unknown; route?: BuildR
         if (e instanceof HuntUpstreamError) throw new HuntUpstreamError(e.message, e.kind, true);
         throw e;
       }
-      return { status: "built", by: "hosted", engine: hostedEngineName };
+      return { status: "built", by: "hosted", engine: hostedEngineName(engine) };
     }
     why = free;
   }
@@ -173,7 +179,7 @@ export async function buildCv(ctx: Ctx, input: { intake: unknown; route?: BuildR
       userId: ctx.userId, provider: own.provider, model: own.default_model, ...prompts,
       // A whole CV is a longer reply than a job's drafts, so it gets longer than the usual 25 seconds.
       timeoutMs: 60_000,
-      ...(own.provider === "gemini" && own.default_model === HOSTED.model ? { thinkingLevel: HOSTED.cvThinkingLevel } : {}),
+      ...(own.provider === "gemini" && own.default_model === HOSTED_DEFAULT.model ? { thinkingLevel: HOSTED.cvThinkingLevel } : {}),
     }, { anon: deps.anon, cronSecret: deps.cronSecret });
     await d.save(ctx, intake, src, usable(reply.raw));
   } catch (e) {
@@ -218,18 +224,21 @@ export async function lastCvText(ctx: Ctx): Promise<string | null> {
 
 /** What the page needs to say which AI will write the CV, and whether the free build is left. */
 export async function getCvBuildState(ctx: Ctx): Promise<CvBuildState> {
-  const [account, connections, profile] = await Promise.all([
-    ctx.supabase.from("accounts").select("free_cv_builds_used, free_cv_build_bonus, hosted_ai_agreed_at").eq("user_id", ctx.userId).maybeSingle(),
+  const [account, connections, profile, engine, hosted] = await Promise.all([
+    ctx.supabase.from("accounts").select("free_cv_builds_used, free_cv_build_bonus, hosted_ai_agreed_at, hosted_ai_agreed_providers").eq("user_id", ctx.userId).maybeSingle(),
     byokEnabled() ? listAiConnections(ctx) : [],
     getProfileState(ctx),
+    hostedEngine(),
+    hostedEnabled(),
   ]);
   if (account.error) throw new Error("load CV builds: " + account.error.message);
   const own = pickConnection(connections);
   return {
-    hosted: hostedEnabled(),
+    hosted,
     used: account.data?.free_cv_builds_used ?? 0,
     allowed: FREE_CV_BUILDS + (account.data?.free_cv_build_bonus ?? 0),
-    agreed: !!account.data?.hosted_ai_agreed_at,
+    agreed: agreedTo(account.data, engine.provider),
+    hostedAs: hostedCopy(engine),
     ownEngine: own ? engineName(own.provider, own.default_model) : null,
     hasDraft: !!profile.draft,
     fullName: (profile.draft ?? profile.approved)?.data.full_name ?? "",

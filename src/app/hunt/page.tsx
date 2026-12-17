@@ -44,7 +44,7 @@ export default async function HuntPage({ searchParams }: PageProps<"/hunt">) {
   const byok = byokEnabled();
 
   const [{ approved: profile, draft }, ready, tracked, ownQuota, connections, hostedQuota] = await Promise.all([
-    getProfileState(c), listReady(c), countApplications(c), getAgentQuota(c), byok ? listAiConnections(c) : [], hostedEnabled() ? getHostedQuota(c) : null,
+    getProfileState(c), listReady(c), countApplications(c), getAgentQuota(c), byok ? listAiConnections(c) : [], hostedEnabled().then((on) => (on ? getHostedQuota(c) : null)),
   ]);
   if (!profile && !draft && tracked === 0) redirect("/profile");
   if (profile && sourcesEnabled() && view === "matches") await freshen(c, profile);
