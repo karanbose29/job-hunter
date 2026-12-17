@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildHandoffPackage, normText, sameWording, tenseRules, type HandoffRequest, type ImportedResult } from "@/lib/ai/handoff";
 import { ByokConfigurationError, ByokProviderError, runByokCompletion, runHostedCompletion, type ByokCompletion } from "@/lib/ai/byok-router";
+import type { AiKind } from "@/lib/ai/hosted-usage";
 import { HOSTED_DEFAULT, hostedEnabled, hostedEngine, readEngine, type HostedEngine } from "@/lib/ai/hosted";
 import type { Provider } from "@/lib/ai/providers";
 import { extractRequirements } from "@/lib/fit/assess";
@@ -373,7 +374,8 @@ type Prompts = { systemPrompt: string; userPrompt: string; maxTokens?: number; n
  * Count a run, then do `work` with the provider. The run is handed back if any of it fails, and a
  * provider failure becomes a HuntUpstreamError that is safe to show.
  */
-export async function countedRun<T>(ctx: Ctx, engine: Engine, cost: number, deps: HuntDeps, work: (complete: (p: Prompts) => Promise<ByokCompletion>) => Promise<T>): Promise<{ claim: HostedClaim; value: T }> {
+export async function countedRun<T>(ctx: Ctx, engine: Engine, cost: number, deps: HuntDeps, work: (complete: (p: Prompts) => Promise<ByokCompletion>) => Promise<T>,
+  kind: AiKind = cost === FULL_RUN ? "prepare" : "adapt"): Promise<{ claim: HostedClaim; value: T }> {
   const d = withDefaults(deps);
   const hosted = engine.kind === "hosted";
   const claim: HostedClaim = hosted ? await d.claimHosted(ctx.userId, cost) : await d.claimRun(ctx.userId, cost);
@@ -391,7 +393,7 @@ export async function countedRun<T>(ctx: Ctx, engine: Engine, cost: number, deps
   try {
     // The claim names the provider it checked consent for; a switch on /admin since then does not change it.
     const as = readEngine(claim) ?? { provider: engine.provider, model: engine.model };
-    const value = await work((prompts) => (hosted ? d.completeHosted({ ...prompts, engine: as })
+    const value = await work((prompts) => (hosted ? d.completeHosted({ ...prompts, engine: as, meter: { kind, units: cost } })
       : d.complete({ userId: ctx.userId, provider: engine.provider, model: engine.model, ...prompts }, { anon: deps.anon, cronSecret: deps.cronSecret })));
     return { claim, value };
   } catch (e) {

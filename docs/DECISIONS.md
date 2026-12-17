@@ -95,6 +95,14 @@
 - Bulk changes (runs, CV builds, batch) always ask first; above 50 people the admin types the number. The database refuses if the number no longer matches. Each bulk change is one line in Recent changes, with one line per person shown in their panel. The per-person limits still apply. Move to bin can be bulk too (Karan, 17 Dec 2026), with a guard: ticked people only, never "everyone matching"; at most 50 at a time; a reason is required and the number is always typed. Each person goes through the single-person checks, so the admin and other admins are skipped, and everyone stays restorable for 30 days. The terms now say we may close accounts that break them.
 - Batches are shown as folders (Karan, 17 Dec 2026): one folder per person, admin-only, stored as `accounts.admin_batch`. A folder list above the table filters by folder; Move to folder in the bulk bar and the panel takes an existing name or a new one, which creates the folder. Rename and delete move everyone in the folder at once, only if its count still matches; deleting puts them in No folder. A folder exists while someone is in it, so there are no empty folders and no new table. Folder names should stay neutral (Wave 1, WhatsApp group A), never a judgement about the person.
 
+## AI use and prepaid spend on /admin (17 Dec 2026)
+
+- Each call on Job Hunter's AI is recorded with its action, provider, model, tokens, run units and whether it worked, with no user id (Karan: totals only). Before this, only a daily count existed, so tokens and cost start from the day it ships.
+- Prices are entered on /admin per model (US$ per million tokens), not kept in code, because they change. Calls on a model with no price are counted and flagged, never priced as zero.
+- The prepaid budget (US$20 to start) and the day it started are set on /admin; remaining = budget minus estimated spend since that day. Top-ups mean changing both.
+- The summary is its own "AI use" tab, so the people table stays at the top of /admin; the top line gives "about $X left of $Y".
+- The cost is an estimate (no cached-input discounts; the model asked for, not a dated version). The provider's own spending limit stays the real stop.
+
 ## Unresolved inputs
 
 - Hosting plan for commercial use (see above), and a separate database for preview deployments.

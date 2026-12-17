@@ -47,7 +47,7 @@ const answer = (question: string, confidence: SavedAnswer["confidence"], text = 
 /** A reply carrying the sample suggestions and cover letter plus drafted answers. */
 function reply(answers: { question: string; answer: string; fact_ids?: string[] }[] = []) {
   const raw = JSON.stringify({ ...JSON.parse(SAMPLE), answers });
-  return { provider: "gemini" as const, model: "gemini-served", raw, parsed: parseImportedResult(raw) };
+  return { provider: "gemini" as const, model: "gemini-served", raw, parsed: parseImportedResult(raw), usage: null };
 }
 
 /** Stand-ins for everything the worker touches, each recording its calls. */
@@ -351,7 +351,7 @@ const adaptReply = (over: object = {}) => {
     suggestions: [{ original: "B2", proposed: "Cut onboarding time for merchants from 9 days to 4 days", fact_ids: ["F1"], reason: "Names the new focus" }],
     cover_letter: { text: "Acme Pay needs faster onboarding. I cut it from 9 days to 4.", fact_ids: ["F1"] }, ...over,
   });
-  return { provider: "gemini" as const, model: "gemini-served", raw, parsed: parseImportedResult(raw) };
+  return { provider: "gemini" as const, model: "gemini-served", raw, parsed: parseImportedResult(raw), usage: null };
 };
 const adapt = (over: Parameters<typeof deps>[0] = {}, donor: Donor | null = donorOf()) =>
   deps({ loadDonor: vi.fn(async () => donor), complete: vi.fn(async () => adaptReply()), ...over });

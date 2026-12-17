@@ -9,6 +9,8 @@ import { hostedEngineName, hostedKeyFor, HOSTED_KEY_ENV } from "@/lib/ai/hosted"
 import { parseEngineChoice } from "@/lib/admin-engine";
 import { adjustedMessage, MAX_CV, MAX_RUNS, parseAmount, type Adjusted } from "@/lib/admin-credits";
 import { BATCH_RE, BIN_MAX, bulkResult, readView, TYPE_ABOVE } from "@/lib/admin-people";
+import { parsePrice, usd } from "@/lib/admin-usage";
+import { isProvider } from "@/lib/ai/providers";
 import { requireAdmin } from "@/lib/services/admin-auth";
 import { UserError } from "@/lib/services/types";
 import { tidyRole } from "@/lib/preference-values";
@@ -305,5 +307,32 @@ export async function bulkBinAction(formData: FormData) {
     const rest = [...skipped].map(([why, k]) => `${k} ${why === "you" ? "(you)" : why}`).join(", ");
     if (moved === 0) throw new UserError(`No one was moved to the bin. Skipped: ${rest}.`);
     text = `Moved ${moved} ${moved === 1 ? "person" : "people"} to the bin. They cannot sign in, and are deleted in 30 days unless you restore them.${rest ? ` Skipped: ${rest}.` : ""}`;
+  });
+}
+
+/** Set or clear the price of one model, in US$ per million tokens, for /admin's cost estimate. */
+export async function setAiPriceAction(formData: FormData) {
+  const { supabase } = await requireAdmin();
+  const [provider, model] = String(formData.get("model") ?? "").split(" ");
+  const pin = parsePrice(formData.get("in")), pout = parsePrice(formData.get("out"));
+  await runAction("/admin?tab=ai", pin === null && pout === null ? "Price cleared." : "Price saved. The costs now use it.", async () => {
+    if (!isProvider(provider) || !model) throw new Error("bad model");
+    if (pin === "bad" || pout === "bad") throw new UserError("Enter each price as US$ per million tokens, such as 0.10, from 0 to 1,000.");
+    if ((pin === null) !== (pout === null)) throw new UserError("Enter both prices, input and output, or clear both.");
+    const { error } = await supabase.rpc("admin_set_ai_price", { p_provider: provider, p_model: model, p_in: pin, p_out: pout });
+    if (error) throw new Error(error.message);
+  });
+}
+
+/** The prepaid budget and the day it started, for "left of $20". */
+export async function setAiBudgetAction(formData: FormData) {
+  const { supabase } = await requireAdmin();
+  const amount = parsePrice(formData.get("amount"));
+  const since = String(formData.get("since") ?? "");
+  await runAction("/admin?tab=ai", () => `Budget set to ${usd(typeof amount === "number" ? amount : 0)} from ${since}.`, async () => {
+    if (amount === null || amount === "bad") throw new UserError("Enter the budget in US$, such as 20.");
+    if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(since)) throw new UserError("Pick the day the budget started.");
+    const { error } = await supabase.rpc("admin_set_ai_budget", { p_amount: amount, p_since: since });
+    if (error) throw /bad start date/.test(error.message) ? new UserError("Pick a start day this year, not in the future.") : new Error(error.message);
   });
 }

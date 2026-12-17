@@ -33,6 +33,15 @@ export function describeLog(r: LogRow): string {
       const label = typeof d.batch === "string" ? d.batch : "";
       return (label ? `Moved ${people(r.amount)} to folder "${label}"` : `Took ${people(r.amount)} out of their folder`) + filterNote(d);
     }
+    case "ai_price": {
+      const [provider, model, pin, pout] = (r.detail ?? "").split(" ");
+      const name = engineLabel(`${provider} ${model}`);
+      return pin ? `Set the price of ${name} to $${pin} in and $${pout} out per million tokens` : `Cleared the price of ${name}`;
+    }
+    case "ai_budget": {
+      const [amount, since] = (r.detail ?? "").split(" ");
+      return `Set the AI budget to $${amount} from ${since}`;
+    }
     default: return r.action;
   }
 }

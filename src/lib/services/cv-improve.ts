@@ -501,7 +501,7 @@ export async function previewImprovement(ctx: Ctx, raw: unknown, useAi: boolean,
         const parsed = parseReply(res.raw);
         if (!parsed) throw new HuntUpstreamError("The AI's reply could not be used. Try again, or continue with your own words.", "bad_response", engine.kind === "hosted");
         return parsed;
-      });
+      }, "cv_improve");
       reply = run.value;
       reworded = true;
     } catch (e) {

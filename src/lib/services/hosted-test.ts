@@ -21,7 +21,7 @@ export async function testHostedEngine(engine: HostedEngine, deps: { complete?: 
   const start = Date.now();
   const seconds = () => Math.round((Date.now() - start) / 100) / 10;
   try {
-    const reply = await (deps.complete ?? runHostedCompletion)({ systemPrompt: HUNT_SYSTEM_PROMPT, userPrompt: buildHuntPrompt(req, c.unanswerable ?? []), engine });
+    const reply = await (deps.complete ?? runHostedCompletion)({ systemPrompt: HUNT_SYSTEM_PROMPT, userPrompt: buildHuntPrompt(req, c.unanswerable ?? []), engine, meter: { kind: "test", units: 0 } });
     if (!reply.parsed.ok) return { ok: false, seconds: seconds(), error: "The reply was not in the form Job Hunter reads." };
     const score = scoreDraft(c, draftsFromReply(reply.parsed.value, req), reply.parsed.value.answers);
     return { ok: true, seconds: seconds(), lines: score.lines, problems: score.problems };

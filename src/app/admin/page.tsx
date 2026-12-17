@@ -4,6 +4,8 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { AutoSubmitSelect } from "@/components/admin/AutoSubmit";
 import { PanelShell } from "@/components/admin/PanelShell";
 import { PeopleTable } from "@/components/admin/PeopleTable";
+import { AiUse } from "@/components/admin/AiUse";
+import { budgetLeft, readUsageSummary, usd } from "@/lib/admin-usage";
 import { cvBuildLine, describeLog, runsUsed, type LogRow } from "@/lib/admin-log";
 import { missingDbChanges } from "@/lib/admin-health";
 import { engineOptions } from "@/lib/admin-engine";
@@ -25,7 +27,7 @@ import {
 export const metadata = { title: "Admin · Job Hunter" };
 
 type Summary = { accounts: number; with_credits: number; calls_today: number; calls_month: number; paused: boolean; binned?: number };
-const TABS = { users: "Users", log: "Recent changes", titles: "Role titles", bin: "Bin" } as const;
+const TABS = { users: "Users", ai: "AI use", log: "Recent changes", titles: "Role titles", bin: "Bin" } as const;
 type Tab = keyof typeof TABS;
 const whenTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
@@ -42,6 +44,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   // Accounts whose 30 days in the bin are up are deleted first, so everything below is current.
   const firstBin = await supabase.rpc("admin_list_bin");
   const purged = firstBin.error ? { done: 0, failed: 0 } : await purgeDue(me, (firstBin.data ?? []) as BinRow[]);
+  const usageCall = supabase.rpc("admin_ai_usage");
   const [{ data: summary, error: summaryError }, { data: logRows, error: logError }, { data: bankRows, error: bankError }, { data: binRows, error: binError }, { data: engineRow, error: engineError }, people, facets, person] = await Promise.all([
     supabase.rpc("admin_summary"),
     supabase.rpc("admin_list_log", { p_limit: tab === "log" ? 200 : 1 }),
@@ -52,6 +55,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
     tab === "users" ? peopleFacets(supabase) : Promise.resolve({ batches: [], sources: [], locations: [], roles: [] }),
     openId ? personDetail(supabase, openId).catch(() => null) : Promise.resolve(null),
   ]);
+  const { data: usageRaw, error: usageError } = await usageCall;
   const s = (summary ?? { accounts: 0, with_credits: 0, calls_today: 0, calls_month: 0, paused: false }) as Summary;
   const log = (logRows ?? []) as LogRow[];
   const bank = splitBank((bankRows ?? []) as BankRow[]);
@@ -64,12 +68,15 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
     bin: { error: binError },
     engine: { error: engineError },
     people: { error: people.error },
+    usage: { error: usageError },
   });
   if (missing.length) console.error("admin: database is behind the code", { missing });
   const engine = readEngine(engineRow);
   const keys = hostedKeysSet();
   const options = engineOptions(keys);
-  const count = { users: s.accounts, log: null, titles: bank.pending.length, bin: bin.length };
+  const count = { users: s.accounts, ai: null, log: null, titles: bank.pending.length, bin: bin.length };
+  const usage = usageError ? null : readUsageSummary(usageRaw);
+  const left = usage ? budgetLeft(usage.budget) : null;
 
   return (
     <section className="space-y-4">
@@ -78,6 +85,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
           <h1>Admin</h1>
           <p className="hint mt-1 tabular-nums">
             {s.accounts.toLocaleString("en-IN")} accounts · {s.with_credits} with beta credits · Job Hunter&apos;s AI today {s.calls_today} of 100 calls, this month {s.calls_month} of 1,500
+            {usage && left && <> · <Link href="/admin?tab=ai" className="link">about {left.over ? `${usd(usage.budget.spent - usage.budget.amount)} over` : `${usd(left.left)} left`} of {usd(usage.budget.amount)}</Link></>}
           </p>
         </div>
         <div className={`card flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-2 ${s.paused ? "notice notice-warn" : ""}`}>
@@ -149,6 +157,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
       {tab === "log" && <Log log={log} />}
       {tab === "titles" && <Titles bank={bank} />}
       {tab === "bin" && <Bin bin={bin} />}
+      {tab === "ai" && (usage ? <AiUse u={usage} current={engine ? `${engine.provider} ${engine.model}` : null} /> : <p className="card">AI use could not be read.</p>)}
     </section>
   );
 }
