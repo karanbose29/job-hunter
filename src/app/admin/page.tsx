@@ -306,6 +306,15 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
         {engine && (
           <details className="basis-full text-sm">
             <summary className="link cursor-pointer w-fit">Change AI…</summary>
+            <div className="mt-2 space-y-1">
+              <p className="font-medium">Before you try another provider</p>
+              <ol className="list-decimal pl-5 space-y-1">
+                <li>Set a spending limit in that provider&apos;s console.</li>
+                <li>On OpenRouter, also turn off &ldquo;allow providers that train on data&rdquo;. The privacy notice promises it.</li>
+                <li>Add its key in Vercel ({Object.values(HOSTED_KEY_ENV).filter((k) => k !== HOSTED_KEY_ENV.gemini).join(", ")}) and redeploy.</li>
+                <li>Come back here: press Test first, then Switch.</li>
+              </ol>
+            </div>
             <form className="mt-2 grid gap-2">
               <label htmlFor="engine" className="hint">Provider and model</label>
               <select id="engine" name="engine" defaultValue={`${engine.provider} ${options.some((o) => o.provider === engine.provider && o.model === engine.model) ? engine.model : options.find((o) => o.provider === engine.provider)?.model}`} className="input min-h-11">
@@ -320,8 +329,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
               </span>
               <p className="hint">
                 Test drafts one made-up application on that model and checks it, for one paid call. Switch moves everyone at once; anyone who
-                has not agreed to that company is asked before their next draft. A provider needs its key in Vercel ({Object.values(HOSTED_KEY_ENV).join(", ")}),
-                and adding one means paying that provider: set a spending limit in its console first.
+                has not agreed to that company is asked before their next draft.
               </p>
             </form>
           </details>
