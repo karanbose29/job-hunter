@@ -159,6 +159,16 @@ export async function newPriorityRoles(ctx: Ctx, profileVersionId: string | null
   return (res.data ?? []).filter((r) => r.match && matchBucket(r.match as Match) === "priority").length;
 }
 
+/** Whether any posting fits the current profile and is still open on Hunt: one row read, no more. */
+export async function hasOpenMatches(ctx: Ctx, profileVersionId: string | null): Promise<boolean> {
+  if (!profileVersionId) return false;
+  const res = await ctx.supabase.from("found_jobs").select("id")
+    .eq("user_id", ctx.userId).is("dismissed_at", null).is("gone_at", null).is("saved_job_id", null)
+    .eq("match_profile_version", profileVersionId).in("match_level", ["meets", "partly"]).limit(1);
+  if (res.error) throw failed("check matches", res.error);
+  return (res.data ?? []).length > 0;
+}
+
 /** Interviewing cards whose next interview is in the coming week. */
 export function interviewsThisWeek(board: Board, now = new Date()): number {
   const end = now.getTime() + 7 * 864e5;

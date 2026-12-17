@@ -204,3 +204,23 @@ export function draftRows(steps: (NextStep | Suggestion)[]) {
     return kind && s.applicationId && s.job ? [{ key: s.key, applicationId: s.applicationId, kind, job: s.job }] : [];
   });
 }
+
+export type Shortcut = { label: string; href: string };
+export const SHORTCUTS_MAX = 4;
+
+/**
+ * Shortcuts under the dashboard greeting, from what is due: at most four, and never one that only
+ * repeats the first row of Needs your attention. `max` is how many rows that list shows.
+ */
+export function shortcuts(steps: (NextStep | Suggestion)[], hasMatches: boolean, max: number): Shortcut[] {
+  const later = steps.slice(1, max);
+  const firstOf = (t: ActionType) => later.find((s): s is Suggestion => "type" in s && s.type === t);
+  const follow = firstOf("follow_up");
+  const date = firstOf("interview_date");
+  return [
+    hasMatches && { label: "Prepare your best match", href: "/hunt" },
+    follow && { label: "Draft a follow-up", href: `/dashboard?open=${encodeURIComponent(follow.id)}#row-${follow.id}` },
+    date && { label: "Add your interview time", href: date.href },
+    { label: "Add a job", href: "/jobs/new" },
+  ].filter((x): x is Shortcut => !!x).slice(0, SHORTCUTS_MAX);
+}

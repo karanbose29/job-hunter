@@ -7,11 +7,11 @@ import type { RowDraft } from "@/lib/services/prep";
  * A row's message, opened in place: read it, copy it or open it in the candidate's own email app.
  * Editing stays on the job page. A plain disclosure, so it opens without script.
  */
-export function DraftPreview({ draft, jobId, label, primary }: { draft: RowDraft; jobId: string; label: string; primary: boolean }) {
+export function DraftPreview({ draft, jobId, label, primary, open = false }: { draft: RowDraft; jobId: string; label: string; primary: boolean; open?: boolean }) {
   const gaps = gapsIn(`${draft.subject}\n${draft.body}`);
   const text = `${draft.subject}\n\n${draft.body}`;
   return (
-    <details className="group open:basis-full">
+    <details className="group open:basis-full" open={open}>
       <summary className={`btn list-none [&::-webkit-details-marker]:hidden ${primary ? "btn-primary" : ""}`}>
         <span className="group-open:hidden">Show draft</span><span className="hidden group-open:inline">Hide draft</span>
         <span className="sr-only">: {label}</span>

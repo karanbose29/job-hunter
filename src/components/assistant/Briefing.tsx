@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { SubmitButton } from "@/components/SubmitButton";
-import { ACTION_KEY, inShow, SHOW_LABEL, SHOWS, showCounts, urgentLine, type Show, type Suggestion } from "@/lib/assistant";
+import { ACTION_KEY, inShow, SHOW_LABEL, SHOWS, showCounts, urgentLine, type Shortcut, type Show, type Suggestion } from "@/lib/assistant";
 import type { NextStep } from "@/lib/next-steps";
 import { undoSuggestionAction } from "@/app/dashboard/actions";
 import type { RowDraft } from "@/lib/services/prep";
@@ -8,6 +8,21 @@ import { DraftPreview } from "./DraftPreview";
 import { SuggestionControls } from "./SuggestionControls";
 
 export type Tile = { label: string; count: number; href: string };
+
+/** Shortcuts to what is worth doing next. One row that scrolls sideways on phones and wraps on wider screens. */
+export function Shortcuts({ items }: { items: Shortcut[] }) {
+  return (
+    <nav aria-label="Shortcuts" className="-mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto sm:overflow-visible">
+      <ul className="flex sm:flex-wrap gap-2 pb-0.5">
+        {items.map((s) => (
+          <li key={s.label} className="shrink-0">
+            <Link href={s.href} className="chip !min-h-10 !text-sm gap-1.5">{s.label}<span aria-hidden="true" className="hint">→</span></Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
 
 /** Four counts at the top of the dashboard, each a link to where they are. */
 export function SummaryTiles({ tiles }: { tiles: Tile[] }) {
@@ -47,8 +62,10 @@ type Step = NextStep | Suggestion;
  * Needs your attention: every open suggestion and next step, most pressing first, with chips that
  * narrow it down. The chips are links, so the list works without script. One orange button: the top row's.
  */
-export function AttentionList({ steps, show, ok, undo, max, primary, drafts = {} }: {
+export function AttentionList({ steps, show, ok, undo, max, primary, drafts = {}, open = null }: {
   steps: Step[]; show: Show; ok: string | null; undo: string | null; max: number;
+  /** A row whose draft starts open (from the "Draft a follow-up" shortcut). */
+  open?: string | null;
   /** Message drafts for the rows that offer one, by suggestion key. */
   drafts?: Record<string, RowDraft>;
   /** Whether the top row's button is the page's one orange button (not while the profile still needs approving). */
@@ -78,13 +95,13 @@ export function AttentionList({ steps, show, ok, undo, max, primary, drafts = {}
             // The urgent line already gives the interview time.
             const reason = own && !(s.when && s.priority === "urgent" && s.type === "interview_prep") ? s.reason : null;
             return (
-              <li key={s.id} className="py-3 space-y-1">
+              <li key={s.id} id={`row-${s.id}`} className="py-3 space-y-1 scroll-mt-20">
                 {line && <p className={`text-xs font-semibold ${s.overdue ? "text-bad" : "text-accent"}`}>{line}</p>}
                 <p className="font-semibold break-words">{s.what}</p>
                 <p className="hint text-sm break-words">{s.about}</p>
                 {reason && <p className="hint text-sm break-words">{reason}</p>}
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1.5">
-                  {draft && own && s.job ? <DraftPreview draft={draft} jobId={s.job.id} label={`${s.what}, ${s.about}`} primary={n === 0 && primary} /> : (
+                  {draft && own && s.job ? <DraftPreview draft={draft} jobId={s.job.id} label={`${s.what}, ${s.about}`} primary={n === 0 && primary} open={open === s.id} /> : (
                     <Link href={s.href} className={`btn ${n === 0 && primary ? "btn-primary" : ""}`}>{s.action}<span className="sr-only">: {s.what}, {s.about}</span></Link>
                   )}
                   {own && <SuggestionControls s={s} back={back} />}
