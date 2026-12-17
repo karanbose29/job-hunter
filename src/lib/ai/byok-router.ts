@@ -1,7 +1,9 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { anonClient } from "@/lib/supabase/anon";
 import { redact } from "@/lib/redact";
+import { captureServerAi } from "@/lib/posthog-server";
 import { HOSTED, hostedEngine, hostedKeyFor, type HostedEngine } from "./hosted";
 import { recordHostedCall, type Meter } from "./hosted-usage";
 import { parseImportedResult } from "./handoff";
@@ -281,8 +283,19 @@ type CompletionInput = {
   thinkingLevel?: string;
   /** Ask Gemini Flash-Lite not to think, as thinking is billed as output. Ignored by other models. */
   noThinking?: boolean;
+  /** The candidate this call is for, so PostHog AI Observability can attribute it to the same person as the app's events. */
+  userId?: string;
+  /** Groups the calls of one run into one PostHog trace (a new one per call when not given), and names the step. */
+  trace?: { traceId?: string; spanName?: string };
 };
 
+/**
+ * PostHog AI Observability records each model call as an $ai_generation. The prompts here carry a candidate's CV
+ * and profile, and the privacy notice does not list PostHog as receiving them, so by default only metadata is sent
+ * (model, provider, tokens, latency, errors) and NOT $ai_input / $ai_output_choices. Set this to true to also send
+ * the prompt and reply text. https://posthog.com/docs/ai-observability/privacy-mode
+ */
+const CAPTURE_AI_CONTENT = false;
 /**
  * Run one prompt on the candidate's own key and parse the reply as a handoff result.
  * Throws ByokConfigurationError when no usable key is stored, ByokProviderError when the call fails.
@@ -290,7 +303,7 @@ type CompletionInput = {
 export async function runByokCompletion(input: CompletionInput & { userId: string }, deps: ByokDeps = {}): Promise<ByokCompletion> {
   const model = input.model ?? PROVIDER_INFO[input.provider].defaultModel;
   if (!modelAllowed(input.provider, model)) throw new ByokConfigurationError("This model is not offered for this provider.");
-  return complete(input, model, await loadKey(input.userId, input.provider, deps), deps);
+  return complete(input, model, await loadKey(input.userId, input.provider, deps), deps, "own_key");
 }
 
 /**
@@ -298,7 +311,7 @@ export async function runByokCompletion(input: CompletionInput & { userId: strin
  * claim names). The caller claims the run first: that is what limits spending, and checks consent.
  */
 export async function runHostedCompletion(
-  input: Pick<CompletionInput, "systemPrompt" | "userPrompt" | "maxTokens" | "thinkingLevel" | "noThinking"> & { engine?: HostedEngine; meter?: Meter },
+  input: Pick<CompletionInput, "systemPrompt" | "userPrompt" | "maxTokens" | "thinkingLevel" | "noThinking" | "userId" | "trace"> & { engine?: HostedEngine; meter?: Meter },
   deps: Pick<ByokDeps, "fetcher"> & { record?: typeof recordHostedCall } = {},
 ): Promise<ByokCompletion> {
   const engine = input.engine ?? await hostedEngine();
@@ -317,7 +330,8 @@ export async function runHostedCompletion(
     thinkingLevel: gemini && !input.noThinking ? input.thinkingLevel ?? HOSTED.thinkingLevel : undefined,
     noThinking: input.noThinking,
     maxTokens: input.maxTokens ?? HOSTED.maxTokens, timeoutMs: HOSTED.timeoutMs,
-  }, engine.model, key, deps);
+    userId: input.userId, trace: { spanName: input.meter?.kind, ...input.trace },
+  }, engine.model, key, deps, "hosted");
   } catch (e) {
     await record(false, e instanceof ByokProviderError ? e.usage : null);
     throw e;
@@ -326,7 +340,47 @@ export async function runHostedCompletion(
   return reply;
 }
 
-async function complete(input: CompletionInput, model: string, apiKey: string, deps: ByokDeps): Promise<ByokCompletion> {
+/** Run one model call and record it in PostHog AI Observability, whether it worked or not. Never changes the outcome. */
+async function complete(input: CompletionInput, model: string, apiKey: string, deps: ByokDeps, route: "own_key" | "hosted"): Promise<ByokCompletion> {
+  const started = Date.now();
+  const record = (extra: Record<string, unknown>) => captureServerAi(input.userId, "$ai_generation", {
+    $ai_trace_id: input.trace?.traceId ?? randomUUID(),
+    // One run is one trace and the app has no conversation, so there is no session to group traces into.
+    $ai_session_id: null,
+    $ai_span_name: input.trace?.spanName,
+    $ai_model: model,
+    $ai_provider: input.provider,
+    $ai_max_tokens: input.maxTokens ?? 8000,
+    $ai_latency: (Date.now() - started) / 1000,
+    ai_key_source: route,
+    ...(CAPTURE_AI_CONTENT ? { $ai_input: [{ role: "system", content: input.systemPrompt }, { role: "user", content: input.userPrompt }] } : {}),
+    ...extra,
+  });
+  try {
+    const reply = await completeCall(input, model, apiKey, deps);
+    await record({
+      $ai_model: reply.model,
+      $ai_input_tokens: reply.usage?.input,
+      $ai_output_tokens: reply.usage?.output,
+      $ai_is_error: false,
+      ...(CAPTURE_AI_CONTENT ? { $ai_output_choices: [{ role: "assistant", content: reply.raw }] } : {}),
+    });
+    return reply;
+  } catch (e) {
+    // Only the failure kind is sent: the provider's own text is never logged here either.
+    const usage = e instanceof ByokProviderError ? e.usage : null;
+    await record({
+      $ai_input_tokens: usage?.input,
+      $ai_output_tokens: usage?.output,
+      $ai_is_error: true,
+      $ai_error: e instanceof ByokProviderError ? e.kind : e instanceof ByokConfigurationError ? "configuration" : "unexpected",
+      $ai_http_status: e instanceof ByokProviderError ? e.status ?? undefined : undefined,
+    });
+    throw e;
+  }
+}
+
+async function completeCall(input: CompletionInput, model: string, apiKey: string, deps: ByokDeps): Promise<ByokCompletion> {
   const ask = (noThinking: boolean) => sendWithRetry(input.provider, buildRequest(input.provider, model, apiKey, {
     systemPrompt: input.systemPrompt, userPrompt: input.userPrompt, jsonSchema: input.jsonSchema,
     maxTokens: input.maxTokens ?? 8000, json: true, thinkingLevel: input.thinkingLevel, noThinking,

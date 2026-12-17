@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
 import { addSource, checkSource, dismissFound, followChannel, followFeed, removeSource, saveFound, sourcesEnabled, watchCompanies, type WatchResult } from "@/lib/services/sources";
 import { UserError } from "@/lib/services/types";
+import { captureServerEvent } from "@/lib/posthog-server";
 
 async function ctx() {
   if (!sourcesEnabled()) notFound();
@@ -23,6 +24,7 @@ export async function addSourceAction(fd: FormData) {
   await runAction("/sources", () => `Following ${name}. Choose "Check now" to see its jobs.`, async () => {
     const s = await addSource(c, { board: String(fd.get("board") ?? ""), company: String(fd.get("company") ?? "") });
     name = s.company;
+    await captureServerEvent(c.userId, "source_followed", { source_type: "board", board: String(fd.get("board") ?? "") });
   });
 }
 
@@ -33,6 +35,7 @@ export async function followChannelAction(fd: FormData) {
   let msg = "";
   await runAction("/sources", () => msg, async () => {
     const { source, roles, result } = await followChannel(c, id(fd, "channel"));
+    await captureServerEvent(c.userId, "source_followed", { source_type: "channel", jobs_listed: result.listed });
     msg = `Following ${source.company}. ${result.listed ? `${jobs(result.listed)} for your roles added below.` : roles ? `It has no jobs for “${roles}” today. Other job titles may find more: change your roles in your profile.` : "It has no jobs today."} It is read again every morning.`;
   });
 }
@@ -42,6 +45,7 @@ export async function followFeedAction(fd: FormData) {
   let msg = "";
   await runAction("/sources", () => msg, async () => {
     const { source, google, result } = await followFeed(c, { url: id(fd, "url"), name: id(fd, "name") });
+    await captureServerEvent(c.userId, "source_followed", { source_type: "feed", jobs_listed: result.listed });
     msg = `Following ${source.company}. ${result.listed ? `${jobs(result.listed)} added.` : google ? "It has no jobs yet: Google adds them as it finds new pages." : "It lists no jobs right now."} It is read again every morning.`;
   });
 }
@@ -89,6 +93,7 @@ export async function saveFoundAction(fd: FormData) {
   await runAction(back(fd), () => msg, async () => {
     const r = await saveFound(c, id(fd, "found_id"));
     jobId = r.job.id;
+    await captureServerEvent(c.userId, "found_job_saved", { job_id: r.job.id, created: r.created });
     msg = r.created
       ? r.full ? "Saved to your board." : "Saved to your board. The full description could not be read, so add it from the posting."
       : "Already on your board.";

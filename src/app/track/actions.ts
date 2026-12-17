@@ -8,6 +8,7 @@ import {
   type ConfirmationAnswer,
 } from "@/lib/services/applications";
 import { UserError } from "@/lib/services/types";
+import { captureServerEvent } from "@/lib/posthog-server";
 
 async function ctx() {
   const { supabase, user } = await requireUser();
@@ -31,13 +32,18 @@ export async function addJobAction(formData: FormData) {
       compensation: get("compensation"), description: get("description"),
     }, get("request_id"));
     jobId = job.id;
+    await captureServerEvent(c.userId, "job_added", { job_id: job.id, has_description: Boolean(get("description").trim()), has_source_url: Boolean(get("source_url").trim()) });
   }, undefined, () => `/jobs/${jobId}`);
 }
 
 export async function moveStageAction(formData: FormData) {
   const c = await ctx();
-  await runAction(back(formData, "/track"), "Card moved.", () =>
-    moveStage(c, String(formData.get("application_id")), String(formData.get("stage")), String(formData.get("outcome") ?? ""), String(formData.get("note") ?? "")));
+  await runAction(back(formData, "/track"), "Card moved.", async () => {
+    const stage = String(formData.get("stage"));
+    const outcome = String(formData.get("outcome") ?? "");
+    await moveStage(c, String(formData.get("application_id")), stage, outcome, String(formData.get("note") ?? ""));
+    await captureServerEvent(c.userId, "application_stage_changed", { stage, outcome: outcome || undefined, source: "form" });
+  });
 }
 
 export async function followedUpAction(formData: FormData) {
@@ -68,7 +74,9 @@ const fail = (e: unknown): Result => {
 /** The board's drag-and-drop and move menu call these directly, then refresh the page. */
 export async function moveCard(applicationId: string, stage: string, outcome?: string, note?: string): Promise<Result> {
   try {
-    await moveStage(await ctx(), applicationId, stage, outcome, note);
+    const c = await ctx();
+    await moveStage(c, applicationId, stage, outcome, note);
+    await captureServerEvent(c.userId, "application_stage_changed", { stage, outcome: outcome || undefined, source: "board" });
     revalidatePath("/track");
     return { ok: true };
   } catch (e) { return fail(e); }

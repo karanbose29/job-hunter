@@ -3,7 +3,7 @@ import { Inter } from "next/font/google";
 import Link from "next/link";
 import { AccountMenu } from "@/components/AccountMenu";
 import { HostedAi } from "@/components/HostedAi";
-import { InstallBar } from "@/components/InstallBar";
+import { InstallBar, PostHogIdentify } from "@/components/InstallBar";
 import { Logo } from "@/components/Logo";
 import { SignInLink } from "@/components/SignInLink";
 import { MainNav } from "@/components/MainNav";
@@ -80,6 +80,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           </div>
         </footer>
         <InstallBar />
+        <PostHogIdentify userId={user?.id ?? null} email={email} name={name} />
       </body>
     </html>
   );

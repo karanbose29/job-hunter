@@ -1,8 +1,32 @@
 "use client";
 
 import Image from "next/image";
-import { useRef } from "react";
+import posthog from "posthog-js";
+import { useEffect, useRef } from "react";
 import { askToInstall, closeInstallBar, useInstallBar } from "@/lib/install";
+
+/**
+ * Tells PostHog who the signed-in person is. The root layout already knows the Supabase user, so it passes
+ * the stable user id (never the email) and this identifies once per sign-in; posthog-js remembers it from
+ * there. When the layout renders signed out after an identified session, it resets so the next person
+ * starts clean. Renders nothing. (Lives here because this is the client component the layout always renders.)
+ */
+export function PostHogIdentify({ userId, email, name }: { userId: string | null; email: string; name: string }) {
+  useEffect(() => {
+    // Not initialised when the PostHog key is missing.
+    if (!posthog.__loaded) return;
+    const identified = posthog.get_property("$user_state") === "identified";
+    if (!userId) {
+      if (identified) posthog.reset();
+      return;
+    }
+    if (identified && posthog.get_distinct_id() === userId) return;
+    // Switching directly between accounts: start a fresh identity before identifying the new one.
+    if (identified) posthog.reset();
+    posthog.identify(userId, { ...(email ? { email } : {}), ...(name ? { name } : {}) });
+  }, [userId, email, name]);
+  return null;
+}
 
 /**
  * On phones, a bar that stays at the bottom of the screen until the person installs Job Hunter or

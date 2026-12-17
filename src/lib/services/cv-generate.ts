@@ -154,7 +154,7 @@ export async function buildCv(ctx: Ctx, input: { intake: unknown; route?: BuildR
     const free = await d.consume(ctx.userId);
     if (free === "free") {
       try {
-        const reply = await d.completeHosted({ ...prompts, engine, thinkingLevel: HOSTED.cvThinkingLevel, meter: { kind: "cv_build", units: 0 } });
+        const reply = await d.completeHosted({ ...prompts, engine, thinkingLevel: HOSTED.cvThinkingLevel, meter: { kind: "cv_build", units: 0 }, userId: ctx.userId });
         await d.save(ctx, intake, src, usable(reply.raw));
       } catch (e) {
         await d.release(ctx.userId);
@@ -176,7 +176,7 @@ export async function buildCv(ctx: Ctx, input: { intake: unknown; route?: BuildR
   if (!own) return handoff(why);
   try {
     const reply = await d.complete({
-      userId: ctx.userId, provider: own.provider, model: own.default_model, ...prompts,
+      userId: ctx.userId, provider: own.provider, model: own.default_model, ...prompts, trace: { spanName: "cv_build" },
       // A whole CV is a longer reply than a job's drafts, so it gets longer than the usual 25 seconds.
       timeoutMs: 60_000,
       ...(own.provider === "gemini" && own.default_model === HOSTED_DEFAULT.model ? { thinkingLevel: HOSTED.cvThinkingLevel } : {}),

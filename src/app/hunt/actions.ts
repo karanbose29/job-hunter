@@ -8,6 +8,8 @@ import { huntFailure, prepareApplicationPackage, resolveQuestions, runBatchHunt,
 import { cardIn, markApplied } from "@/lib/services/hunt-page";
 import { confirmInferredAnswer as confirmAnswer, listAnswers } from "@/lib/services/prep";
 import { dismissFound, saveFound } from "@/lib/services/sources";
+import { captureServerEvent } from "@/lib/posthog-server";
+import { logServer } from "@/lib/posthog-logs";
 
 /**
  * Server actions for the Hunt page. Those its buttons call return results instead of redirecting,
@@ -36,7 +38,13 @@ export async function prepareJobAction(jobId: string, opts: { provider?: string;
     providerOverride: opts.provider && isProvider(opts.provider) ? opts.provider : undefined,
     questions: Array.isArray(opts.questions) ? opts.questions.filter((q): q is string => typeof q === "string").slice(0, 20) : undefined,
   }));
-  if (r.ok) revalidatePath(`/jobs/${r.value.jobId}`);
+  if (r.ok) {
+    revalidatePath(`/jobs/${r.value.jobId}`);
+    await captureServerEvent(c.userId, "application_package_prepared", { job_id: r.value.jobId, provider_override: opts.provider && isProvider(opts.provider) ? opts.provider : undefined });
+    logServer("info", "application package prepared", { posthogDistinctId: c.userId, job_id: r.value.jobId });
+  } else {
+    logServer("warn", "application package preparation failed", { posthogDistinctId: c.userId, job_id: String(jobId), status: r.status });
+  }
   return r;
 }
 
@@ -104,5 +112,6 @@ export async function markAppliedAction(fd: FormData) {
   const c = await ctx();
   await runAction("/hunt?view=ready", "Marked as applied. Find it in Applied on Track.", async () => {
     await markApplied(c, id(fd, "job_id"));
+    await captureServerEvent(c.userId, "application_marked_applied", { job_id: id(fd, "job_id"), source: "hunt_page" });
   });
 }
