@@ -109,7 +109,7 @@ export default async function PrivacyPage() {
         <li>Every update and offer email has an unsubscribe link that stops them in one click. Unsubscribing does not stop account emails, or alerts you have turned on.</li>
         <li>We may also show news about Job Hunter and partner offers inside the app. An offer is always marked as one.</li>
         <li>We do not use the phone number in your CV, or any other phone number, to call, text or WhatsApp you with updates or offers.</li>
-        <li><strong>Beta invites</strong>: during the beta we may email someone an invite because they asked us for one or we know them. We keep that address only to send the invite, and delete it when they sign up, when we cancel the invite, or 30 days after we sent it, whichever comes first. If they sign up from it, we keep which invite or group link they used and the extra applications or CV builds it gave them.</li>
+        <li><strong>Beta invites</strong>: during the beta we may email someone an invite because they asked us for one or we know them. We keep that address, and a first name if we have one for the greeting, only to send the invite, and delete them when they sign up, when we cancel the invite, or 30 days after we sent it, whichever comes first. If they sign up from it, we keep which invite or group link they used and the extra applications or CV builds it gave them.</li>
       </ul>
 
       <h2>If you try the preview without an account</h2>

@@ -138,3 +138,32 @@ describe("resending", () => {
     expect(out).toEqual(["1", "pending|2|0|true"]);
   });
 });
+
+describe("first names from a CSV", () => {
+  it("keeps a first name with the invite, gives it back on a resend, and drops it with the email", () => {
+    const a = randomUUID();
+    const { out, errors } = run(({ boss, tag }) => `
+      ${as(boss, `select email || '|' || coalesce(first_name, '-') from public.admin_create_invites(array['n1-${tag}@example.test', 'n2-${tag}@example.test', 'n3-${tag}@example.test'], array['Ana', 'x<b>', null], null, 5, 1)`)}
+      ${as(boss, `select status || '|' || first_name from public.admin_create_invites(array['n3-${tag}@example.test'], array['Sam'], null, 5, 1)`)}
+      ${as(boss, `select count(*) from public.admin_create_invites(array['n4-${tag}@example.test'], null, 5, 1)`)}
+      ${user(a, `n1-${tag}@example.test`)}
+      create temp table c on commit drop as select code from public.invite_links where email = 'n1-${tag}@example.test';
+      grant select on c to authenticated;
+      ${as(a, "select public.redeem_invite((select code from c))")}
+      select coalesce(first_name, '-') || '|' || coalesce(email, '-') from public.invite_links where code = (select code from c);`);
+    expect(errors).toBe("");
+    const tag = out[0].split("@")[0].replace("n1-", "");
+    expect(out).toEqual([
+      `n1-${tag}@example.test|Ana`, `n2-${tag}@example.test|-`, `n3-${tag}@example.test|-`,
+      "pending|Sam", "1", "t", "-|-",
+    ]);
+  });
+
+  it("takes up to 100 at a time", () => {
+    const { errors, out } = run(({ boss, tag }) => `
+      ${as(boss, `select count(*) from public.admin_create_invites(array(select 'b' || g || '-${tag}@example.test' from generate_series(1, 100) g), null, null, 5, 1)`)}
+      ${as(boss, tryIt(`public.admin_create_invites(array(select 'c' || g || '-${tag}@example.test' from generate_series(1, 101) g), null, null, 5, 1)`))}`);
+    expect(out[0]).toBe("100");
+    expect(errors).toContain("refused: at most 100 emails at a time");
+  });
+});

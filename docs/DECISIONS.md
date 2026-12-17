@@ -126,3 +126,4 @@
 - Group links are the existing `/join/<group>` links, now optionally managed on `/admin` with a bonus (default +5 Prepare runs, +1 CV build), a use limit and an on/off switch. A plain `/join` link still only records the group. When a link is off or full, people can still sign up from it, without the bonus.
 - One invite bonus per account, ever, and only for an account made in the last day, so old accounts cannot collect bonuses by opening links.
 - Users gains a "No CV yet" filter. Users already pages at 25, 50 or 100.
+- CSV upload (17 Dec 2026): `/admin` → Invites reads a CSV in the browser (the column of email addresses is found by its values; a first name or name column, if any, gives "Hi Ana,"). Up to 100 a send, through Resend's batch API in one request (all or none). Resend's free plan allows 100 emails a day, so a bigger file is sent one batch of 100 a day. The first name is kept only as long as the email address (`invite_links_clear_name`).
