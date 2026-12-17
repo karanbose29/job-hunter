@@ -189,7 +189,7 @@ export async function approveDraft(ctx: Ctx) {
   // Approval and the start of the free period happen together, in one database function.
   const res = await ctx.supabase.rpc("approve_profile_draft", { p_id: draft.id });
   if (res.error) throw new Error("approve profile: " + res.error.message);
-  await trackEvent(ctx.userId, "cv_saved", { from: draft.source_cv_id ? "upload" : "typed" });
+  await trackEvent(ctx, "cv_saved", { from: draft.source_cv_id ? "upload" : "typed" });
 }
 
 /**

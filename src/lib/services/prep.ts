@@ -54,7 +54,7 @@ export async function confirmInferredAnswer(ctx: Ctx, id: string, editedText: st
   const res = await ctx.supabase.from("saved_answers").update({ answer, confidence: "verified" }).eq("id", id).eq("user_id", ctx.userId).select("id");
   if (res.error) dbError("confirm answer", res.error.message);
   if (!res.data?.length) throw new UserError("That answer no longer exists.");
-  await trackEvent(ctx.userId, "answer_verified");
+  await trackEvent(ctx, "answer_verified");
 }
 
 export type InferredInsert = "added" | "exists" | "full";

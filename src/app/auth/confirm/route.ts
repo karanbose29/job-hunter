@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
       // An account made in the last hour is a sign-up; an older one is just signing in again.
       const { data: { user } } = await supabase.auth.getUser();
       if (user && Date.now() - new Date(user.created_at).getTime() < 60 * 60 * 1000) {
-        await trackEvent(user.id, "signup_completed", { via: isProvider(params.get("via")) ? String(params.get("via")) : "email" });
+        await trackEvent({ supabase, userId: user.id }, "signup_completed", { via: isProvider(params.get("via")) ? String(params.get("via")) : "email" });
       }
     }
     // A beta /join link's group reaches Google and LinkedIn accounts here (email sign-ups carried it
