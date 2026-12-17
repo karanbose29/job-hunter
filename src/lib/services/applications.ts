@@ -174,6 +174,17 @@ export async function listBoard(ctx: Ctx, sort: Sort = "due", now = new Date()):
   return { columns, closedTotal: closed.count ?? 0 };
 }
 
+/** Only some columns of the board, for pages that need a few (Hunt's summary pill). Closed is not counted. */
+export async function listColumns(ctx: Ctx, only: Column[], now = new Date()): Promise<Board> {
+  const cutoff = followUpCutoff(now);
+  const columns = await Promise.all(only.map(async (column) => {
+    const res = await sorted(inColumn(ctx.supabase.from("applications").select(CARD, { count: "exact" }).eq("user_id", ctx.userId), column, cutoff), "due").limit(COLUMN_LIMIT);
+    if (res.error) throw new Error(`load ${column}: ` + res.error.message);
+    return { column, cards: (res.data ?? []) as BoardCard[], total: (res.count as number | null) ?? 0 };
+  }));
+  return { columns, closedTotal: 0 };
+}
+
 /** One column's cards (or Closed), a page at a time, most recently updated first. */
 export async function listStage(ctx: Ctx, column: string, cursor?: unknown, dir?: unknown, now = new Date()): Promise<Page<BoardCard> & { total: number }> {
   if (!([...COLUMNS, "closed"] as readonly string[]).includes(column)) throw new UserError("Unknown stage.");

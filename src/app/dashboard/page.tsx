@@ -7,11 +7,11 @@ import { ReferralBadge } from "@/components/contacts/ReferralBadge";
 import { hostedEnabled } from "@/lib/ai/hosted";
 import { requireUser } from "@/lib/auth";
 import { todayInIndia } from "@/lib/dates";
-import { mergeSteps, type Suggestion } from "@/lib/assistant";
+import { mergeSteps, readShow, type Suggestion } from "@/lib/assistant";
 import { nextSteps } from "@/lib/next-steps";
-import { SuggestionControls } from "@/components/assistant/SuggestionControls";
+import { AttentionList, SummaryTiles } from "@/components/assistant/Briefing";
 import { WatchlistCard } from "@/components/assistant/WatchlistCard";
-import { listWatchlist, loadSuggestions } from "@/lib/services/assistant";
+import { interviewsThisWeek, listWatchlist, loadSuggestions, newPriorityRoles } from "@/lib/services/assistant";
 import { byokEnabled, listAiConnections } from "@/lib/services/ai-connections";
 import { COLUMN_LABEL, listAwaitingConfirmation, listBoard } from "@/lib/services/applications";
 import { openTasks } from "@/lib/services/crm";
@@ -28,7 +28,8 @@ export const metadata = { title: "Dashboard · Job Hunter" };
 export const maxDuration = 60;
 
 type Profile = NonNullable<Awaited<ReturnType<typeof getProfileState>>["approved"]>;
-const STEPS_SHOWN = 6, MATCHES_SHOWN = 3;
+const STEPS_SHOWN = 12, MATCHES_SHOWN = 3;
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? null;
 
 /** Home for a signed-in candidate: what to do next, the best matches, and where every application stands. */
 export default async function DashboardPage({ searchParams }: PageProps<"/dashboard">) {
@@ -43,10 +44,20 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   if (!profile && !draft && active + board.closedTotal === 0) redirect("/profile");
 
   // Suggestions and the watchlist are a convenience: if they cannot be read, the page shows without them.
-  const [suggested, watchlist] = await Promise.all([
+  const [suggested, watchlist, newRoles] = await Promise.all([
     loadSuggestions(c, board, profile?.id ?? null).catch((e) => { console.error("[assistant]", e instanceof Error ? e.message.slice(0, 200) : "unknown"); return [] as Suggestion[]; }),
     listWatchlist(c).catch(() => null),
+    newPriorityRoles(c, profile?.id ?? null).catch(() => 0),
   ]);
+  const total = (col: string) => board.columns.find((x) => x.column === col)?.total ?? 0;
+  const tiles = [
+    { label: "New priority roles", count: newRoles, href: "/hunt" },
+    { label: "Ready to send", count: total("preparing"), href: "/track?stage=preparing" },
+    { label: "Follow-ups due", count: total("followup"), href: "/track?stage=followup" },
+    { label: "Interviews this week", count: interviewsThisWeek(board), href: "/track?stage=interviewing" },
+  ];
+  // Messages from a choice about a suggestion show in the list, next to Undo; others at the top.
+  const inList = one(sp.at) === "list" && !one(sp.err);
   const steps = mergeSteps(nextSteps(board.columns, tasks, todayInIndia()), suggested);
   const engine = pickEngine(connections, hostedQuota !== null);
   const quota = engine?.kind === "hosted" ? hostedQuota! : ownQuota;
@@ -55,8 +66,11 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
 
   return (
     <section className="space-y-5">
-      <h1>{first ? `Hello, ${first}` : "Dashboard"}</h1>
-      <Flash ok={sp.ok} err={sp.err} />
+      <div>
+        <h1>{first ? `Hello, ${first}` : "Dashboard"}</h1>
+        <p className="hint mt-1">{new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long" })}</p>
+      </div>
+      {!inList && <Flash ok={sp.ok} err={sp.err} />}
       {!profile && (
         <div className="notice notice-warn flex flex-wrap items-center gap-x-4 gap-y-2">
           <p className="flex-1 min-w-52">Check and approve your profile to see matches and prepare applications.</p>
@@ -64,28 +78,11 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
         </div>
       )}
       <ConfirmBanner cards={pending} back="/dashboard" />
+      {active > 0 && <SummaryTiles tiles={tiles} />}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_19rem] items-start">
         <div className="space-y-5 min-w-0">
           {(steps.length > 0 || active > 0) && (
-            <section aria-labelledby="next-h" className="card">
-              <h2 id="next-h">What to do next</h2>
-              {steps.length === 0 ? <p className="hint mt-1">You are up to date. Nothing is due today.</p> : (
-                <ul className="divide-y divide-[var(--line)] mt-1">
-                  {steps.slice(0, STEPS_SHOWN).map((s, n) => (
-                    <li key={s.id} className="flex items-start gap-3 py-2.5">
-                      <div className="flex-1 min-w-0 space-y-1">
-                        <p className="font-medium break-words">{s.what}</p>
-                        <p className="hint break-words">{s.overdue && <span className="text-bad">Overdue · </span>}{s.about}</p>
-                        {"key" in s && <p className="text-sm text-secondary break-words">{s.reason}</p>}
-                        {"key" in s && <SuggestionControls s={s} back="/dashboard" />}
-                      </div>
-                      <Link href={s.href} className={`btn shrink-0 self-start ${n === 0 && profile ? "btn-primary" : ""}`}>{s.action}<span className="sr-only">: {s.what}, {s.about}</span></Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {steps.length > STEPS_SHOWN && <p className="hint mt-2">And {steps.length - STEPS_SHOWN} more on <Link href="/track" className="link">Track</Link>.</p>}
-            </section>
+            <AttentionList steps={steps} show={readShow(one(sp.show))} ok={inList ? one(sp.ok) : null} undo={inList ? one(sp.undo) : null} max={STEPS_SHOWN} primary={!!profile} />
           )}
           {profile && (
             <section aria-labelledby="matches-h" className="card">
@@ -97,7 +94,13 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
         </div>
 
         <aside className="space-y-5">
-          <section aria-labelledby="stages-h" className="card">
+          {active > 0 && (
+            <section aria-labelledby="stages-h-phone" className="card space-y-1 lg:hidden">
+              <h2 id="stages-h-phone">Your applications</h2>
+              <p className="text-sm">{stages.map((x, n) => <span key={x.column}>{n > 0 && " · "}<Link href={`/track?stage=${x.column}`} className="whitespace-nowrap hover:underline">{COLUMN_LABEL[x.column]} <span className="font-semibold tabular-nums">{x.total}</span></Link></span>)}</p>
+            </section>
+          )}
+          <section aria-labelledby="stages-h" className={`card ${active > 0 ? "hidden lg:block" : ""}`}>
             <h2 id="stages-h">Your applications</h2>
             {active === 0 ? <p className="hint mt-1">None yet. Prepare a match, or <Link href="/jobs/new" className="link">add a job yourself</Link>.</p> : (
               <ul className="mt-1 divide-y divide-[var(--line)]">
@@ -112,6 +115,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
               </ul>
             )}
           </section>
+          {watchlist && <WatchlistCard list={watchlist} back="/dashboard" />}
           {(engine || byok) && (
             <section aria-labelledby="runs-h" className="card space-y-1">
               <h2 id="runs-h">AI runs</h2>
@@ -123,7 +127,6 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
               ) : <p className="hint"><Link href="/account#ai-engine" className="link">Connect an AI key</Link> to prepare applications automatically.</p>}
             </section>
           )}
-          {watchlist && <WatchlistCard list={watchlist} back="/dashboard" />}
         </aside>
       </div>
     </section>

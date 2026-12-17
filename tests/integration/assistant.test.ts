@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 import { addJob, listBoard, moveStage, setInterviewAt } from "@/lib/services/applications";
-import { addToWatchlist, listWatchlist, loadSuggestions, rememberChoice, removeFromWatchlist, WATCHLIST_MAX } from "@/lib/services/assistant";
+import { addToWatchlist, briefingSteps, listWatchlist, loadSuggestions, newPriorityRoles, rememberChoice, removeFromWatchlist, undoChoice, WATCHLIST_MAX } from "@/lib/services/assistant";
 import { UserError } from "@/lib/services/types";
 
 const E = Object.fromEntries(readFileSync(".env.local", "utf8").split("\n").map((l) => l.match(/^([A-Z_]+)=(.*)$/)).filter(Boolean).map((m) => [m![1], m![2]]));
@@ -101,5 +101,25 @@ describe("proactive assistant", () => {
     await expect(addToWatchlist(u, "One Too Many")).rejects.toThrow(/up to 50/);
     await removeFromWatchlist(u, a.id);
     expect(await listWatchlist(u)).toHaveLength(WATCHLIST_MAX - 1);
+  });
+
+  it("takes a choice back with Undo, only the candidate's own", async () => {
+    const [u, other] = await Promise.all([makeUser(), makeUser()]);
+    await applied(u, 9);
+    const [s] = await suggested(u);
+    await rememberChoice(u, { key: s.key, status: "dismissed" });
+    expect(await suggested(u)).not.toContainEqual(expect.objectContaining({ key: s.key }));
+    await undoChoice(other, s.key);
+    expect(await suggested(u)).not.toContainEqual(expect.objectContaining({ key: s.key }));
+    await undoChoice(u, s.key);
+    expect((await suggested(u))[0].key).toBe(s.key);
+    await expect(undoChoice(u, "nope")).rejects.toBeInstanceOf(UserError);
+  });
+
+  it("reads the Hunt pill's list from a few columns, and counts this week's strong new roles", async () => {
+    const u = await makeUser();
+    await applied(u, 9);
+    expect((await briefingSteps(u, null)).map((s) => s.id.split("-")[0])).toEqual(["find_contact"]);
+    expect(await newPriorityRoles(u, null)).toBe(0);
   });
 });

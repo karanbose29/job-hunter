@@ -1,0 +1,60 @@
+import { createClient } from "@supabase/supabase-js";
+import { expect, test } from "@playwright/test";
+import { env, newUser, signIn } from "./helpers";
+
+/** A candidate with one application 9 days into Applied and one Ready card left 4 days. */
+async function seeded() {
+  const user = await newUser();
+  const client = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+  const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_TEST_SECRET_KEY, { auth: { persistSession: false } });
+  await client.auth.signInWithPassword(user);
+  const add = async (title: string, company: string, stage: string, days: number) => {
+    const r = await client.rpc("add_job", { p_title: title, p_company: company, p_location: null, p_source_url: null, p_compensation: null, p_description: "", p_request_id: crypto.randomUUID() });
+    expect(r.error).toBeNull();
+    const id = r.data.application.id as string;
+    expect((await client.rpc("move_application", { p_application_id: id, p_stage: stage, p_outcome: null, p_note: null })).error).toBeNull();
+    expect((await admin.from("applications").update({ stage_changed_at: new Date(Date.now() - days * 864e5).toISOString() }).eq("id", id)).error).toBeNull();
+  };
+  await add("Senior Product Manager", "Swiggy", "applied", 9);
+  await add("Growth Lead", "Zerodha", "preparing", 4);
+  return user;
+}
+
+test("the dashboard briefing filters, snoozes and takes a snooze back", async ({ page }) => {
+  await signIn(page, await seeded());
+  await page.goto("/dashboard");
+  const list = page.getByRole("region", { name: "Needs your attention" });
+  await expect(page.getByRole("list", { name: "Summary" }).getByRole("link", { name: /Follow-ups due/ })).toContainText("1");
+  await expect(list.getByText("Find someone to follow up with", { exact: true })).toBeVisible();
+  await expect(list.getByText("Prepare it, or close it", { exact: true })).toBeVisible();
+
+  // Waiting for a reply leaves out the Ready card.
+  await list.getByRole("link", { name: /Waiting for a reply/ }).click();
+  await expect(page).toHaveURL(/show=waiting/);
+  await expect(list.getByText("Prepare it, or close it", { exact: true })).toHaveCount(0);
+
+  // Snooze it, then take it back.
+  await list.getByText("Snooze or dismiss").first().click();
+  await list.getByRole("button", { name: "3 days" }).click();
+  await expect(list.getByRole("status")).toContainText("Snoozed for 3 days.");
+  await expect(list.getByText("Find someone to follow up with", { exact: true })).toHaveCount(0);
+  await expect(page).toHaveURL(/show=waiting/);
+  await list.getByRole("button", { name: "Undo" }).click();
+  await expect(list.getByRole("status")).toContainText("Back on your list.");
+  await expect(list.getByText("Find someone to follow up with", { exact: true })).toBeVisible();
+
+  // Dismiss with a reason.
+  await list.getByText("Snooze or dismiss").first().click();
+  await list.getByText("Recruiter asked me to wait").click();
+  await list.getByRole("button", { name: "Dismiss" }).click();
+  await expect(list.getByRole("status")).toContainText("Dismissed.");
+});
+
+test("Hunt shows how many things are due, linking to the dashboard", async ({ page }) => {
+  await signIn(page, await seeded());
+  await page.goto("/hunt");
+  const pill = page.getByRole("link", { name: /2 things need you today/ });
+  await expect(pill).toContainText("Find someone to follow up with");
+  await pill.click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+});
