@@ -1,10 +1,11 @@
 import "server-only";
 
 /**
- * Sends one email through Resend's HTTP API (free plan, sending-only key). Used only for alert
- * digests the candidate turned on, and only when ALERTS_EMAIL_ENABLED=1 and RESEND_API_KEY is set.
+ * Sends one email through Resend's HTTP API (free plan, sending-only key). Used for alert digests
+ * the candidate turned on (only when ALERTS_EMAIL_ENABLED=1) and for beta invites sent from /admin.
  */
-export type Mail = { to: string; subject: string; text: string; html: string; unsubscribeUrl: string; oneClickUrl: string };
+/** Alert digests carry unsubscribe links; a one-off invite has none. */
+export type Mail = { to: string; subject: string; text: string; html: string; unsubscribeUrl?: string; oneClickUrl?: string };
 export type Sender = (m: Mail) => Promise<{ ok: true } | { ok: false; error: string }>;
 
 export const FROM = "Job Hunter <hello@job-hunter.tech>";
@@ -17,7 +18,7 @@ export function resendSender(apiKey: string, fetcher: typeof fetch = fetch): Sen
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           from: FROM, to: [m.to], subject: m.subject, text: m.text, html: m.html,
-          headers: { "List-Unsubscribe": `<${m.oneClickUrl}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
+          ...(m.oneClickUrl ? { headers: { "List-Unsubscribe": `<${m.oneClickUrl}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } } : {}),
         }),
         signal: AbortSignal.timeout(15_000),
       });

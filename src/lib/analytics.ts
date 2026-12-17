@@ -30,7 +30,7 @@ export type EventProps = Record<string, string | number | boolean>;
  * Pages never recorded: signing in and resetting a password (as the privacy notice says), and
  * the account and admin pages. Page views there are still counted.
  */
-const NOT_RECORDED = ["/login", "/forgot-password", "/reset-password", "/auth", "/join", "/account", "/admin", "/extension"];
+const NOT_RECORDED = ["/login", "/forgot-password", "/reset-password", "/auth", "/join", "/invite", "/account", "/admin", "/extension"];
 export const recordingAllowed = (path: string) =>
   !NOT_RECORDED.some((p) => path === p || path.startsWith(p + "/") || path.startsWith(p + "?"));
 

@@ -117,3 +117,12 @@
 - Hosting plan for commercial use (see above), and a separate database for preview deployments.
 - Price, payment provider, billing entity and cancellation terms (needed before any checkout; the terms page says no payment is taken).
 - Whether any employer could claim rights in the project (the fund requires disclosure).
+
+## Beta invites and group links (17 Dec 2026)
+
+- Sign-up stays open to everyone (no invite-only switch): fund reviewers and anyone else must be able to sign up and use Job Hunter straight away. An invite only adds a group and a bonus.
+- `/admin` → Invites sends up to 20 personal invites at a time from hello@job-hunter.tech through Resend (the same sending-only key as alerts; no new service). Each link (`/invite/<code>`) works once for 30 days. Supabase's `inviteUserByEmail` was not used: it needs the service role key, which production never holds.
+- An invitee's email is kept only to send the invite and is cleared when it is used, revoked or expires (at most 30 days). The privacy notice says so.
+- Group links are the existing `/join/<group>` links, now optionally managed on `/admin` with a bonus (default +5 Prepare runs, +1 CV build), a use limit and an on/off switch. A plain `/join` link still only records the group. When a link is off or full, people can still sign up from it, without the bonus.
+- One invite bonus per account, ever, and only for an account made in the last day, so old accounts cannot collect bonuses by opening links.
+- Users gains a "No CV yet" filter. Users already pages at 25, 50 or 100.

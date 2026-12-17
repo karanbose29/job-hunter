@@ -42,6 +42,16 @@ export function describeLog(r: LogRow): string {
       const [amount, since] = (r.detail ?? "").split(" ");
       return `Set the AI budget to $${amount} from ${since}`;
     }
+    case "invites": {
+      const [group, runs, cv] = (r.detail ?? "").split(" ");
+      const bonus = [Number(runs) ? `${runs} extra ${runs === "1" ? "run" : "runs"}` : "", Number(cv) ? `${cv} extra CV ${cv === "1" ? "build" : "builds"}` : ""].filter(Boolean).join(" and ");
+      return `Made ${r.amount ?? 0} ${r.amount === 1 ? "invite" : "invites"}${bonus ? ` with ${bonus}` : ""}${group ? ` for group "${group}"` : ""}`;
+    }
+    case "group_link": {
+      const [group, runs, cv, state] = (r.detail ?? "").split(" ");
+      return state === "off" ? `Turned off the group link "${group}"` : `Saved the group link "${group}": ${runs} extra ${runs === "1" ? "run" : "runs"}, ${cv} extra CV ${cv === "1" ? "build" : "builds"}, up to ${people(r.amount)}`;
+    }
+    case "invite_revoke": return "Revoked an invite";
     default: return r.action;
   }
 }

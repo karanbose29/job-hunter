@@ -25,7 +25,7 @@ export async function proxy(request: NextRequest) {
     path.startsWith("/forgot-password") || path.startsWith("/privacy") || path.startsWith("/terms") || path === "/health" ||
     path === "/unsubscribe" || path === "/unsubscribe/one-click" || path === "/unsubscribe/updates" || path === "/unsubscribe/updates/one-click" || path === "/api/cron/alerts" || path === "/api/cron/boards" || path === "/api/trial/preview" ||
     // Beta join links shared in groups: they keep the group name, then send people to sign up.
-    path === "/join" || path.startsWith("/join/") ||
+    path === "/join" || path.startsWith("/join/") || path.startsWith("/invite/") ||
     // The install manifest and its icons: phones fetch them without a session.
     path === "/manifest.webmanifest" || path.startsWith("/app-icon/") ||
     // The Chrome extension's page and download: shared as a link with people not signed in yet.
