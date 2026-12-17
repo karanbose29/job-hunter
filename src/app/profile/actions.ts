@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
+import { removeSortRule } from "@/lib/services/sort-rules";
 import { FACT_KINDS, preferencesSchema, profileDataSchema, renumberFacts, type Fact } from "@/lib/profile";
 import { splitSkills } from "@/lib/skills";
 import { approveDraft, discardDraft, saveDraft, startManualDraft, updatePreferences, updateSkills, uploadCv } from "@/lib/services/profile";
@@ -141,4 +142,10 @@ export async function saveDraftAction(formData: FormData) {
     },
     intent === "approve" ? (sourcesEnabled() ? "/sources" : "/track") : undefined,
   );
+}
+
+/** Stop sorting jobs lower for a reason given on Hunt. */
+export async function removeSortRuleAction(fd: FormData) {
+  const c = await ctx();
+  await runAction("/profile", "Removed. Those jobs sort by fit alone again.", () => removeSortRule(c, String(fd.get("id") ?? "")));
 }

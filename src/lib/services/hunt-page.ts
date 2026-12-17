@@ -5,6 +5,8 @@ import { safeEmployerUrl } from "@/lib/url";
 import { getJobWithApplication, moveStage, type Application, type Job } from "./applications";
 import { CANDIDATE_COLUMNS, listDonors, listFitting, listUnpreparedJobs, rankCandidates, reusableLines, type Candidate } from "./hunt";
 import type { SavedAnswer } from "./prep";
+import { lowerNote, rulesFor, type SortRule } from "@/lib/sort-rules";
+import { listSortRules } from "./sort-rules";
 import { UserError, type Ctx, type Stage } from "./types";
 
 /** What the Hunt page shows: jobs still to prepare, packages to review, and counts of what is under way. */
@@ -27,6 +29,8 @@ export type QueueItem = {
   match: Candidate["match"];
   /** An earlier package alike enough to start from. */
   donorPackage: DonorMatch | null;
+  /** "Sorted lower: Swiggy" when one of the candidate's rules moved it down. */
+  lowered: string | null;
 };
 
 /** Where a posting came from, in the candidate's words. */
@@ -51,10 +55,14 @@ async function donorPackages(ctx: Ctx, profile: Pick<ProfileData, "skills" | "fa
  * also names the earlier package most like it, if one is close enough to adapt.
  */
 export async function listQueue(ctx: Ctx, profileVersionId: string | null, similarFor?: Pick<ProfileData, "skills" | "facts">): Promise<{ items: QueueItem[]; matches: number }> {
-  const { found: rows, unprepared } = profileVersionId
-    ? await listFitting<FoundRow>(ctx, profileVersionId, { withKey: true, columns: `${CANDIDATE_COLUMNS}, location, url, saved_job_id, from_catalog, source_type, job_sources(provider)` })
-    : { found: [], unprepared: await listUnpreparedJobs(ctx, true) };
-  const found = rankCandidates(rows);
+  // The candidate's "sort lower" rules are only a convenience: without them, fit alone orders the list.
+  const [{ found: rows, unprepared }, rules] = await Promise.all([
+    profileVersionId
+      ? listFitting<FoundRow>(ctx, profileVersionId, { withKey: true, columns: `${CANDIDATE_COLUMNS}, url, saved_job_id, from_catalog, source_type, job_sources(provider)` })
+      : listUnpreparedJobs(ctx, true).then((unprepared) => ({ found: [] as FoundRow[], unprepared })),
+    listSortRules(ctx).catch((e) => { console.error("[sort rules]", e instanceof Error ? e.message.slice(0, 200) : "unknown"); return [] as SortRule[]; }),
+  ]);
+  const found = rankCandidates(rows, rules);
   const listed = new Set(found.map((f) => f.saved_job_id));
   const own = unprepared.filter((id) => !listed.has(id)).slice(0, QUEUE_SHOWN);
   const jobs = own.length
@@ -73,10 +81,11 @@ export async function listQueue(ctx: Ctx, profileVersionId: string | null, simil
       ...found.slice(0, QUEUE_SHOWN).map((f): QueueItem => ({
         foundId: f.id, jobId: f.saved_job_id, title: f.title, company: f.company, location: f.location, url: f.url, source: sourceBadge(f), match: f.match,
         donorPackage: donorFor(f.title, () => f.match?.skills ?? []),
+        lowered: lowerNote(rulesFor(f, rules)),
       })),
       ...(jobs.data ?? []).map((j): QueueItem => ({
         foundId: null, jobId: j.id, title: j.title, company: j.company, location: j.location, url: j.source_url, source: "Shared", match: null,
-        donorPackage: donorFor(j.title, () => skillsIn(`${j.title}\n${j.description}`, similarFor!.skills)),
+        donorPackage: donorFor(j.title, () => skillsIn(`${j.title}\n${j.description}`, similarFor!.skills)), lowered: null,
       })),
     ],
   };

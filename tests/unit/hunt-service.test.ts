@@ -235,6 +235,14 @@ describe("batch", () => {
     expect(ranked.map((c) => c.id)).toEqual(["c", "b", "a"]);
   });
 
+  it("puts jobs a sort-lower rule names after others that fit as well, never above a better fit", () => {
+    const rule = { id: "r", kind: "company" as const, value: "Swiggy", match_key: "swiggy", created_at: "" };
+    const at = (c: Candidate, company: string) => ({ ...c, company });
+    const rows = [at(cand("sw", "meets", 0, "2026-12-12T00:00:00Z"), "Swiggy Pvt. Ltd."), at(cand("cr", "meets", 0), "CRED"), at(cand("weak", "meets", 1), "Zepto")];
+    expect(rankCandidates(rows).map((c) => c.id)).toEqual(["sw", "cr", "weak"]);
+    expect(rankCandidates(rows, [rule]).map((c) => c.id)).toEqual(["cr", "sw", "weak"]);
+  });
+
   it("keeps going when one job fails, and reports it", async () => {
     const jobs = ["j1", "j2", "j3"].map((id) => cand(id, "meets", 0));
     const { d } = deps({
