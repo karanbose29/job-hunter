@@ -17,6 +17,8 @@ export type Suggestion = NextStep & {
   applicationId?: string; foundJobId?: string;
   /** What "Done" means here, or null when there is nothing to mark done (only Snooze and Dismiss). */
   done: string | null;
+  /** The moment it is about, for the urgent line ("Urgent · Fri, 18 Dec, 2:00 pm"). */
+  when?: string;
 };
 
 export type AssistantApp = Pick<Application, "id" | "stage" | "follow_up_from" | "stage_changed_at" | "next_action_due" | "interview_at" | "awaiting_confirmation"> & {
@@ -74,11 +76,11 @@ function forApp(a: AssistantApp, now: Date, today: string, state: (key: string) 
     const at = new Date(a.interview_at).getTime();
     if (at > t && at - t <= PREP_WINDOW_DAYS * DAY) {
       return [{ ...base, id: `interview_prep-${a.id}`, key: `interview_prep:${a.id}:${stamp(a.interview_at)}`, type: "interview_prep", priority: at - t <= 2 * DAY ? "urgent" : "high",
-        what: "Prepare for your interview", reason: `Interview on ${indiaTime(a.interview_at)}.`, action: "Open job", href: `${job}?tab=prepare`, done: "I've prepared" }];
+        what: "Prepare for your interview", reason: `Interview on ${indiaTime(a.interview_at)}.`, when: a.interview_at, action: "Open job", href: `${job}?tab=prepare`, done: "I've prepared" }];
     }
     if (at <= t && t - at <= THANK_YOU_HOURS * 3600e3) {
       return [{ ...base, id: `thank_you-${a.id}`, key: `thank_you:${a.id}:${stamp(a.interview_at)}`, type: "thank_you", priority: "urgent",
-        what: "Send a thank-you note", reason: "Your interview was today or yesterday. A draft from your profile is ready to edit.", action: "Open draft", href: `${job}?tab=prepare#messages`, done: "I've sent it" }];
+        when: a.interview_at, what: "Send a thank-you note", reason: "Your interview was today or yesterday. A draft from your profile is ready to edit.", action: "Open draft", href: `${job}?tab=prepare#messages`, done: "I've sent it" }];
     }
     return [];
   }
@@ -153,4 +155,39 @@ export function mergeSteps(next: NextStep[], sugg: Suggestion[]): (NextStep | Su
     return !((kind === "review" || kind === "apply") && stalled.has(rest.join("-")));
   });
   return [...sugg.filter((s) => s.priority === "urgent"), ...own, ...sugg.filter((s) => s.priority !== "urgent")];
+}
+
+/**
+ * The chips above the list. Today is everything open; the others pick out what is waiting on an
+ * employer, what has stopped moving, and new roles at watched companies. Tasks and drafts to check
+ * (from nextSteps) show under Today only.
+ */
+export const SHOWS = ["today", "waiting", "stalled", "watch"] as const;
+export type Show = (typeof SHOWS)[number];
+export const SHOW_LABEL: Record<Show, string> = { today: "Today", waiting: "Waiting for a reply", stalled: "Stalled", watch: "Watchlist" };
+const SHOW_TYPES: Record<Exclude<Show, "today">, ActionType[]> = {
+  waiting: ["follow_up", "find_contact", "ghosted"],
+  stalled: ["stalled_ready", "ghosted"],
+  watch: ["watchlist_role"],
+};
+export const readShow = (v: unknown): Show => (SHOWS as readonly string[]).includes(v as string) ? (v as Show) : "today";
+
+export function inShow(step: NextStep | Suggestion, show: Show): boolean {
+  if (show === "today") return true;
+  return "type" in step && SHOW_TYPES[show].includes(step.type);
+}
+export const showCounts = (steps: (NextStep | Suggestion)[]) =>
+  Object.fromEntries(SHOWS.map((v) => [v, steps.filter((s) => inShow(s, v)).length])) as Record<Show, number>;
+
+/** The small line above an urgent row: "Urgent", with the interview time where there is one. */
+export function urgentLine(step: NextStep | Suggestion): string | null {
+  if ("priority" in step && step.priority === "urgent") return step.when ? `Urgent · ${indiaTime(step.when)}` : "Urgent";
+  return step.overdue ? "Overdue" : null;
+}
+
+/** The Hunt pill: "3 things need you today · Prepare for your interview", or null when nothing is due. */
+export function pillText(steps: (NextStep | Suggestion)[]): string | null {
+  if (steps.length === 0) return null;
+  const n = steps.length === 1 ? "1 thing needs" : `${steps.length} things need`;
+  return `${n} you today · ${steps[0].what}`;
 }

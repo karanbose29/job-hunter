@@ -1,8 +1,11 @@
-import { ACTION_KEY, SNOOZE_DAYS, WATCH_NEW_DAYS, suggestions, type ActionType, type AssistantApp, type Remembered, type Suggestion, type WatchRole } from "@/lib/assistant";
+import { ACTION_KEY, mergeSteps, SNOOZE_DAYS, WATCH_NEW_DAYS, suggestions, type ActionType, type AssistantApp, type Remembered, type Suggestion, type WatchRole } from "@/lib/assistant";
 import { todayInIndia } from "@/lib/dates";
+import { matchBucket } from "@/lib/fit/bucket";
 import type { Match } from "@/lib/fit/match";
+import { nextSteps } from "@/lib/next-steps";
+import { openTasks } from "./crm";
 import { companyKey } from "@/lib/referrals";
-import type { Board, BoardCard } from "./applications";
+import { listColumns, type Board, type BoardCard } from "./applications";
 import { isUuid, maybe, must, UserError, type Ctx } from "./types";
 
 /** At most this many companies on a watchlist (the database holds the same limit). */
@@ -136,4 +139,43 @@ export async function removeFromWatchlist(ctx: Ctx, id: string) {
   if (!isUuid(id)) throw new UserError("That company is not on your watchlist.");
   const res = await ctx.supabase.from("company_watchlist").delete().eq("id", id).eq("user_id", ctx.userId);
   if (res.error) throw failed("remove from watchlist", res.error);
+}
+
+/** Take back a snooze, dismissal or "done": the suggestion shows again. */
+export async function undoChoice(ctx: Ctx, key: string) {
+  if (!ACTION_KEY.test(key)) throw new UserError("That suggestion no longer exists.");
+  const res = await ctx.supabase.from("assistant_actions").delete().eq("user_id", ctx.userId).eq("action_key", key);
+  if (res.error) throw failed("undo choice", res.error);
+}
+
+/** Postings from the last week that match every preference that could be checked (the "priority" bucket). */
+export async function newPriorityRoles(ctx: Ctx, profileVersionId: string | null, now = new Date()): Promise<number> {
+  if (!profileVersionId) return 0;
+  const res = await ctx.supabase.from("found_jobs").select("match")
+    .eq("user_id", ctx.userId).is("dismissed_at", null).is("gone_at", null).is("saved_job_id", null)
+    .eq("match_profile_version", profileVersionId).eq("match_level", "meets")
+    .gte("first_seen_at", new Date(now.getTime() - WATCH_NEW_DAYS * 864e5).toISOString()).limit(500);
+  if (res.error) throw failed("count new roles", res.error);
+  return (res.data ?? []).filter((r) => r.match && matchBucket(r.match as Match) === "priority").length;
+}
+
+/** Interviewing cards whose next interview is in the coming week. */
+export function interviewsThisWeek(board: Board, now = new Date()): number {
+  const end = now.getTime() + 7 * 864e5;
+  const cards = board.columns.find((c) => c.column === "interviewing")?.cards ?? [];
+  return cards.filter((c) => c.interview_at && new Date(c.interview_at).getTime() >= now.getTime() && new Date(c.interview_at).getTime() <= end).length;
+}
+
+/**
+ * Everything the dashboard lists under Today, read with only the columns it needs: for Hunt's pill.
+ * Never throws: the pill is a convenience, so Hunt shows without it.
+ */
+export async function briefingSteps(ctx: Ctx, profileVersionId: string | null, now = new Date()) {
+  try {
+    const [board, tasks] = await Promise.all([listColumns(ctx, ["preparing", "followup", "interviewing"], now), openTasks(ctx)]);
+    return mergeSteps(nextSteps(board.columns, tasks, todayInIndia(now)), await loadSuggestions(ctx, board, profileVersionId, now));
+  } catch (e) {
+    console.error("[briefing]", e instanceof Error ? e.message.slice(0, 200) : "unknown");
+    return [];
+  }
 }

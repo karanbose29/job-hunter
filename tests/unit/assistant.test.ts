@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACTION_KEY, mergeSteps, suggestions, type AssistantApp, type Remembered, type WatchRole } from "@/lib/assistant";
+import { ACTION_KEY, inShow, mergeSteps, pillText, readShow, showCounts, suggestions, urgentLine, type AssistantApp, type Remembered, type WatchRole } from "@/lib/assistant";
 import { indiaLocalInput } from "@/lib/dates";
 import { matchBucket } from "@/lib/fit/bucket";
 import type { Criterion, Match } from "@/lib/fit/match";
@@ -148,5 +148,36 @@ describe("interview times in India's time", () => {
     expect(indiaDateTime("2026-02-30T10:00")).toBe("invalid");
     expect(indiaDateTime("tomorrow")).toBe("invalid");
     expect(indiaLocalInput("2026-12-19T09:30:00.000Z")).toBe("2026-12-19T15:00");
+  });
+});
+
+describe("the briefing's chips, urgent line and Hunt pill", () => {
+  const step = (sid: string, over: Partial<NextStep> = {}): NextStep => ({ id: sid, what: `Do ${sid}`, about: "", action: "", href: "", ...over });
+  const all = () => [...run([
+    app(1, { contacts: 0 }), app(2, { followUps: 2 }), app(3, { stage: "preparing", stage_changed_at: ago(4) }),
+    app(4, { stage: "interviewing", interview_at: ahead(1) }),
+  ], [], [{ foundId: id(9), title: "PM", company: "CRED", match: match("meets", 0), first_seen_at: ago(1) }]), step("task-1")];
+
+  it("groups suggestions under each chip, with everything under Today", () => {
+    const steps = all();
+    expect(showCounts(steps)).toEqual({ today: 6, waiting: 2, stalled: 2, watch: 1 });
+    expect(steps.filter((s) => inShow(s, "waiting")).map((s) => "type" in s && s.type)).toEqual(["find_contact", "ghosted"]);
+    expect(steps.filter((s) => inShow(s, "stalled")).map((s) => "type" in s && s.type)).toEqual(["ghosted", "stalled_ready"]);
+    expect(inShow(step("task-1"), "waiting")).toBe(false);
+    expect(readShow("stalled")).toBe("stalled");
+    expect(readShow("anything")).toBe("today");
+  });
+
+  it("marks urgent rows with the interview time, and overdue tasks", () => {
+    const [prep] = run([app(4, { stage: "interviewing", interview_at: ahead(1) })]);
+    expect(urgentLine(prep)).toBe("Urgent · Fri, 18 Dec, 12:00 pm");
+    expect(urgentLine(step("t", { overdue: true }))).toBe("Overdue");
+    expect(urgentLine(step("t"))).toBeNull();
+  });
+
+  it("says how many things are due and the most pressing, or nothing", () => {
+    expect(pillText([])).toBeNull();
+    expect(pillText([step("a")])).toBe("1 thing needs you today · Do a");
+    expect(pillText(mergeSteps([step("task-1")], run([app(4, { stage: "interviewing", interview_at: ahead(1) })])))).toBe("2 things need you today · Prepare for your interview");
   });
 });

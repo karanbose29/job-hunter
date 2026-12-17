@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { BriefingPill } from "@/components/assistant/Briefing";
+import { pillText } from "@/lib/assistant";
+import { briefingSteps } from "@/lib/services/assistant";
 import { redirect } from "next/navigation";
 import { ConfirmBanner } from "@/components/ConfirmBanner";
 import { DocumentCard } from "@/components/DocumentCard";
@@ -53,7 +56,8 @@ export default async function HuntPage({ searchParams }: PageProps<"/hunt">) {
   const quota = hosted ?? ownQuota;
   const ask = !!hosted && !hosted.agreed;
   const canAdapt = !!engine && quota.remaining >= ADAPT_RUN && !!profile;
-  const queue = await listQueue(c, profile?.id ?? null, canAdapt && view === "matches" ? profile.data : undefined);
+  const [queue, briefing] = await Promise.all([listQueue(c, profile?.id ?? null, canAdapt && view === "matches" ? profile.data : undefined), briefingSteps(c, profile?.id ?? null)]);
+  const pill = pillText(briefing);
 
   // With no AI to draft with, or no runs left, jobs are prepared through the candidate's own AI app.
   const automatic = !!engine && quota.remaining >= FULL_RUN && !!profile;
@@ -67,6 +71,7 @@ export default async function HuntPage({ searchParams }: PageProps<"/hunt">) {
 
   return (
     <section className="mx-auto max-w-[960px] space-y-4">
+      {pill && <BriefingPill text={pill} />}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
         <h1>Hunt</h1>
         <nav aria-label="Hunt views" className="seg">

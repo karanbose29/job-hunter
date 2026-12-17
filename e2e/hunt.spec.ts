@@ -71,7 +71,7 @@ test("a match is prepared by hand, reviewed, confirmed and marked as applied", a
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(page.getByRole("heading", { name: "Hello, Asha", level: 1 })).toBeVisible();
     await expect(page.getByRole("region", { name: "Your applications" }).getByRole("link", { name: "Ready 1" })).toBeVisible();
-    const next = page.getByRole("region", { name: "What to do next" });
+    const next = page.getByRole("region", { name: "Needs your attention" });
     await expect(next).toContainText("Check 2 drafts");
     await next.getByRole("link", { name: /Check 2 drafts, Head of Onboarding/ }).click();
     await expect(page).toHaveURL(/\/hunt\?view=ready&job=/);
