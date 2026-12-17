@@ -1,5 +1,6 @@
 import { CopyButton } from "@/components/CopyButton";
 import { SubmitButton } from "@/components/SubmitButton";
+import { InviteCsv } from "@/components/admin/InviteCsv";
 import { revokeInviteAction, saveGroupLinkAction, sendInvitesAction } from "@/app/admin/actions";
 import {
   bonusWords, EMAIL_STATES, groupLink, INVITE_DEFAULTS, INVITE_STATES, MAX_EMAILS, MAX_GROUP_USES, MAX_INVITE_CV, MAX_INVITE_RUNS, personalLink,
@@ -27,14 +28,16 @@ export function InvitesView({ groups, personal, origin, canEmail }: { groups: Gr
         <h2 id="inv-send" className="text-base font-medium">Invite people by email</h2>
         <p className="hint">
           Each person gets an email from hello@job-hunter.tech with their own link. It works once, for 30 days, and gives the bonus when they sign up.
-          We keep the address only until they join, you revoke the invite, or it expires. Anyone can still sign up without an invite.
+          If the CSV has names, the email starts &quot;Hi Ana,&quot;. We keep the address and name only until they join, you revoke the invite, or it expires.
+          Resend&apos;s free plan sends 100 emails a day. Anyone can still sign up without an invite.
         </p>
         {!canEmail && <p className="notice notice-warn" role="status">Email is not set up here (RESEND_API_KEY), so invites are made but not sent. Copy each link from the list below.</p>}
         <form className="grid gap-3">
           <span className="grid gap-1">
-            <label htmlFor="inv-emails" className="hint">Email addresses, up to {MAX_EMAILS}, one per line or separated by commas</label>
+            <label htmlFor="inv-emails" className="hint">Email addresses, up to {MAX_EMAILS} at a time, one per line or separated by commas</label>
             <textarea id="inv-emails" name="emails" rows={4} required autoComplete="off" spellCheck={false} className="input" />
           </span>
+          <InviteCsv boxId="inv-emails" />
           <span className="flex flex-wrap items-end gap-2">
             <span className="grid min-w-0 flex-1 gap-1">
               <label htmlFor="inv-group" className="hint">Group (optional, shown as their join link)</label>
@@ -115,7 +118,7 @@ export function InvitesView({ groups, personal, origin, canEmail }: { groups: Gr
           <ul className="space-y-2">
             {personal.map((p) => (
               <li key={p.id} className="rounded-md border border-border p-3 space-y-2">
-                <p className="font-medium break-all">{p.email ?? <span className="hint">Address deleted</span>}</p>
+                <p className="font-medium break-all">{p.email ? <>{p.first_name ? `${p.first_name} · ` : ""}{p.email}</> : <span className="hint">Address deleted</span>}</p>
                 <p className="hint">
                   {INVITE_STATES[p.state]}{p.state === "joined" && p.used_at ? ` ${day(p.used_at)}` : ""}
                   {p.state === "pending" && p.email_status ? ` · ${EMAIL_STATES[p.email_status]}` : ""}
@@ -135,7 +138,7 @@ export function InvitesView({ groups, personal, origin, canEmail }: { groups: Gr
             ))}
           </ul>
         )}
-        <p className="hint">Shows the latest 200. Used, revoked and expired invites keep no email address.</p>
+        <p className="hint">Shows the latest 200. Used, revoked and expired invites keep no email address or name.</p>
       </section>
     </div>
   );

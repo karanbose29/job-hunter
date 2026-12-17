@@ -15,11 +15,11 @@ import { requireAdmin } from "@/lib/services/admin-auth";
 import { UserError } from "@/lib/services/types";
 import { tidyRole } from "@/lib/preference-values";
 import { binAccount, purgeAccount, restoreAccount, type BinRow } from "@/lib/services/admin-bin";
-import { resendSender } from "@/lib/alerts/email";
+import { resendBatch } from "@/lib/alerts/email";
 import { siteOrigin } from "@/lib/site-origin";
 import {
   groupSlug, INVITE_DAYS, INVITE_DEFAULTS, inviteEmail, inviteSummary, MAX_EMAILS, MAX_GROUP_USES, MAX_INVITE_CV, MAX_INVITE_RUNS,
-  parseCount, parseEmails, personalLink, type InviteResult,
+  parseCount, parseEmails, parseNames, personalLink, type InviteResult,
 } from "@/lib/invites";
 
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
@@ -345,7 +345,10 @@ export async function setAiBudgetAction(formData: FormData) {
 
 // ---------- beta invites ----------
 
-type MadeInvite = { email: string; code: string | null; status: "new" | "pending" | "has_account" | "bad_email"; bonus_runs: number | null; bonus_cv: number | null; expires_at: string | null };
+type MadeInvite = {
+  email: string; code: string | null; status: "new" | "pending" | "has_account" | "bad_email";
+  bonus_runs: number | null; bonus_cv: number | null; expires_at: string | null; first_name: string | null;
+};
 
 /** Make personal invites for the pasted emails and send each one from hello@job-hunter.tech. */
 export async function sendInvitesAction(formData: FormData) {
@@ -355,38 +358,40 @@ export async function sendInvitesAction(formData: FormData) {
   const cv = parseCount(formData.get("cv"), MAX_INVITE_CV, INVITE_DEFAULTS.cv);
   const group = groupSlug(formData.get("group"));
   let summary = "";
+  let dailyLimit = false;
   await runAction("/admin?tab=invites", () => summary, async () => {
     if (tooMany) throw new UserError(`Send at most ${MAX_EMAILS} invites at a time.`);
     if (emails.length === 0) throw new UserError(bad.length ? "None of those are email addresses." : "Add at least one email address.");
     if (runs === null || cv === null) throw new UserError(`Use whole numbers: 0 to ${MAX_INVITE_RUNS} extra runs and 0 to ${MAX_INVITE_CV} extra CV builds.`);
-    const { data, error } = await supabase.rpc("admin_create_invites", { p_emails: emails, p_group: group || null, p_runs: runs, p_cv: cv });
+    const names = parseNames(formData.get("names"));
+    const { data, error } = await supabase.rpc("admin_create_invites", {
+      p_emails: emails, p_names: emails.map((e) => names[e] ?? null), p_group: group || null, p_runs: runs, p_cv: cv,
+    });
     if (error) throw new Error(error.message);
     const origin = await siteOrigin();
     const key = process.env.RESEND_API_KEY;
-    const send = key ? resendSender(key) : null;
     const results: InviteResult[] = [];
-    const marked: Record<"sent" | "failed" | "not_sent", string[]> = { sent: [], failed: [], not_sent: [] };
+    const toSend: { code: string; email: string; mail: ReturnType<typeof inviteEmail> }[] = [];
     for (const r of (data ?? []) as MadeInvite[]) {
       if (r.status === "has_account" || r.status === "bad_email" || !r.code) {
         results.push({ email: r.email, status: r.status === "has_account" ? "has_account" : "bad_email" });
         continue;
       }
-      let status: "sent" | "failed" | "not_sent" = "not_sent";
-      if (send) {
-        if (marked.sent.length + marked.failed.length > 0) await new Promise((ok) => setTimeout(ok, 600)); // Resend allows 2 a second
-        const mail = inviteEmail({
-          url: personalLink(origin, r.code), runs: r.bonus_runs ?? runs, cv: r.bonus_cv ?? cv,
+      toSend.push({
+        code: r.code, email: r.email,
+        mail: inviteEmail({
+          url: personalLink(origin, r.code), runs: r.bonus_runs ?? runs, cv: r.bonus_cv ?? cv, firstName: r.first_name,
           expires: r.expires_at ? new Date(r.expires_at) : new Date(Date.now() + INVITE_DAYS * 86_400_000),
-        });
-        status = (await send({ to: r.email, ...mail })).ok ? "sent" : "failed";
-      }
-      marked[status].push(r.code);
-      results.push({ email: r.email, status });
+        }),
+      });
     }
-    for (const [status, codes] of Object.entries(marked)) {
-      if (codes.length) await supabase.rpc("admin_invite_sent", { p_codes: codes, p_status: status });
-    }
-    summary = inviteSummary(results, bad.length);
+    // One request for the whole send (up to 100): Resend checks the batch, then sends all of it or none.
+    const sent = key ? await resendBatch(key, toSend.map((t) => ({ to: t.email, ...t.mail }))) : null;
+    const status: "sent" | "failed" | "not_sent" = !sent ? "not_sent" : sent.ok ? "sent" : "failed";
+    for (const t of toSend) results.push({ email: t.email, status });
+    if (toSend.length) await supabase.rpc("admin_invite_sent", { p_codes: toSend.map((t) => t.code), p_status: status });
+    dailyLimit = !!sent && !sent.ok && /429/.test(sent.error);
+    summary = inviteSummary(results, bad.length, dailyLimit);
   });
 }
 

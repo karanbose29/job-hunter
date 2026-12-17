@@ -30,3 +30,25 @@ export function resendSender(apiKey: string, fetcher: typeof fetch = fetch): Sen
     }
   };
 }
+
+/**
+ * Sends up to 100 emails in one request (Resend's batch API), so a CSV of invites goes out at once
+ * instead of at 2 a second. All or nothing: Resend checks the whole batch before sending any.
+ */
+export async function resendBatch(apiKey: string, mails: Omit<Mail, "unsubscribeUrl" | "oneClickUrl">[], fetcher: typeof fetch = fetch): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (mails.length === 0) return { ok: true };
+  if (mails.length > 100) return { ok: false, error: "At most 100 emails in one batch" };
+  try {
+    const res = await fetcher("https://api.resend.com/emails/batch", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify(mails.map((m) => ({ from: FROM, to: [m.to], subject: m.subject, text: m.text, html: m.html }))),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (res.ok) return { ok: true };
+    // Never log or store recipients or bodies; the status code is enough to diagnose (429 is the daily limit).
+    return { ok: false, error: `Email service answered ${res.status}` };
+  } catch {
+    return { ok: false, error: "Email service unreachable" };
+  }
+}

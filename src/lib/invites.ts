@@ -7,7 +7,7 @@
 export const INVITE_COOKIE = "jh_invite";
 export const INVITE_COOKIE_DAYS = 30;
 export const INVITE_DAYS = 30;
-export const MAX_EMAILS = 20;
+export const MAX_EMAILS = 100;
 export const MAX_INVITE_RUNS = 20;
 export const MAX_INVITE_CV = 5;
 export const MAX_GROUP_USES = 1000;
@@ -56,11 +56,29 @@ export function bonusWords(runs: number, cv: number): string {
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
+/** First names sent with the emails (a JSON object, email to name), with anything odd dropped. */
+export function parseNames(raw: unknown): Record<string, string> {
+  try {
+    const o = JSON.parse(String(raw ?? "{}"));
+    if (!o || typeof o !== "object" || Array.isArray(o)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(o)) {
+      if (typeof v === "string" && v.trim().length <= 40 && /^\p{L}[\p{L}\p{M} .'-]*$/u.test(v.trim())) out[k.trim().toLowerCase()] = v.trim();
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 /** The invite email. Plain words, one link, and what happens to the address. */
-export function inviteEmail(o: { url: string; runs: number; cv: number; expires: Date }) {
+export function inviteEmail(o: { url: string; runs: number; cv: number; expires: Date; firstName?: string | null }) {
   const until = o.expires.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
   const bonus = bonusWords(o.runs, o.cv);
+  const hi = o.firstName ? `Hi ${o.firstName},` : "";
+  const kept = o.firstName ? "your name and address" : "your address";
   const lines = [
+    ...(hi ? [hi, ""] : []),
     "You're invited to the Job Hunter beta.",
     "",
     "Job Hunter shows which open roles fit your CV, drafts a tailored CV and cover note for each, and keeps track of your applications. You check every word before anything is used.",
@@ -70,20 +88,21 @@ export function inviteEmail(o: { url: string; runs: number; cv: number; expires:
     "",
     `The link works once, until ${until}. You can sign up with email, Google or LinkedIn.`,
     "",
-    "Not expecting this? Ignore this email. We keep your address only to send this invite and delete it within 30 days if you don't join.",
+    `Not expecting this? Ignore this email. We keep ${kept} only to send this invite and delete ${o.firstName ? "them" : "it"} within 30 days if you don't join.`,
     "",
     "Job Hunter",
   ];
   const text = lines.join("\n");
   const p = (s: string) => `<p style="margin:0 0 14px">${s}</p>`;
   const html = `<div style="font-family:system-ui,-apple-system,sans-serif;font-size:15px;line-height:1.5;color:#1a1a1a;max-width:520px">
+${hi ? p(escapeHtml(hi)) : ""}
 ${p("You're invited to the Job Hunter beta.")}
 ${p("Job Hunter shows which open roles fit your CV, drafts a tailored CV and cover note for each, and keeps track of your applications. You check every word before anything is used.")}
 ${bonus ? p(`Your invite adds ${escapeHtml(bonus)} to your account.`) : ""}
 ${p(`<a href="${escapeHtml(o.url)}" style="display:inline-block;background:#1a1a1a;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none">Join the beta</a>`)}
 ${p(`The link works once, until ${escapeHtml(until)}. You can sign up with email, Google or LinkedIn.`)}
 ${p(`If the button does not work, open this link: <a href="${escapeHtml(o.url)}">${escapeHtml(o.url)}</a>`)}
-<p style="margin:0 0 14px;color:#555;font-size:13px">Not expecting this? Ignore this email. We keep your address only to send this invite and delete it within 30 days if you don't join.</p>
+<p style="margin:0 0 14px;color:#555;font-size:13px">Not expecting this? Ignore this email. We keep ${kept} only to send this invite and delete ${o.firstName ? "them" : "it"} within 30 days if you don't join.</p>
 </div>`;
   return { subject: "Your invite to the Job Hunter beta", text, html };
 }
@@ -91,12 +110,14 @@ ${p(`If the button does not work, open this link: <a href="${escapeHtml(o.url)}"
 export type InviteResult = { email: string; status: "sent" | "failed" | "not_sent" | "has_account" | "bad_email" };
 
 /** The message /admin shows after sending: counts per outcome, in plain words. */
-export function inviteSummary(results: InviteResult[], extraBad = 0): string {
+export function inviteSummary(results: InviteResult[], extraBad = 0, dailyLimit = false): string {
   const n = (s: InviteResult["status"]) => results.filter((r) => r.status === s).length;
   const parts = [
     n("sent") ? `Sent ${plural(n("sent"), "invite")}.` : "",
     n("not_sent") ? `Made ${plural(n("not_sent"), "invite")} but could not email ${n("not_sent") === 1 ? "it" : "them"}: email is not set up. Copy the ${n("not_sent") === 1 ? "link" : "links"} below.` : "",
-    n("failed") ? `${plural(n("failed"), "email")} failed to send. Copy the ${n("failed") === 1 ? "link" : "links"} below or try again later.` : "",
+    n("failed") ? (dailyLimit
+      ? `${plural(n("failed"), "email")} not sent: Resend's free plan sends 100 emails a day, and today's are used. Copy the ${n("failed") === 1 ? "link" : "links"} below, or send again tomorrow (the same ${n("failed") === 1 ? "invite is" : "invites are"} reused).`
+      : `${plural(n("failed"), "email")} failed to send. Copy the ${n("failed") === 1 ? "link" : "links"} below or try again later.`) : "",
     n("has_account") ? `Skipped ${plural(n("has_account"), "address", "addresses")} that already ${n("has_account") === 1 ? "has an account" : "have accounts"}.` : "",
     n("bad_email") + extraBad ? `Skipped ${plural(n("bad_email") + extraBad, "entry", "entries")} that ${n("bad_email") + extraBad === 1 ? "is not an email address" : "are not email addresses"}.` : "",
   ];
@@ -109,7 +130,7 @@ export const EMAIL_STATES = { sent: "Emailed", failed: "Email failed", not_sent:
 
 export type GroupLinkRow = { id: string; code: string; bonus_runs: number; bonus_cv: number; max_uses: number; uses: number; active: boolean; created_at: string; last_used_at: string | null };
 export type PersonalInviteRow = {
-  id: string; code: string; email: string | null; group: string | null; bonus_runs: number; bonus_cv: number;
+  id: string; code: string; email: string | null; first_name?: string | null; group: string | null; bonus_runs: number; bonus_cv: number;
   state: keyof typeof INVITE_STATES; email_status: keyof typeof EMAIL_STATES | null; created_at: string; expires_at: string | null; used_at: string | null;
 };
 

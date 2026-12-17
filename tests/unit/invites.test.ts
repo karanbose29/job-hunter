@@ -6,9 +6,9 @@ describe("parseEmails", () => {
   it("splits on lines, commas, spaces and semicolons, lower-cases and drops repeats", () => {
     expect(parseEmails("A@x.co, b@y.in\n<c@z.org>; a@X.co  not-email")).toEqual({ emails: ["a@x.co", "b@y.in", "c@z.org"], bad: ["not-email"], tooMany: false });
   });
-  it("keeps 20 and says there were more", () => {
-    const r = parseEmails(Array.from({ length: 21 }, (_, i) => `p${i}@x.co`).join("\n"));
-    expect(r.emails).toHaveLength(20);
+  it("keeps 100 and says there were more", () => {
+    const r = parseEmails(Array.from({ length: 101 }, (_, i) => `p${i}@x.co`).join("\n"));
+    expect(r.emails).toHaveLength(100);
     expect(r.tooMany).toBe(true);
   });
   it("handles nothing", () => {
