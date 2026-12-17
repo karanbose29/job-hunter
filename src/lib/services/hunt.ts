@@ -9,6 +9,7 @@ import { extractRequirements } from "@/lib/fit/assess";
 import type { Match } from "@/lib/fit/match";
 import type { Fact } from "@/lib/profile";
 import { anonClient } from "@/lib/supabase/anon";
+import { trackEvent } from "@/lib/analytics-server";
 import { byokEnabled, listAiConnections, type AiConnection } from "./ai-connections";
 import { getJobWithApplication, moveStage } from "./applications";
 import { createHandoffRequest, factLabelCleaner, importExternalResult, type AdaptedFrom, type DocContent, type ImportOutcome } from "./documents";
@@ -441,6 +442,7 @@ async function draft(ctx: Ctx, d: Deps, deps: HuntDeps, run: Run): Promise<Packa
 
   // Ready to review: Saved cards move to Ready; cards further along stay where they are.
   if (run.application.stage === "saved") await d.moveStage(ctx, run.application.id, "preparing");
+  await trackEvent(ctx.userId, adaptedFrom ? "hunt_adapt_completed" : "hunt_prepare_completed", { ai: hosted ? "job_hunter" : "own_key" });
 
   return {
     status: "prepared", jobId, provider: engine.provider, model, documents,

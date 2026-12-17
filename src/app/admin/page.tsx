@@ -6,6 +6,7 @@ import { PanelShell } from "@/components/admin/PanelShell";
 import { PeopleTable } from "@/components/admin/PeopleTable";
 import { AiUse } from "@/components/admin/AiUse";
 import { FunnelView } from "@/components/admin/FunnelView";
+import { posthogAppUrl } from "@/lib/analytics";
 import { readFunnel } from "@/lib/admin-funnel";
 import { budgetLeft, readUsageSummary, usd } from "@/lib/admin-usage";
 import { cvBuildLine, describeLog, runsUsed, type LogRow } from "@/lib/admin-log";
@@ -164,7 +165,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
       {tab === "log" && <Log log={log} />}
       {tab === "titles" && <Titles bank={bank} />}
       {tab === "bin" && <Bin bin={bin} />}
-      {tab === "funnel" && (funnelRes && !funnelRes.error ? <FunnelView f={readFunnel(funnelRes.data)} batch={fBatch} source={fSource} batches={facets.batches} sources={facets.sources} /> : <p className="card">The funnel could not be read.</p>)}
+      {tab === "funnel" && (funnelRes && !funnelRes.error ? <FunnelView f={readFunnel(funnelRes.data)} batch={fBatch} source={fSource} batches={facets.batches} sources={facets.sources} posthog={posthogAppUrl()} /> : <p className="card">The funnel could not be read.</p>)}
       {tab === "ai" && (usage ? <AiUse u={usage} current={engine ? `${engine.provider} ${engine.model}` : null} /> : <p className="card">AI use could not be read.</p>)}
     </section>
   );

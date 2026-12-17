@@ -107,6 +107,9 @@
 
 - /admin has a Funnel tab from our own tables: signed up, CV in, profile approved, prepared a job, applied, each with its share of the step before and of everyone, plus active in the last 7 days and applications tracked. It filters by folder and join link, so beta groups can be compared. Counts only; no change to the privacy notice.
 - PostHog comes in its own PR, after Karan creates a Job Hunter PostHog account (US region, free plan, $0 billing limit; not Hula's). Replays hide all text and every input (not only inputs): layout, clicks, scrolls, timings and errors only, as the privacy notice already says. Nothing is recorded on sign-in, /admin, /account or the extension; GPC and Do Not Track are honoured.
+- Built (17 Dec 2026): `src/instrumentation-client.ts` loads PostHog only with `NEXT_PUBLIC_POSTHOG_KEY` and no GPC or DNT. Replays mask every input and all text (`maskTextSelector: "*"`), and autocapture keeps no element text or attributes; console logs, request headers and bodies are off. Not recorded: /login, /forgot-password, /reset-password, /auth, /join, /account, /admin, /extension (`recordingAllowed`). Visits are linked to the account by its id only (`identify`), and unlinked on sign-out.
+- Events (`EVENTS` in `src/lib/analytics.ts`) are sent from the server after the response (`trackEvent`, skipped on GPC or DNT headers), except `landing_preview_completed`, which has no account and is sent from the browser. Details are short labels and counts: which AI, how a job was marked applied, an import's source and count. `cv_saved` means the profile from the CV was approved.
+- PostHog project settings: masking total, network headers and bodies off, recordings kept 30 days, client IP discarded, third-party AI features and AI training off. Events are kept up to a year (the notice says so).
 
 ## Unresolved inputs
 

@@ -1,4 +1,5 @@
 "use server";
+import { trackEvent } from "@/lib/analytics-server";
 import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
 import { deleteJob, getJobWithApplication, moveStage, updateJob } from "@/lib/services/applications";
@@ -61,6 +62,7 @@ export async function importAction(formData: FormData) {
   await runAction(backTo(formData, jobId), () => message, async () => {
     const outcome = await importExternalResult(c, jobId, String(formData.get("result") ?? ""), String(formData.get("provider") ?? ""));
     if (outcome === "already_imported") message = "This reply was already imported. Its drafts are below.";
+    else await trackEvent(c.userId, "hunt_prepare_completed", { ai: "paste" });
     // As after a Hunt Agent run: a Saved job with drafts to review is Ready. Cards further along stay where they are.
     const app = (await getJobWithApplication(c, jobId))?.application;
     if (app?.stage === "saved") await moveStage(c, app.id, "preparing");

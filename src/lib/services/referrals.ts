@@ -1,3 +1,4 @@
+import { trackEvent } from "@/lib/analytics-server";
 import { z } from "zod";
 import {
   companyKey, employerKey, employerSpellings, groupTargets, matchPaths, planImport, roleIdFrom, toStrength,
@@ -64,6 +65,7 @@ export async function importContacts(ctx: Ctx, source: unknown, input: unknown):
   if (res.error?.message.includes("contact limit reached")) throw new UserError(`You can keep up to ${CONTACTS_MAX.toLocaleString("en-IN")} contacts. Delete some to import more.`);
   if (res.error) throw new Error("import contacts: " + res.error.message);
   const saved = res.data as { added: number; filled: number };
+  await trackEvent(ctx.userId, "referral_imported", { source: from, added: saved.added });
   return { ...saved, unchanged: plan.unchanged + add.length - saved.added, noRoom };
 }
 

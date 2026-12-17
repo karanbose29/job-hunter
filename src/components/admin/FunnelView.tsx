@@ -4,7 +4,7 @@ import { pct, type Funnel } from "@/lib/admin-funnel";
 import { NONE, type Facet } from "@/lib/admin-people";
 
 /** /admin's Funnel tab: how many people reach each step, by folder and join link. Counts only. */
-export function FunnelView({ f, batch, source, batches, sources }: { f: Funnel; batch: string; source: string; batches: Facet[]; sources: Facet[] }) {
+export function FunnelView({ f, batch, source, batches, sources, posthog }: { f: Funnel; batch: string; source: string; batches: Facet[]; sources: Facet[]; posthog: string | null }) {
   const all = f.steps[0].n;
   const select = (id: string, label: string, value: string, none: string, opts: Facet[]) => (
     <span className="grid gap-1">
@@ -52,7 +52,14 @@ export function FunnelView({ f, batch, source, batches, sources }: { f: Funnel; 
           <p className="hint mt-1">Every job saved on Track, by the people above.</p>
         </section>
       </div>
-      <p className="hint">Counts only, from what Job Hunter already stores; people in the bin are left out. Session lengths and replays will be in PostHog once it is set up.</p>
+      <section className="card flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-medium">Session length and replays</h3>
+          <p className="hint mt-1">{posthog ? "In PostHog: how long visits last, where people get stuck, and the steps above as events. Recordings hide all text and typing." : "Shown in PostHog once its key and project id are set in Vercel."}</p>
+        </div>
+        {posthog && <a href={posthog} target="_blank" rel="noopener noreferrer" className="btn min-h-10">Open PostHog<span className="sr-only"> (opens in a new tab)</span></a>}
+      </section>
+      <p className="hint">Counts only, from what Job Hunter already stores; people in the bin are left out.</p>
     </div>
   );
 }

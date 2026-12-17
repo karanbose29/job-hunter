@@ -3,6 +3,7 @@ import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { PROVIDERS, isProvider } from "@/lib/auth-providers";
 import { JOIN_COOKIE, readJoinCookie } from "@/lib/beta";
+import { trackEvent } from "@/lib/analytics-server";
 
 // Landing page for the links in Supabase's emails (sign-up confirmation and password reset),
 // and the return from Google or LinkedIn sign-in (`via=<provider>`, with a PKCE `code`).
@@ -32,6 +33,13 @@ export async function GET(request: NextRequest) {
 
   if (ok) {
     const response = NextResponse.redirect(here(request, isReset ? "/reset-password" : "/profile"));
+    if (!isReset) {
+      // An account made in the last hour is a sign-up; an older one is just signing in again.
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user && Date.now() - new Date(user.created_at).getTime() < 60 * 60 * 1000) {
+        await trackEvent(user.id, "signup_completed", { via: isProvider(params.get("via")) ? String(params.get("via")) : "email" });
+      }
+    }
     // A beta /join link's group reaches Google and LinkedIn accounts here (email sign-ups carried it
     // already). Kept only on an account made in the last day; the cookie has done its job either way.
     const source = readJoinCookie(request.cookies.get(JOIN_COOKIE)?.value);
