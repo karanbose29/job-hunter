@@ -8,7 +8,7 @@ export default async function TermsPage() {
   return (
     <article className="max-w-3xl space-y-4 text-sm leading-relaxed">
       <h1>Terms of use</h1>
-      <p className="hint">Last updated 16 December 2026</p>
+      <p className="hint">Last updated 17 December 2026</p>
 
       <h2>What Job Hunter is</h2>
       <p>
@@ -57,6 +57,10 @@ export default async function TermsPage() {
         <li>Only upload your own CV and information you have the right to use.</li>
         <li>Keep your password private, and do not misuse or overload the service.</li>
       </ul>
+      <p>
+        We may close an account that breaks these terms, such as spam, fake or test accounts. A closed account cannot sign in, and is deleted
+        with its data after 30 days unless we reopen it. Write to us if you think we closed yours by mistake.
+      </p>
 
       <h2>The service</h2>
       <p>

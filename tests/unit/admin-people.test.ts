@@ -23,7 +23,7 @@ describe("admin people view in the link", () => {
   });
   it("gives one removable chip per filter, each going back to page 1", () => {
     const chips = filterChips(readView({ batch: "-", loc: "pune", page: "4" }), facets);
-    expect(chips.map((c) => c.label)).toEqual(["No batch", "Location: Pune"]);
+    expect(chips.map((c) => c.label)).toEqual(["No folder", "Location: Pune"]);
     expect(chips[0].href).toBe("/admin?loc=pune");
     expect(chips[1].href).toBe("/admin?batch=-");
   });
@@ -49,8 +49,9 @@ describe("bulk change wording", () => {
   it("asks what it will do, to how many", () => {
     expect(bulkQuestion("runs", 5, "", 2)).toBe("Give 5 Prepare runs to 2 people?");
     expect(bulkQuestion("cv", -1, "", 1)).toBe("Take back 1 free CV build from 1 person?");
-    expect(bulkQuestion("batch", 0, "Wave 2", 1200)).toBe('Put 1,200 people in batch "Wave 2"?');
-    expect(bulkQuestion("batch", 0, "", 3)).toBe("Clear the batch for 3 people?");
+    expect(bulkQuestion("batch", 0, "Wave 2", 1200)).toBe('Move 1,200 people to folder "Wave 2"?');
+    expect(bulkQuestion("bin", 0, "", 4)).toBe("Move 4 people to the bin?");
+    expect(bulkQuestion("batch", 0, "", 3)).toBe("Take 3 people out of their folder?");
   });
   it("says how many got less because of a limit", () => {
     expect(bulkResult("runs", 8, { people: 100, runs: 800, cv: 0, capped: 0 })).toBe("Gave 800 Prepare runs in all to 100 people.");
@@ -61,9 +62,9 @@ describe("bulk change wording", () => {
     const row = (action: string, amount: number, detail: object): LogRow =>
       ({ at: "2026-12-17T10:00:00Z", action, amount, admin_email: "boss@example.test", target_email: null, target_name: null, detail: JSON.stringify(detail) });
     expect(describeLog(row("bulk_credits", 100, { runs: 8, cv: 0, note: "Wave 1 thank-you", filter: { batch: "Wave 1" }, got: { capped: 0 } })))
-      .toBe('Gave 8 Prepare runs each to 100 people (everyone matching: batch Wave 1) ("Wave 1 thank-you")');
+      .toBe('Gave 8 Prepare runs each to 100 people (everyone matching: folder Wave 1) ("Wave 1 thank-you")');
     expect(describeLog(row("bulk_credits", 2, { runs: -5, cv: 0, got: { capped: 1 } }))).toBe("Took back 5 Prepare runs each from 2 people; 1 got less, at a limit");
-    expect(describeLog(row("bulk_batch", 3, { batch: "", filter: { loc: "-", search: true } }))).toBe("Cleared the batch for 3 people (everyone matching: loc none, a search)");
-    expect(describeLog({ ...row("batch", 1, {}), detail: "Wave 2", target_email: "a@example.test" })).toBe('Put a@example.test in batch "Wave 2"');
+    expect(describeLog(row("bulk_batch", 3, { batch: "", filter: { loc: "-", search: true } }))).toBe("Took 3 people out of their folder (everyone matching: location none, a search)");
+    expect(describeLog({ ...row("batch", 1, {}), detail: "Wave 2", target_email: "a@example.test" })).toBe('Moved a@example.test to folder "Wave 2"');
   });
 });

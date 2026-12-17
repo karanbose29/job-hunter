@@ -19,7 +19,7 @@ import { hostedLimits } from "@/lib/services/hunt";
 import { splitBank, SUGGEST_AT, type BankRow } from "@/lib/services/role-bank";
 import {
   approveTitleAction, binAction, emptyBinAction, giveAction, giveCvAction, otherAmountAction, pauseAction, purgeAction, rejectTitleAction,
-  restoreAction, resumeAction, setBatchAction, switchEngineAction, takeAction, takeCvAction, testEngineAction,
+  renameFolderAction, restoreAction, resumeAction, setBatchAction, switchEngineAction, takeAction, takeCvAction, testEngineAction,
 } from "./actions";
 
 export const metadata = { title: "Admin · Job Hunter" };
@@ -145,7 +145,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
       </nav>
 
       {tab === "users" && <Users view={view} people={people} facets={facets} openId={openId} here={here} done={typeof sp.ok === "string" ? sp.ok : ""} />}
-      {tab === "users" && openId && <Panel person={person} view={view} here={here} self={openId === me.user.id} />}
+      {tab === "users" && openId && <Panel person={person} view={view} here={here} self={openId === me.user.id} folders={facets.batches.map((b) => b.value)} />}
       {tab === "log" && <Log log={log} />}
       {tab === "titles" && <Titles bank={bank} />}
       {tab === "bin" && <Bin bin={bin} />}
@@ -162,15 +162,57 @@ function Users({ view, people, facets, openId, here, done }: {
   const page = Math.min(view.page, pages);
   const rows = people.rows.map((p) => toRow(p, view, openId));
   const keep = (k: "sort" | "per") => (k === "sort" ? view.sort !== "joined" && <input type="hidden" name="sort" value={view.sort} /> : view.per !== 50 && <input type="hidden" name="per" value={view.per} />);
+  const folderHref = (b: string | undefined) => viewHref({ ...view, filter: { ...f, batch: b }, page: 1 });
   return (
     <div className="space-y-3">
+      <nav aria-label="Folders" className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="hint">Folders:</span>
+        <Link href={folderHref(undefined)} aria-current={!f.batch ? "true" : undefined} className={`chip ${!f.batch ? "chip-set" : ""}`}>All</Link>
+        <Link href={folderHref(NONE)} aria-current={f.batch === NONE ? "true" : undefined} className={`chip ${f.batch === NONE ? "chip-set" : ""}`}>No folder</Link>
+        {facets.batches.map((b) => (
+          <Link key={b.value} href={folderHref(b.value)} aria-current={f.batch === b.value ? "true" : undefined} className={`chip ${f.batch === b.value ? "chip-set" : ""}`}>
+            {b.value} <span className="tabular-nums hint">{b.n}</span>
+          </Link>
+        ))}
+        <details className="basis-full">
+          <summary className="link cursor-pointer w-fit">New, rename or delete folders…</summary>
+          <div className="mt-2 max-w-2xl space-y-2">
+            <p className="hint">To make a folder, tick people, choose Move to folder and type a new name. A folder exists while someone is in it. Only admins see folders.</p>
+            {facets.batches.length === 0 ? <p className="hint">No folders yet.</p> : (
+              <ul className="space-y-2">
+                {facets.batches.map((b) => (
+                  <li key={b.value} className="flex flex-wrap items-center gap-2">
+                    <form className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                      <input type="hidden" name="back" value={here} />
+                      <input type="hidden" name="from" value={b.value} />
+                      <input type="hidden" name="expect" value={b.n} />
+                      <label htmlFor={`fd-${b.value}`} className="sr-only">New name for folder {b.value}</label>
+                      <input id={`fd-${b.value}`} name="to" defaultValue={b.value} maxLength={40} className="input min-h-10 min-w-0 flex-1" />
+                      <span className="hint tabular-nums">{b.n} {b.n === 1 ? "person" : "people"}</span>
+                      <SubmitButton formAction={renameFolderAction} className="btn">Rename</SubmitButton>
+                    </form>
+                    <form>
+                      <input type="hidden" name="back" value={here} />
+                      <input type="hidden" name="from" value={b.value} />
+                      <input type="hidden" name="expect" value={b.n} />
+                      <input type="hidden" name="delete" value="1" />
+                      <SubmitButton formAction={renameFolderAction} className="btn">Delete {b.value}</SubmitButton>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="hint">Deleting a folder moves its people to No folder. Nobody is removed.</p>
+          </div>
+        </details>
+      </nav>
       <form className="grid grid-cols-2 items-end gap-2 sm:flex sm:flex-wrap" role="search" aria-label="Filter people">
         {keep("sort")}{keep("per")}
+        {f.batch && <input type="hidden" name="batch" value={f.batch} />}
         <span className="col-span-2 grid gap-1 sm:min-w-48 sm:flex-1">
           <label htmlFor="f-q" className="hint">Search</label>
           <input id="f-q" name="q" defaultValue={f.q ?? ""} placeholder="Name or email" className="input min-h-10" />
         </span>
-        <Facet id="batch" label="Batch" value={f.batch} none="No batch" options={facets.batches.map((b) => [b.value, `${b.value} (${b.n})`])} />
         <Facet id="source" label="Join link" value={f.source} none="No join link" options={facets.sources.map((b) => [b.value, `${b.value} (${b.n})`])} />
         <Facet id="loc" label="Location" value={f.loc} none="Not given" options={facets.locations.map((b) => [b.value, `${b.label ?? b.value} (${b.n})`])} />
         <Facet id="exp" label="Experience" value={f.exp} options={Object.entries(EXP_BANDS)} />
@@ -236,7 +278,7 @@ function Facet({ id, label, value, options, none }: { id: string; label: string;
   );
 }
 
-function Panel({ person: p, view, here, self }: { person: PersonDetail | null; view: View; here: string; self: boolean }) {
+function Panel({ person: p, view, here, self, folders }: { person: PersonDetail | null; view: View; here: string; self: boolean; folders: string[] }) {
   const close = viewHref(view);
   if (!p) {
     return (
@@ -263,7 +305,7 @@ function Panel({ person: p, view, here, self }: { person: PersonDetail | null; v
           ["Joined", when(p.created_at)],
           ["Last signed in", p.last_sign_in_at ? when(p.last_sign_in_at) : "Never"],
           ["Join link", p.join_source ?? "—"],
-          ["Batch", p.batch ?? "—"],
+          ["Folder", p.batch ?? "—"],
         ])}
 
         <section className="space-y-2">
@@ -319,17 +361,18 @@ function Panel({ person: p, view, here, self }: { person: PersonDetail | null; v
         </section>
 
         <section className="space-y-2">
-          <h3 className="text-sm font-medium">Batch</h3>
+          <h3 className="text-sm font-medium">Folder</h3>
           <form className="flex flex-wrap items-end gap-2">
             <input type="hidden" name="back" value={here} />
             <input type="hidden" name="scope" value="ids" />
             <input type="hidden" name="ids" value={p.user_id} />
             <input type="hidden" name="expect" value="1" />
-            <label htmlFor="p-batch" className="sr-only">Batch for {who}</label>
-            <input id="p-batch" name="batch" defaultValue={p.batch ?? ""} maxLength={40} placeholder="Wave 1" className="input min-h-11 min-w-0 flex-1" />
-            <SubmitButton formAction={setBatchAction} className="btn">Set batch</SubmitButton>
+            <label htmlFor="p-batch" className="sr-only">Folder for {who}</label>
+            <input id="p-batch" name="batch" list="p-folders" defaultValue={p.batch ?? ""} maxLength={40} placeholder="Wave 1" className="input min-h-11 min-w-0 flex-1" />
+            <datalist id="p-folders">{folders.map((b) => <option key={b} value={b} />)}</datalist>
+            <SubmitButton formAction={setBatchAction} className="btn">Move</SubmitButton>
           </form>
-          <p className="hint">Only admins see batches. Leave it empty to clear it.</p>
+          <p className="hint">Pick a folder or type a new name. Only admins see folders. Leave it empty to take them out.</p>
         </section>
 
         {!self && (
