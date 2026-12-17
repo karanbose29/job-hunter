@@ -7,6 +7,7 @@ import { channelByUrl } from "@/lib/sources/channels";
 
 const when = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "never";
+const n = (count: number, one: string, many: string) => `${count.toLocaleString("en-IN")} ${count === 1 ? one : many}`;
 const href = (f: SourceFilter, q: string) => `/admin?tab=sources${f === "all" ? "" : `&sf=${f}`}${q ? `&sq=${encodeURIComponent(q)}` : ""}`;
 
 /** /admin's Sources tab: Job Hunter's company list with health and controls, and what candidates follow. */
@@ -17,8 +18,8 @@ export function SourcesView({ s, filter, q, here, enabled }: { s: Sources; filte
   return (
     <div className="grid max-w-4xl gap-4">
       <p className="hint tabular-nums">
-        {t.companies} companies on Job Hunter&apos;s list ({t.active} read each morning) · {t.openJobs.toLocaleString("en-IN")} open jobs ·{" "}
-        <Link href={href("failing", "")} className="link">{t.failing} failing</Link> · {t.followedBoards} boards and {t.feeds} feeds followed by candidates · last read {when(t.lastRead)}
+        {n(t.companies, "company", "companies")} on Job Hunter&apos;s list ({t.active} read each morning) · {t.openJobs.toLocaleString("en-IN")} open {t.openJobs === 1 ? "job" : "jobs"} ·{" "}
+        <Link href={href("failing", "")} className="link">{t.failing} failing</Link> · {n(t.followedBoards, "board", "boards")} and {n(t.feeds, "feed", "feeds")} followed by candidates · last read {when(t.lastRead)}
       </p>
       {!enabled && <p className="notice notice-warn" role="status">The morning run is off here (JOB_SOURCES_ENABLED is not 1), so nothing is read on schedule. Sync now still works.</p>}
 
