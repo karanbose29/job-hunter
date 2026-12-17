@@ -7,7 +7,8 @@ import { ReferralBadge } from "@/components/contacts/ReferralBadge";
 import { hostedEnabled } from "@/lib/ai/hosted";
 import { requireUser } from "@/lib/auth";
 import { todayInIndia } from "@/lib/dates";
-import { mergeSteps, readShow, type Suggestion } from "@/lib/assistant";
+import { draftRows, inShow, mergeSteps, readShow, type Suggestion } from "@/lib/assistant";
+import { rowDrafts } from "@/lib/services/prep";
 import { nextSteps } from "@/lib/next-steps";
 import { AttentionList, SummaryTiles } from "@/components/assistant/Briefing";
 import { WatchlistCard } from "@/components/assistant/WatchlistCard";
@@ -59,6 +60,10 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   // Messages from a choice about a suggestion show in the list, next to Undo; others at the top.
   const inList = one(sp.at) === "list" && !one(sp.err);
   const steps = mergeSteps(nextSteps(board.columns, tasks, todayInIndia()), suggested);
+  const show = readShow(one(sp.show));
+  // Drafts for the rows on screen. Without them, those rows link to the job page as before.
+  const drafts = await rowDrafts(c, draftRows(steps.filter((s) => inShow(s, show)).slice(0, STEPS_SHOWN)))
+    .catch((e) => { console.error("[drafts]", e instanceof Error ? e.message.slice(0, 200) : "unknown"); return {}; });
   const engine = pickEngine(connections, hostedQuota !== null);
   const quota = engine?.kind === "hosted" ? hostedQuota! : ownQuota;
   const first = profile?.data.full_name.trim().split(/\s+/)[0];
@@ -82,7 +87,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_19rem] items-start">
         <div className="space-y-5 min-w-0">
           {(steps.length > 0 || active > 0) && (
-            <AttentionList steps={steps} show={readShow(one(sp.show))} ok={inList ? one(sp.ok) : null} undo={inList ? one(sp.undo) : null} max={STEPS_SHOWN} primary={!!profile} />
+            <AttentionList steps={steps} show={show} drafts={drafts} ok={inList ? one(sp.ok) : null} undo={inList ? one(sp.undo) : null} max={STEPS_SHOWN} primary={!!profile} />
           )}
           {profile && (
             <section aria-labelledby="matches-h" className="card">

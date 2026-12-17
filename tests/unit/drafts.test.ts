@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDraft, gapsIn, mailtoHref, pickFacts, starterAnswers } from "@/lib/prep/drafts";
+import { buildDraft, gapParts, gapsIn, mailtoHref, pickFacts, resolveDraft, starterAnswers } from "@/lib/prep/drafts";
 import { emptyProfile, preferencesSchema, profileDataSchema } from "@/lib/profile";
 
 const profile = profileDataSchema.parse({
@@ -57,5 +57,22 @@ describe("B3 drafts", () => {
   it("opens the candidate's email app with no recipient", () => {
     const href = mailtoHref("Hi & thanks", "Line 1\nLine 2");
     expect(href).toBe("mailto:?subject=Hi%20%26%20thanks&body=Line%201%0ALine%202");
+  });
+});
+
+describe("the dashboard's draft preview", () => {
+  it("splits a draft into plain text and [gaps]", () => {
+    expect(gapParts("Hello [name],\nThanks for [day].")).toEqual([
+      { text: "Hello ", gap: false }, { text: "[name]", gap: true }, { text: ",\nThanks for ", gap: false }, { text: "[day]", gap: true }, { text: ".", gap: false },
+    ]);
+    expect(gapParts("No gaps here.")).toEqual([{ text: "No gaps here.", gap: false }]);
+  });
+
+  it("shows the saved text over the template, and the template otherwise", () => {
+    const own = { subject: "Mine", body: "My words", updated_at: "2026-12-10T00:00:00Z" };
+    expect(resolveDraft("follow_up", own, profile, job)).toMatchObject({ subject: "Mine", body: "My words", saved: true });
+    const fresh = resolveDraft("follow_up", undefined, profile, job);
+    expect(fresh).toMatchObject({ saved: false, ...buildDraft("follow_up", profile, job) });
+    expect(resolveDraft("thank_you", undefined, null, job).body).toContain("[your name]");
   });
 });

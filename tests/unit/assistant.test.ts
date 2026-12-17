@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACTION_KEY, inShow, mergeSteps, pillText, readShow, showCounts, suggestions, urgentLine, type AssistantApp, type Remembered, type WatchRole } from "@/lib/assistant";
+import { ACTION_KEY, draftRows, inShow, mergeSteps, pillText, readShow, showCounts, suggestions, urgentLine, type AssistantApp, type Remembered, type WatchRole } from "@/lib/assistant";
 import { indiaLocalInput } from "@/lib/dates";
 import { matchBucket } from "@/lib/fit/bucket";
 import type { Criterion, Match } from "@/lib/fit/match";
@@ -179,5 +179,16 @@ describe("the briefing's chips, urgent line and Hunt pill", () => {
     expect(pillText([])).toBeNull();
     expect(pillText([step("a")])).toBe("1 thing needs you today · Do a");
     expect(pillText(mergeSteps([step("task-1")], run([app(4, { stage: "interviewing", interview_at: ahead(1) })])))).toBe("2 things need you today · Prepare for your interview");
+  });
+});
+
+describe("rows that offer a draft", () => {
+  it("are the follow-up and thank-you suggestions only", () => {
+    const steps = run([app(1, { followUps: 1, contacts: 1 }), app(2, { contacts: 0 }), app(3, { stage: "interviewing", interview_at: ago(1) })]);
+    expect(draftRows([...steps, { id: "task-1", what: "", about: "", action: "", href: "" }]).map((r) => [r.kind, r.applicationId])).toEqual(
+      expect.arrayContaining([["follow_up", id(1)], ["thank_you", id(3)]]),
+    );
+    expect(draftRows(steps)).toHaveLength(2);
+    expect(draftRows(steps)[0].job).toEqual(expect.objectContaining({ id: expect.any(String), title: expect.any(String) }));
   });
 });

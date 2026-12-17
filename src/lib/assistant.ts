@@ -10,11 +10,15 @@ import type { Application } from "@/lib/services/applications";
  */
 export const ACTION_TYPES = ["interview_date", "interview_prep", "thank_you", "follow_up", "find_contact", "ghosted", "stalled_ready", "watchlist_role"] as const;
 export type ActionType = (typeof ACTION_TYPES)[number];
+/** Suggestions whose row can show a message draft, and which one. */
+export const DRAFT_OF: Partial<Record<ActionType, "follow_up" | "thank_you">> = { follow_up: "follow_up", thank_you: "thank_you" };
 export type Priority = "urgent" | "high" | "normal";
 
 export type Suggestion = NextStep & {
   key: string; type: ActionType; priority: Priority; reason: string;
   applicationId?: string; foundJobId?: string;
+  /** The job an application suggestion is about. */
+  job?: { id: string; title: string; company: string };
   /** What "Done" means here, or null when there is nothing to mark done (only Snooze and Dismiss). */
   done: string | null;
   /** The moment it is about, for the urgent line ("Urgent · Fri, 18 Dec, 2:00 pm"). */
@@ -65,7 +69,7 @@ export function stateOf(key: string, remembered: Map<string, Remembered>, now: D
 /** The applications part, one card at a time. `today` is YYYY-MM-DD in India. */
 function forApp(a: AssistantApp, now: Date, today: string, state: (key: string) => State): Suggestion[] {
   const t = now.getTime();
-  const base = { about: jobOf(a), applicationId: a.id };
+  const base = { about: jobOf(a), applicationId: a.id, job: a.job };
   const job = `/jobs/${a.job.id}`;
 
   if (a.stage === "interviewing") {
@@ -190,4 +194,13 @@ export function pillText(steps: (NextStep | Suggestion)[]): string | null {
   if (steps.length === 0) return null;
   const n = steps.length === 1 ? "1 thing needs" : `${steps.length} things need`;
   return `${n} you today · ${steps[0].what}`;
+}
+
+/** The rows, of those shown, that offer a draft: what the draft loader needs for each. */
+export function draftRows(steps: (NextStep | Suggestion)[]) {
+  return steps.flatMap((s) => {
+    if (!("type" in s)) return [];
+    const kind = DRAFT_OF[s.type];
+    return kind && s.applicationId && s.job ? [{ key: s.key, applicationId: s.applicationId, kind, job: s.job }] : [];
+  });
 }

@@ -9,7 +9,7 @@ import { resetMessageAction, saveMessageAction } from "@/app/jobs/[id]/actions";
  * Drafts for this application. They start from the approved profile (facts quoted as written) and
  * are the candidate's to edit. Job Hunter never sends them: Copy, or open in their own email app.
  */
-export function MessageDrafts({ jobId, drafts, approved, recipients = [], back }: { jobId: string; drafts: MessageDraft[]; approved: boolean; recipients?: { name: string; email: string }[]; back?: string }) {
+export function MessageDrafts({ jobId, drafts, approved, recipients = [], back, open }: { jobId: string; drafts: MessageDraft[]; approved: boolean; recipients?: { name: string; email: string }[]; back?: string; open?: string }) {
   return (
     <section id="messages" className="space-y-3" aria-labelledby="messages-h">
       <h2 id="messages-h">Messages</h2>
@@ -20,7 +20,7 @@ export function MessageDrafts({ jobId, drafts, approved, recipients = [], back }
       {drafts.map((d) => {
         const gaps = gapsIn(`${d.subject}\n${d.body}`);
         return (
-          <details key={d.kind} className="card">
+          <details key={d.kind} id={`message-${d.kind}`} className="card scroll-mt-20" open={open === d.kind}>
             <summary className="cursor-pointer font-medium">
               {DRAFT_LABEL[d.kind]} <span className="hint text-sm font-normal">· {d.saved ? "your saved draft" : "not saved yet"}</span>
             </summary>

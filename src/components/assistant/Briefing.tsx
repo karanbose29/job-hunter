@@ -3,6 +3,8 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { ACTION_KEY, inShow, SHOW_LABEL, SHOWS, showCounts, urgentLine, type Show, type Suggestion } from "@/lib/assistant";
 import type { NextStep } from "@/lib/next-steps";
 import { undoSuggestionAction } from "@/app/dashboard/actions";
+import type { RowDraft } from "@/lib/services/prep";
+import { DraftPreview } from "./DraftPreview";
 import { SuggestionControls } from "./SuggestionControls";
 
 export type Tile = { label: string; count: number; href: string };
@@ -45,8 +47,10 @@ type Step = NextStep | Suggestion;
  * Needs your attention: every open suggestion and next step, most pressing first, with chips that
  * narrow it down. The chips are links, so the list works without script. One orange button: the top row's.
  */
-export function AttentionList({ steps, show, ok, undo, max, primary }: {
+export function AttentionList({ steps, show, ok, undo, max, primary, drafts = {} }: {
   steps: Step[]; show: Show; ok: string | null; undo: string | null; max: number;
+  /** Message drafts for the rows that offer one, by suggestion key. */
+  drafts?: Record<string, RowDraft>;
   /** Whether the top row's button is the page's one orange button (not while the profile still needs approving). */
   primary: boolean;
 }) {
@@ -70,6 +74,7 @@ export function AttentionList({ steps, show, ok, undo, max, primary }: {
           {shown.slice(0, max).map((s, n) => {
             const line = urgentLine(s);
             const own = "key" in s;
+            const draft = own ? drafts[s.key] : undefined;
             // The urgent line already gives the interview time.
             const reason = own && !(s.when && s.priority === "urgent" && s.type === "interview_prep") ? s.reason : null;
             return (
@@ -79,7 +84,9 @@ export function AttentionList({ steps, show, ok, undo, max, primary }: {
                 <p className="hint text-sm break-words">{s.about}</p>
                 {reason && <p className="hint text-sm break-words">{reason}</p>}
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1.5">
-                  <Link href={s.href} className={`btn ${n === 0 && primary ? "btn-primary" : ""}`}>{s.action}<span className="sr-only">: {s.what}, {s.about}</span></Link>
+                  {draft && own && s.job ? <DraftPreview draft={draft} jobId={s.job.id} label={`${s.what}, ${s.about}`} primary={n === 0 && primary} /> : (
+                    <Link href={s.href} className={`btn ${n === 0 && primary ? "btn-primary" : ""}`}>{s.action}<span className="sr-only">: {s.what}, {s.about}</span></Link>
+                  )}
                   {own && <SuggestionControls s={s} back={back} />}
                 </div>
               </li>
