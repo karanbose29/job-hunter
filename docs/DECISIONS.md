@@ -127,3 +127,10 @@
 - One invite bonus per account, ever, and only for an account made in the last day, so old accounts cannot collect bonuses by opening links.
 - Users gains a "No CV yet" filter. Users already pages at 25, 50 or 100.
 - CSV upload (17 Dec 2026): `/admin` → Invites reads a CSV in the browser (the column of email addresses is found by its values; a first name or name column, if any, gives "Hi Ana,"). Up to 100 a send, through Resend's batch API in one request (all or none). Resend's free plan allows 100 emails a day, so a bigger file is sent one batch of 100 a day. The first name is kept only as long as the email address (`invite_links_clear_name`).
+
+## Admin sources tab (17 Dec 2026)
+
+- `/admin` → Sources shows Job Hunter's company list (the catalog) with each company's health (OK, board not found, could not read, failures in a row), open jobs and last read, with Sync now, Pause / Resume and Add a company (board link or name; read straight away).
+- Sync now reads one company at once with the morning run's own record functions and `CRON_SECRET`; candidates get new matches at the next morning run. Refused while a check of that company is under way (unless it started over 5 minutes ago).
+- Failures are counted (`fail_streak`), never acted on: nothing pauses itself, so nothing disappears for candidates without the founder seeing it.
+- Candidates' own boards are shown by company with follower counts (and "Add to list"); Job Hunter's suggested feeds by name with follower counts; feeds and Google Alerts candidates added themselves only as totals, because a feed address can be personal. The privacy notice says what admins see.

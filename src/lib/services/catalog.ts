@@ -237,6 +237,16 @@ export async function runCatalog(o: Run & { readBudgetMs?: number; deliverBudget
   return out;
 }
 
+/**
+ * Read one company now (/admin → Sources → Sync now), after admin_start_catalog_check opened the
+ * check. Same steps as the morning run; candidates get any new matches at the next run.
+ */
+export async function readCatalogCompany(o: Run, c: Claimed): Promise<{ failed: boolean; added: number }> {
+  const out: CatalogRunResult = { companies: 0, companies_failed: 0, jobs_added: 0, candidates: 0, candidates_skipped: 0, candidates_failed: 0, delivered: 0 };
+  await readOne(o, c, out);
+  return { failed: out.companies_failed > 0, added: out.jobs_added };
+}
+
 async function readOne(o: Run, c: Claimed, out: CatalogRunResult) {
   out.companies++;
   try {

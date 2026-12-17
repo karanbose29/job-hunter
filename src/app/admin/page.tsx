@@ -7,6 +7,9 @@ import { PeopleTable } from "@/components/admin/PeopleTable";
 import { AiUse } from "@/components/admin/AiUse";
 import { FunnelView } from "@/components/admin/FunnelView";
 import { InvitesView } from "@/components/admin/InvitesView";
+import { SourcesView } from "@/components/admin/SourcesView";
+import { channelUrls, readSourceFilter, readSources } from "@/lib/admin-sources";
+import { sourcesEnabled } from "@/lib/services/sources";
 import { readInvites } from "@/lib/invites";
 import { siteOrigin } from "@/lib/site-origin";
 import { posthogAppUrl } from "@/lib/analytics";
@@ -33,7 +36,7 @@ import {
 export const metadata = { title: "Admin · Job Hunter" };
 
 type Summary = { accounts: number; with_credits: number; calls_today: number; calls_month: number; paused: boolean; binned?: number };
-const TABS = { users: "Users", invites: "Invites", funnel: "Funnel", ai: "AI use", log: "Recent changes", titles: "Role titles", bin: "Bin" } as const;
+const TABS = { users: "Users", invites: "Invites", funnel: "Funnel", sources: "Sources", ai: "AI use", log: "Recent changes", titles: "Role titles", bin: "Bin" } as const;
 type Tab = keyof typeof TABS;
 const whenTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
@@ -45,7 +48,11 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const tab: Tab = typeof sp.tab === "string" && sp.tab in TABS ? (sp.tab as Tab) : "users";
   const view = readView(sp);
   const openId = tab === "users" && isId(sp.user) ? sp.user : null;
-  const here = tab === "users" ? viewHref(view, openId ? { user: openId } : {}) : `/admin?tab=${tab}`;
+  const sFilter = readSourceFilter(sp.sf);
+  const sQuery = typeof sp.sq === "string" ? sp.sq.slice(0, 100) : "";
+  const here = tab === "users" ? viewHref(view, openId ? { user: openId } : {})
+    : tab === "sources" ? `/admin?tab=sources${sFilter === "all" ? "" : `&sf=${sFilter}`}${sQuery ? `&sq=${encodeURIComponent(sQuery)}` : ""}`
+    : `/admin?tab=${tab}`;
 
   // Accounts whose 30 days in the bin are up are deleted first, so everything below is current.
   const firstBin = await supabase.rpc("admin_list_bin");
@@ -67,6 +74,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const { data: usageRaw, error: usageError } = await usageCall;
   const funnelRes = funnelCall ? await funnelCall : null;
   const invitesRes = tab === "invites" ? await supabase.rpc("admin_list_invites") : null;
+  const sourcesRes = tab === "sources" ? await supabase.rpc("admin_sources", { p_channels: channelUrls() }) : null;
   const s = (summary ?? { accounts: 0, with_credits: 0, calls_today: 0, calls_month: 0, paused: false }) as Summary;
   const log = (logRows ?? []) as LogRow[];
   const bank = splitBank((bankRows ?? []) as BankRow[]);
@@ -82,12 +90,13 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
     usage: { error: usageError },
     funnel: { error: funnelRes?.error ?? null },
     invites: { error: invitesRes?.error ?? null },
+    sources: { error: sourcesRes?.error ?? null },
   });
   if (missing.length) console.error("admin: database is behind the code", { missing });
   const engine = readEngine(engineRow);
   const keys = hostedKeysSet();
   const options = engineOptions(keys);
-  const count = { users: s.accounts, invites: null, funnel: null, ai: null, log: null, titles: bank.pending.length, bin: bin.length };
+  const count = { users: s.accounts, invites: null, funnel: null, sources: null, ai: null, log: null, titles: bank.pending.length, bin: bin.length };
   const usage = usageError ? null : readUsageSummary(usageRaw);
   const left = usage ? budgetLeft(usage.budget) : null;
 
@@ -170,6 +179,9 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
       {tab === "invites" && (invitesRes && !invitesRes.error
         ? <InvitesView {...readInvites(invitesRes.data)} origin={await siteOrigin()} canEmail={!!process.env.RESEND_API_KEY} />
         : <p className="card">Invites could not be read.</p>)}
+      {tab === "sources" && (sourcesRes && !sourcesRes.error
+        ? <SourcesView s={readSources(sourcesRes.data)} filter={sFilter} q={sQuery} here={here} enabled={sourcesEnabled()} />
+        : <p className="card">Sources could not be read.</p>)}
       {tab === "log" && <Log log={log} />}
       {tab === "titles" && <Titles bank={bank} />}
       {tab === "bin" && <Bin bin={bin} />}
