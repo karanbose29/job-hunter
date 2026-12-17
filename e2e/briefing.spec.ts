@@ -58,3 +58,40 @@ test("Hunt shows how many things are due, linking to the dashboard", async ({ pa
   await pill.click();
   await expect(page).toHaveURL(/\/dashboard$/);
 });
+
+test("a follow-up row shows its draft in place, with the gaps to fill and the linked person", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const user = await newUser();
+  const client = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+  const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_TEST_SECRET_KEY, { auth: { persistSession: false } });
+  const { data: auth } = await client.auth.signInWithPassword(user);
+  const r = await client.rpc("add_job", { p_title: "Brand Manager", p_company: "Nykaa", p_location: null, p_source_url: null, p_compensation: null, p_description: "", p_request_id: crypto.randomUUID() });
+  expect(r.error).toBeNull();
+  const appId = r.data.application.id as string;
+  expect((await client.rpc("move_application", { p_application_id: appId, p_stage: "applied", p_outcome: null, p_note: null })).error).toBeNull();
+  expect((await admin.from("applications").update({ stage_changed_at: new Date(Date.now() - 9 * 864e5).toISOString() }).eq("id", appId)).error).toBeNull();
+  const contact = await client.from("contacts").insert({ user_id: auth.user!.id, name: "Priya Shah", email: "priya@example.test" }).select("id").single();
+  expect(contact.error).toBeNull();
+  expect((await client.from("application_contacts").insert({ user_id: auth.user!.id, application_id: appId, contact_id: contact.data!.id, role: "recruiter" })).error).toBeNull();
+
+  await signIn(page, user);
+  await page.goto("/dashboard");
+  const list = page.getByRole("region", { name: "Needs your attention" });
+  const row = list.getByRole("listitem").filter({ hasText: "Follow up on your application" });
+  await row.getByText("Show draft").click();
+  await expect(row).toContainText("Started from your profile. Not edited yet.");
+  await expect(row).toContainText("Following up: Brand Manager application");
+  await expect(row.getByRole("paragraph").filter({ hasText: "Fill in before sending" })).toContainText("[name]");
+  await expect(row.getByRole("link", { name: "Email Priya Shah" })).toHaveAttribute("href", /^mailto:priya@example\.test\?subject=/);
+  await row.getByRole("button", { name: "Copy" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("Following up: Brand Manager application");
+  await expect(row.getByRole("link", { name: "Edit on the job page" })).toHaveAttribute("href", /\?tab=prepare&draft=follow_up#message-follow_up$/);
+
+  await row.getByRole("button", { name: /I've followed up/ }).click();
+  await expect(list.getByRole("status")).toContainText("Follow-up recorded.");
+
+  // The job page opens with that draft open.
+  await page.goto(`/jobs/${r.data.job.id}?tab=prepare&draft=follow_up#message-follow_up`);
+  await expect(page.locator("#message-follow_up")).toHaveAttribute("open", "");
+  await expect(page.locator("#message-thank_you")).not.toHaveAttribute("open");
+});

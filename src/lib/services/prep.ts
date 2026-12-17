@@ -1,6 +1,7 @@
 import { trackEvent } from "@/lib/analytics-server";
 import { z } from "zod";
-import { buildDraft, DRAFT_KINDS, starterAnswers, type DraftKind } from "@/lib/prep/drafts";
+import { DRAFT_KINDS, resolveDraft, starterAnswers, type DraftKind } from "@/lib/prep/drafts";
+import type { Assessment } from "@/lib/fit/assess";
 import { getJobWithApplication } from "./applications";
 import { latestAssessment } from "./documents";
 import { getApprovedProfile } from "./profile";
@@ -100,6 +101,9 @@ export async function addStarterAnswers(ctx: Ctx): Promise<number> {
 
 // ---------- message drafts ----------
 
+/** The profile facts a fit check cited as evidence. */
+const evidenceOf = (result: Assessment) => result.strengths.flatMap((s) => s.evidence.map((e) => e.fact_id)).filter((id): id is string => !!id);
+
 /** The three drafts for an application: the candidate's saved text where there is one, otherwise a fresh start from the approved profile. */
 export async function listDrafts(ctx: Ctx, jobId: string): Promise<MessageDraft[] | null> {
   const found = await getJobWithApplication(ctx, jobId);
@@ -112,15 +116,48 @@ export async function listDrafts(ctx: Ctx, jobId: string): Promise<MessageDraft[
   if (saved.error) throw new Error("load drafts: " + saved.error.message);
   const byKind = new Map((saved.data ?? []).map((d) => [d.kind as DraftKind, d]));
   // Evidence the fit check found, but only from the profile version it was run against.
-  const evidence = assessment && profile && assessment.profile_version_id === profile.id
-    ? assessment.result.strengths.flatMap((s) => s.evidence.map((e) => e.fact_id)).filter((id): id is string => !!id)
-    : [];
-  return DRAFT_KINDS.map((kind) => {
-    const own = byKind.get(kind);
-    if (own) return { kind, subject: own.subject, body: own.body, saved: true, updated_at: own.updated_at, fact_ids: [] };
-    const d = profile ? buildDraft(kind, profile.data, found.job, evidence) : buildDraft(kind, { full_name: "", email: "", phone: "", headline: "", location: "", years_experience: null, skills: [], facts: [] }, found.job);
-    return { kind, subject: d.subject, body: d.body, saved: false, updated_at: null, fact_ids: d.fact_ids };
-  });
+  const evidence = assessment && profile && assessment.profile_version_id === profile.id ? evidenceOf(assessment.result) : [];
+  return DRAFT_KINDS.map((kind) => resolveDraft(kind, byKind.get(kind), profile?.data ?? null, found.job, evidence));
+}
+
+/** A dashboard row's draft, and the people linked to its application who have an email address. */
+export type RowDraft = MessageDraft & { recipients: { name: string; email: string }[] };
+export type DraftRow = { key: string; applicationId: string; kind: DraftKind; job: { id: string; title: string; company: string } };
+
+/**
+ * Drafts for the dashboard rows that offer one, in a few reads whatever the number of rows: the
+ * same text the job page shows (saved, or built from the approved profile with the fit check's evidence).
+ */
+export async function rowDrafts(ctx: Ctx, rows: DraftRow[]): Promise<Record<string, RowDraft>> {
+  if (rows.length === 0) return {};
+  const apps = [...new Set(rows.map((r) => r.applicationId))];
+  const jobs = [...new Set(rows.map((r) => r.job.id))];
+  const [profile, saved, checks, people] = await Promise.all([
+    getApprovedProfile(ctx),
+    ctx.supabase.from("message_drafts").select("application_id, kind, subject, body, updated_at").eq("user_id", ctx.userId).in("application_id", apps),
+    ctx.supabase.from("assessments").select("job_id, result, profile_version_id").eq("user_id", ctx.userId).in("job_id", jobs)
+      .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(200),
+    ctx.supabase.from("application_contacts").select("application_id, contacts(name, email)").eq("user_id", ctx.userId).in("application_id", apps).order("created_at").limit(500),
+  ]);
+  if (saved.error) throw new Error("load drafts: " + saved.error.message);
+  if (checks.error) throw new Error("load fit checks: " + checks.error.message);
+  if (people.error) throw new Error("load people: " + people.error.message);
+  const own = new Map(saved.data.map((d) => [`${d.application_id}:${d.kind}`, d]));
+  const latest = new Map<string, { result: Assessment; profile_version_id: string }>();
+  for (const c of checks.data) if (!latest.has(c.job_id)) latest.set(c.job_id, { result: c.result as Assessment, profile_version_id: c.profile_version_id });
+  const recipients = new Map<string, { name: string; email: string }[]>();
+  type Linked = { application_id: string; contacts: { name: string; email: string | null } | null };
+  for (const p of people.data as unknown as Linked[]) {
+    if (!p.contacts?.email) continue;
+    recipients.set(p.application_id, [...(recipients.get(p.application_id) ?? []), { name: p.contacts.name, email: p.contacts.email }]);
+  }
+  const out: Record<string, RowDraft> = {};
+  for (const r of rows) {
+    const check = latest.get(r.job.id);
+    const evidence = check && profile && check.profile_version_id === profile.id ? evidenceOf(check.result) : [];
+    out[r.key] = { ...resolveDraft(r.kind, own.get(`${r.applicationId}:${r.kind}`), profile?.data ?? null, r.job, evidence), recipients: recipients.get(r.applicationId) ?? [] };
+  }
+  return out;
 }
 
 const draftInput = z.object({ subject: z.string().trim().max(300), body: z.string().trim().max(6000, "Keep the message under 6,000 characters.") });

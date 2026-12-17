@@ -242,7 +242,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
             </section>
           )}
 
-          {drafts && <MessageDrafts jobId={id} drafts={drafts} approved={!!profile} back={back} recipients={people.filter((p) => p.contact.email).map((p) => ({ name: p.contact.name, email: p.contact.email }))} />}
+          {drafts && <MessageDrafts jobId={id} drafts={drafts} approved={!!profile} back={back} open={typeof sp.draft === "string" ? sp.draft : undefined} recipients={people.filter((p) => p.contact.email).map((p) => ({ name: p.contact.name, email: p.contact.email }))} />}
         </div>
       )}
 

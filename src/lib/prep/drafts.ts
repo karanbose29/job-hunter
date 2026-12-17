@@ -15,6 +15,10 @@ export type JobFacts = { title: string; company: string };
 /** Gaps a draft leaves for the candidate, written as [like this]. */
 export const GAP = /\[[^\]\n]{1,80}\]/g;
 export const gapsIn = (text: string) => [...new Set(text.match(GAP) ?? [])];
+/** Text split into plain runs and [gaps], so a preview can mark the gaps. */
+export function gapParts(text: string): { text: string; gap: boolean }[] {
+  return text.split(/(\[[^\]\n]{1,80}\])/).filter(Boolean).map((t) => ({ text: t, gap: /^\[[^\]\n]{1,80}\]$/.test(t) }));
+}
 
 const sentence = (s: string) => {
   const t = s.trim().replace(/\s+/g, " ");
@@ -90,4 +94,13 @@ export function starterAnswers(profile: ProfileData, prefs: Preferences): Starte
 /** A mailto: link that opens the candidate's own email app with the draft, addressed to one of their contacts or no one. They send it themselves. */
 export function mailtoHref(subject: string, body: string, to = ""): string {
   return `mailto:${to ? encodeURIComponent(to).replace(/%40/g, "@") : ""}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
+const NO_PROFILE: ProfileData = { full_name: "", email: "", phone: "", headline: "", location: "", years_experience: null, skills: [], facts: [] };
+
+/** One message for one application: the candidate's saved text where there is one, otherwise a fresh start from the approved profile. */
+export function resolveDraft(kind: DraftKind, own: { subject: string; body: string; updated_at: string } | undefined, profile: ProfileData | null, job: JobFacts, evidenceIds: string[] = []) {
+  if (own) return { kind, subject: own.subject, body: own.body, saved: true, updated_at: own.updated_at as string | null, fact_ids: [] as string[] };
+  const d = buildDraft(kind, profile ?? NO_PROFILE, job, profile ? evidenceIds : []);
+  return { kind, subject: d.subject, body: d.body, saved: false, updated_at: null as string | null, fact_ids: d.fact_ids };
 }

@@ -5,6 +5,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 import { addJob, listBoard, moveStage, setInterviewAt } from "@/lib/services/applications";
 import { addToWatchlist, briefingSteps, listWatchlist, loadSuggestions, newPriorityRoles, rememberChoice, removeFromWatchlist, undoChoice, WATCHLIST_MAX } from "@/lib/services/assistant";
+import { addPerson } from "@/lib/services/crm";
+import { rowDrafts, saveDraftMessage } from "@/lib/services/prep";
 import { UserError } from "@/lib/services/types";
 
 const E = Object.fromEntries(readFileSync(".env.local", "utf8").split("\n").map((l) => l.match(/^([A-Z_]+)=(.*)$/)).filter(Boolean).map((m) => [m![1], m![2]]));
@@ -121,5 +123,31 @@ describe("proactive assistant", () => {
     await applied(u, 9);
     expect((await briefingSteps(u, null)).map((s) => s.id.split("-")[0])).toEqual(["find_contact"]);
     expect(await newPriorityRoles(u, null)).toBe(0);
+  });
+
+  it("loads row drafts in one go: saved text first, and only the candidate's own people with an email", async () => {
+    const [u, other] = await Promise.all([makeUser(), makeUser()]);
+    const a1 = await applied(u, 9, "Nykaa");
+    const a2 = await applied(u, 9, "Swiggy");
+    const job = async (appId: string) => {
+      const r = await admin.from("applications").select("job_id, jobs(id, title, company)").eq("id", appId).single();
+      return r.data!.jobs as unknown as { id: string; title: string; company: string };
+    };
+    const [j1, j2] = await Promise.all([job(a1), job(a2)]);
+    await saveDraftMessage(u, j1.id, "follow_up", { subject: "Checking in", body: "Hello Priya, still keen." });
+    await addPerson(u, j1.id, "recruiter", { input: { name: "Priya Shah", email: "priya@example.test" } });
+    await addPerson(u, j2.id, "recruiter", { input: { name: "No Email" } });
+    const rows = [
+      { key: "k1", applicationId: a1, kind: "follow_up" as const, job: j1 },
+      { key: "k2", applicationId: a2, kind: "follow_up" as const, job: j2 },
+    ];
+    const out = await rowDrafts(u, rows);
+    expect(out.k1).toMatchObject({ subject: "Checking in", saved: true, recipients: [{ name: "Priya Shah", email: "priya@example.test" }] });
+    expect(out.k2).toMatchObject({ saved: false, recipients: [] });
+    expect(out.k2.body).toContain("Product Manager role at Swiggy");
+    // Someone else asking for these applications gets templates with no people and no saved text.
+    const theirs = await rowDrafts(other, rows);
+    expect(theirs.k1).toMatchObject({ saved: false, recipients: [] });
+    expect(await rowDrafts(u, [])).toEqual({});
   });
 });
