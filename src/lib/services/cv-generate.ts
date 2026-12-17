@@ -154,7 +154,7 @@ export async function buildCv(ctx: Ctx, input: { intake: unknown; route?: BuildR
     const free = await d.consume(ctx.userId);
     if (free === "free") {
       try {
-        const reply = await d.completeHosted({ ...prompts, engine, thinkingLevel: HOSTED.cvThinkingLevel });
+        const reply = await d.completeHosted({ ...prompts, engine, thinkingLevel: HOSTED.cvThinkingLevel, meter: { kind: "cv_build", units: 0 } });
         await d.save(ctx, intake, src, usable(reply.raw));
       } catch (e) {
         await d.release(ctx.userId);

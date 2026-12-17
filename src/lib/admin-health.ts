@@ -11,6 +11,7 @@ export type AdminReads = {
   bin?: { error: unknown };
   engine?: { error: unknown };
   people?: { error: unknown };
+  usage?: { error: unknown };
 };
 
 export function missingDbChanges(r: AdminReads): string[] {
@@ -24,5 +25,6 @@ export function missingDbChanges(r: AdminReads): string[] {
   if (r.bin?.error) out.push("the bin (admin bin)");
   if (r.engine?.error) out.push("the AI provider (hosted provider)");
   if (r.people?.error) out.push("the people table, filters and bulk changes (admin console)");
+  if (r.usage?.error) out.push("AI use and spend (AI usage)");
   return out;
 }

@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { anonClient } from "@/lib/supabase/anon";
 import { redact } from "@/lib/redact";
 import { HOSTED, hostedEngine, hostedKeyFor, type HostedEngine } from "./hosted";
+import { recordHostedCall, type Meter } from "./hosted-usage";
 import { parseImportedResult } from "./handoff";
 import { PROVIDER_INFO, modelAllowed, type Provider } from "./providers";
 
@@ -34,10 +35,15 @@ const FRIENDLY: Record<ByokFailure, string> = {
 
 /** The provider call failed. `message` is safe to show; `detail` is redacted and safe to log. */
 export class ByokProviderError extends Error {
+  /** Tokens the provider says it used, when it answered but the answer could not be used (it is still billed). */
+  usage: Usage | null = null;
   constructor(readonly kind: ByokFailure, readonly status: number | null, readonly detail: string) {
     super(FRIENDLY[kind]);
   }
 }
+
+/** Tokens one call used, as the provider reports them. Output includes thinking, which is billed as output. */
+export type Usage = { input: number; output: number };
 
 type Fetcher = typeof fetch;
 
@@ -142,13 +148,38 @@ export function buildRequest(provider: Provider, model: string, apiKey: string, 
   }
 }
 
-type Reply = { text: string; model: string | null };
+type Reply = { text: string; model: string | null; usage: Usage | null };
+
+const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : 0);
+
+/** The tokens from a provider's success response, or null when it does not say. */
+export function readUsage(provider: Provider, body: unknown): Usage | null {
+  const b = (body ?? {}) as Record<string, unknown>;
+  switch (provider) {
+    case "gemini": {
+      const u = b.usageMetadata as Record<string, unknown> | undefined;
+      return u ? { input: n(u.promptTokenCount), output: n(u.candidatesTokenCount) + n(u.thoughtsTokenCount) } : null;
+    }
+    case "openai":
+    case "openrouter": {
+      const u = b.usage as Record<string, unknown> | undefined;
+      return u ? { input: n(u.prompt_tokens), output: n(u.completion_tokens) } : null;
+    }
+    case "anthropic": {
+      const u = b.usage as Record<string, unknown> | undefined;
+      return u ? { input: n(u.input_tokens) + n(u.cache_creation_input_tokens) + n(u.cache_read_input_tokens), output: n(u.output_tokens) } : null;
+    }
+  }
+}
 
 /** The text and the model that answered, from a provider's success response. */
 export function readReply(provider: Provider, body: unknown): Reply {
   const b = (body ?? {}) as Record<string, unknown>;
+  const usage = readUsage(provider, body);
   const fail = (why: string): never => {
-    throw new ByokProviderError(why === "refused" ? "refused" : "bad_response", 200, why);
+    const e = new ByokProviderError(why === "refused" ? "refused" : "bad_response", 200, why);
+    e.usage = usage;
+    throw e;
   };
   switch (provider) {
     case "gemini": {
@@ -156,20 +187,20 @@ export function readReply(provider: Provider, body: unknown): Reply {
       if (!cand) fail((b.promptFeedback as { blockReason?: string } | undefined)?.blockReason ? "refused" : "no candidates");
       if (cand!.finishReason === "SAFETY" || cand!.finishReason === "PROHIBITED_CONTENT") fail("refused");
       const text = (cand!.content?.parts ?? []).filter((x) => !x.thought).map((x) => x.text ?? "").join("");
-      return { text, model: typeof b.modelVersion === "string" ? b.modelVersion : null };
+      return { text, model: typeof b.modelVersion === "string" ? b.modelVersion : null, usage };
     }
     case "openai":
     case "openrouter": {
       const choice = (b.choices as { message?: { content?: string | null; refusal?: string | null }; finish_reason?: string }[] | undefined)?.[0];
       if (!choice) fail("no choices");
       if (choice!.message?.refusal || choice!.finish_reason === "content_filter") fail("refused");
-      return { text: choice!.message?.content ?? "", model: typeof b.model === "string" ? b.model : null };
+      return { text: choice!.message?.content ?? "", model: typeof b.model === "string" ? b.model : null, usage };
     }
     case "anthropic": {
       if (b.stop_reason === "refusal") fail("refused");
       const text = ((b.content as { type: string; text?: string }[] | undefined) ?? [])
         .filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
-      return { text, model: typeof b.model === "string" ? b.model : null };
+      return { text, model: typeof b.model === "string" ? b.model : null, usage };
     }
   }
 }
@@ -234,6 +265,8 @@ export type ByokCompletion = {
   raw: string;
   /** The same result the handoff panel's paste-back produces. */
   parsed: ReturnType<typeof parseImportedResult>;
+  /** Tokens used, when the provider says. */
+  usage?: Usage | null;
 };
 
 type CompletionInput = {
@@ -264,18 +297,33 @@ export async function runByokCompletion(input: CompletionInput & { userId: strin
  * The same on Job Hunter's own key, on the provider and model chosen on /admin (or `engine`, which the
  * claim names). The caller claims the run first: that is what limits spending, and checks consent.
  */
-export async function runHostedCompletion(input: Pick<CompletionInput, "systemPrompt" | "userPrompt" | "maxTokens" | "thinkingLevel" | "noThinking"> & { engine?: HostedEngine }, deps: Pick<ByokDeps, "fetcher"> = {}): Promise<ByokCompletion> {
+export async function runHostedCompletion(
+  input: Pick<CompletionInput, "systemPrompt" | "userPrompt" | "maxTokens" | "thinkingLevel" | "noThinking"> & { engine?: HostedEngine; meter?: Meter },
+  deps: Pick<ByokDeps, "fetcher"> & { record?: typeof recordHostedCall } = {},
+): Promise<ByokCompletion> {
   const engine = input.engine ?? await hostedEngine();
   const key = process.env.HOSTED_AI_ENABLED === "1" ? hostedKeyFor(engine.provider) : null;
   if (!key) throw new ByokConfigurationError("Job Hunter's AI is not set up.");
   const gemini = engine.provider === "gemini";
-  return complete({
+  // Each call is recorded for /admin's AI use, priced by the model asked for, whether or not it worked.
+  const record = (ok: boolean, usage: Usage | null | undefined) => input.meter
+    ? (deps.record ?? recordHostedCall)({ ...input.meter, provider: engine.provider, model: engine.model, ok, input: usage?.input ?? null, output: usage?.output ?? null })
+    : Promise.resolve();
+  let reply: ByokCompletion;
+  try {
+    reply = await complete({
     systemPrompt: input.systemPrompt, userPrompt: input.userPrompt, provider: engine.provider,
     // Thinking levels are Gemini's; other providers use their own defaults.
     thinkingLevel: gemini && !input.noThinking ? input.thinkingLevel ?? HOSTED.thinkingLevel : undefined,
     noThinking: input.noThinking,
     maxTokens: input.maxTokens ?? HOSTED.maxTokens, timeoutMs: HOSTED.timeoutMs,
   }, engine.model, key, deps);
+  } catch (e) {
+    await record(false, e instanceof ByokProviderError ? e.usage : null);
+    throw e;
+  }
+  await record(true, reply.usage);
+  return reply;
 }
 
 async function complete(input: CompletionInput, model: string, apiKey: string, deps: ByokDeps): Promise<ByokCompletion> {
@@ -289,8 +337,12 @@ async function complete(input: CompletionInput, model: string, apiKey: string, d
     if (noThinking && e instanceof ByokProviderError && e.status === 400 && /thinking/i.test(e.detail)) return ask(false);
     throw e;
   });
-  if (!reply.text.trim()) throw new ByokProviderError("bad_response", 200, "empty reply");
-  return { provider: input.provider, model: reply.model ?? model, raw: reply.text, parsed: parseImportedResult(reply.text) };
+  if (!reply.text.trim()) {
+    const e = new ByokProviderError("bad_response", 200, "empty reply");
+    e.usage = reply.usage;
+    throw e;
+  }
+  return { provider: input.provider, model: reply.model ?? model, raw: reply.text, parsed: parseImportedResult(reply.text), usage: reply.usage };
 }
 
 /**
