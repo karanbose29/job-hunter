@@ -14,6 +14,7 @@ export type AdminReads = {
   usage?: { error: unknown };
   funnel?: { error: unknown };
   invites?: { error: unknown };
+  sources?: { error: unknown };
 };
 
 export function missingDbChanges(r: AdminReads): string[] {
@@ -30,5 +31,6 @@ export function missingDbChanges(r: AdminReads): string[] {
   if (r.usage?.error) out.push("AI use and spend (AI usage)");
   if (r.funnel?.error) out.push("the candidate funnel (admin funnel)");
   if (r.invites?.error) out.push("invites and group links (beta invites)");
+  if (r.sources?.error) out.push("job sources (admin sources)");
   return out;
 }

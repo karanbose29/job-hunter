@@ -52,6 +52,10 @@ export function describeLog(r: LogRow): string {
       return state === "off" ? `Turned off the group link "${group}"` : `Saved the group link "${group}": ${runs} extra ${runs === "1" ? "run" : "runs"}, ${cv} extra CV ${cv === "1" ? "build" : "builds"}, up to ${people(r.amount)}`;
     }
     case "invite_revoke": return "Revoked an invite";
+    case "catalog_add": return `Added ${r.detail ?? "a company"} to Job Hunter's company list`;
+    case "catalog_pause": return `Paused reading ${r.detail ?? "a company"}`;
+    case "catalog_resume": return `Resumed reading ${r.detail ?? "a company"}`;
+    case "catalog_sync": return `Read ${r.detail ?? "a company"}'s board now`;
     default: return r.action;
   }
 }

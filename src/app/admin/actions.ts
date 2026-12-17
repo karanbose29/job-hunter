@@ -16,6 +16,9 @@ import { UserError } from "@/lib/services/types";
 import { tidyRole } from "@/lib/preference-values";
 import { binAccount, purgeAccount, restoreAccount, type BinRow } from "@/lib/services/admin-bin";
 import { resendBatch } from "@/lib/alerts/email";
+import { readCatalogCompany } from "@/lib/services/catalog";
+import { anonClient } from "@/lib/supabase/anon";
+import { BOARD_RE, companyFromBoard, parseBoardInput } from "@/lib/sources/boards";
 import { siteOrigin } from "@/lib/site-origin";
 import {
   groupSlug, INVITE_DAYS, INVITE_DEFAULTS, inviteEmail, inviteSummary, MAX_EMAILS, MAX_GROUP_USES, MAX_INVITE_CV, MAX_INVITE_RUNS,
@@ -426,6 +429,77 @@ export async function revokeInviteAction(formData: FormData) {
     if (error) {
       if (/already used/.test(error.message)) throw new UserError("That invite was already used or revoked.");
       throw new Error(error.message);
+    }
+  });
+}
+
+// ---------- sources: Job Hunter's company list ----------
+
+const CATALOG_PROVIDERS = ["greenhouse", "lever", "ashby", "smartrecruiters"] as const;
+type CatalogProvider = (typeof CATALOG_PROVIDERS)[number];
+
+/** Read one catalog company now, and say what happened. Needs CRON_SECRET, as the morning run does. */
+async function syncNow(supabase: Awaited<ReturnType<typeof requireAdmin>>["supabase"], id: string): Promise<string> {
+  const secret = process.env.CRON_SECRET;
+  if (!secret) throw new UserError("Sync needs CRON_SECRET, which is not set here.");
+  const { data, error } = await supabase.rpc("admin_start_catalog_check", { p_id: id });
+  if (error) {
+    if (/check running/.test(error.message)) throw new UserError("That company is being read right now. Try again in a minute.");
+    throw new Error(error.message);
+  }
+  const c = ((data ?? []) as { company_id: string; provider: CatalogProvider; board: string; company: string }[])[0];
+  if (!c) throw new Error("no check started");
+  const { failed, added } = await readCatalogCompany({ anon: anonClient(), secret }, c);
+  const { data: row } = await supabase.from("catalog_companies").select("last_found, last_error").eq("id", id).maybeSingle();
+  if (failed) return `Could not read ${c.company}: ${row?.last_error ?? "the board did not answer"}`;
+  const open = row?.last_found ?? 0;
+  return `Read ${c.company}: ${open} open ${open === 1 ? "job" : "jobs"}${added ? `, ${added} new` : ""}. Candidates get new matches at the next morning run.`;
+}
+
+export async function syncCatalogAction(formData: FormData) {
+  const { supabase } = await requireAdmin();
+  const id = formData.get("company");
+  let text = "";
+  await runAction(backFrom(formData), () => text, async () => {
+    if (!isId(id)) throw new Error("bad company id");
+    text = await syncNow(supabase, id);
+  });
+}
+
+export async function setCatalogActiveAction(formData: FormData) {
+  const { supabase } = await requireAdmin();
+  const id = formData.get("company");
+  const active = formData.get("active") === "on";
+  const name = String(formData.get("name") ?? "that company").slice(0, 200);
+  await runAction(backFrom(formData), active ? `Resumed ${name}. It is read again from the next morning run.` : `Paused ${name}. It is not read until you resume it; its jobs stay as they are.`, async () => {
+    if (!isId(id)) throw new Error("bad company id");
+    const { error } = await supabase.rpc("admin_set_catalog_active", { p_id: id, p_active: active });
+    if (error) throw new Error(error.message);
+  });
+}
+
+/** Add a company to Job Hunter's list, from a board link or a provider and board name, and read it straight away. */
+export async function addCatalogAction(formData: FormData) {
+  const { supabase } = await requireAdmin();
+  const raw = String(formData.get("board") ?? "").trim();
+  const chosen = String(formData.get("provider") ?? "");
+  const parsed = parseBoardInput(raw);
+  const provider = (parsed?.provider ?? chosen) as CatalogProvider;
+  const board = parsed?.board ?? raw;
+  const company = String(formData.get("name") ?? "").trim().slice(0, 200) || (BOARD_RE.test(board) ? companyFromBoard(board) : "");
+  let text = "";
+  await runAction(backFrom(formData), () => text, async () => {
+    if (!CATALOG_PROVIDERS.includes(provider)) throw new UserError("Pick the board's provider, or paste the board's link.");
+    if (!BOARD_RE.test(board)) throw new UserError("That is not a board name. Paste the board's link, such as https://boards.greenhouse.io/acme, or just acme.");
+    const { data, error } = await supabase.rpc("admin_add_catalog_company", { p_provider: provider, p_board: board, p_company: company });
+    if (error) {
+      if (/already listed/.test(error.message)) throw new UserError(`${company} is already on the list.`);
+      throw new Error(error.message);
+    }
+    try {
+      text = `Added ${company}. ${await syncNow(supabase, data as string)}`;
+    } catch (e) {
+      text = `Added ${company}. It is read at the next morning run${e instanceof UserError ? ` (${e.message})` : ""}.`;
     }
   });
 }
