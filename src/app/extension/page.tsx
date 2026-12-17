@@ -46,9 +46,13 @@ export default function ExtensionPage() {
       {demo && (
         <div className="space-y-2">
           <h2 className="text-base">Watch how to install it</h2>
-          <div className="relative w-full overflow-hidden rounded-lg border border-border" style={{ aspectRatio: "16 / 10" }}>
+          <div className="relative w-full overflow-hidden rounded-lg border border-border bg-surface" style={{ aspectRatio: "16 / 10" }}>
+            <p className="hint absolute inset-0 flex items-center justify-center text-sm">Loading the walkthrough…</p>
             <iframe src={demo} title="How to install the Job Hunter Chrome extension" className="absolute inset-0 h-full w-full" loading="lazy" allow="clipboard-write; fullscreen" allowFullScreen />
           </div>
+          <p className="hint text-sm">
+            Not showing? <a href={demo.replace("/embed/", "/demo/")} target="_blank" rel="noopener noreferrer" className="link" data-testid="demo-link">Open the walkthrough in a new tab</a>. Some ad and privacy blockers hide it.
+          </p>
         </div>
       )}
 
