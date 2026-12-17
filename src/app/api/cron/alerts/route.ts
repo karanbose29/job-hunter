@@ -15,6 +15,13 @@ export const maxDuration = 60;
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
   if (!cronAuthorised(req, secret)) return Response.json({ ok: false }, { status: 401 });
+  // Beta invites: clear the emails of used, revoked and expired invites (also done whenever /admin lists them).
+  try {
+    const purge = await anonClient().rpc("invite_purge", { p_secret: secret });
+    if (purge.error) console.error("[invite purge failed]", purge.error.message);
+  } catch {
+    console.error("[invite purge failed]", "unreachable");
+  }
   if (!alertEmailEnabled()) return Response.json({ ok: true, off: true });
   try {
     const result = await runAlerts({

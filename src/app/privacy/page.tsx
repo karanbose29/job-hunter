@@ -109,6 +109,7 @@ export default async function PrivacyPage() {
         <li>Every update and offer email has an unsubscribe link that stops them in one click. Unsubscribing does not stop account emails, or alerts you have turned on.</li>
         <li>We may also show news about Job Hunter and partner offers inside the app. An offer is always marked as one.</li>
         <li>We do not use the phone number in your CV, or any other phone number, to call, text or WhatsApp you with updates or offers.</li>
+        <li><strong>Beta invites</strong>: during the beta we may email someone an invite because they asked us for one or we know them. We keep that address only to send the invite, and delete it when they sign up, when we cancel the invite, or 30 days after we sent it, whichever comes first. If they sign up from it, we keep which invite or group link they used and the extra applications or CV builds it gave them.</li>
       </ul>
 
       <h2>If you try the preview without an account</h2>
@@ -138,7 +139,7 @@ export default async function PrivacyPage() {
         {hosted && <li><strong>{ai.to}</strong> runs the AI that writes your drafts, only if you agree to use it, as described above.</li>}
         <li><strong>Your AI provider</strong>, only if you connect your own key, as described above.</li>
         <li><strong>Google</strong> and <strong>LinkedIn</strong>, only if you choose to sign in with them. They learn that you signed in to Job Hunter.</li>
-        <li><strong>Resend</strong> sends our emails: account emails, alert emails if you turn them on, and updates and offers unless you unsubscribe. It receives your email address and the email it sends, which for alerts and matching jobs includes the titles of jobs and tasks.</li>
+        <li><strong>Resend</strong> sends our emails: account emails, alert emails if you turn them on, beta invites, and updates and offers unless you unsubscribe. It receives your email address and the email it sends, which for alerts and matching jobs includes the titles of jobs and tasks.</li>
         {recording && <li><strong>PostHog</strong> keeps the recordings described above, possibly outside India.</li>}
       </ul>
 

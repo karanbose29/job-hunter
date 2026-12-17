@@ -6,6 +6,9 @@ import { PanelShell } from "@/components/admin/PanelShell";
 import { PeopleTable } from "@/components/admin/PeopleTable";
 import { AiUse } from "@/components/admin/AiUse";
 import { FunnelView } from "@/components/admin/FunnelView";
+import { InvitesView } from "@/components/admin/InvitesView";
+import { readInvites } from "@/lib/invites";
+import { siteOrigin } from "@/lib/site-origin";
 import { posthogAppUrl } from "@/lib/analytics";
 import { readFunnel } from "@/lib/admin-funnel";
 import { budgetLeft, readUsageSummary, usd } from "@/lib/admin-usage";
@@ -30,7 +33,7 @@ import {
 export const metadata = { title: "Admin · Job Hunter" };
 
 type Summary = { accounts: number; with_credits: number; calls_today: number; calls_month: number; paused: boolean; binned?: number };
-const TABS = { users: "Users", funnel: "Funnel", ai: "AI use", log: "Recent changes", titles: "Role titles", bin: "Bin" } as const;
+const TABS = { users: "Users", invites: "Invites", funnel: "Funnel", ai: "AI use", log: "Recent changes", titles: "Role titles", bin: "Bin" } as const;
 type Tab = keyof typeof TABS;
 const whenTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
@@ -63,6 +66,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   ]);
   const { data: usageRaw, error: usageError } = await usageCall;
   const funnelRes = funnelCall ? await funnelCall : null;
+  const invitesRes = tab === "invites" ? await supabase.rpc("admin_list_invites") : null;
   const s = (summary ?? { accounts: 0, with_credits: 0, calls_today: 0, calls_month: 0, paused: false }) as Summary;
   const log = (logRows ?? []) as LogRow[];
   const bank = splitBank((bankRows ?? []) as BankRow[]);
@@ -77,12 +81,13 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
     people: { error: people.error },
     usage: { error: usageError },
     funnel: { error: funnelRes?.error ?? null },
+    invites: { error: invitesRes?.error ?? null },
   });
   if (missing.length) console.error("admin: database is behind the code", { missing });
   const engine = readEngine(engineRow);
   const keys = hostedKeysSet();
   const options = engineOptions(keys);
-  const count = { users: s.accounts, funnel: null, ai: null, log: null, titles: bank.pending.length, bin: bin.length };
+  const count = { users: s.accounts, invites: null, funnel: null, ai: null, log: null, titles: bank.pending.length, bin: bin.length };
   const usage = usageError ? null : readUsageSummary(usageRaw);
   const left = usage ? budgetLeft(usage.budget) : null;
 
@@ -162,6 +167,9 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
 
       {tab === "users" && <Users view={view} people={people} facets={facets} openId={openId} here={here} done={typeof sp.ok === "string" ? sp.ok : ""} />}
       {tab === "users" && openId && <Panel person={person} view={view} here={here} self={openId === me.user.id} folders={facets.batches.map((b) => b.value)} />}
+      {tab === "invites" && (invitesRes && !invitesRes.error
+        ? <InvitesView {...readInvites(invitesRes.data)} origin={await siteOrigin()} canEmail={!!process.env.RESEND_API_KEY} />
+        : <p className="card">Invites could not be read.</p>)}
       {tab === "log" && <Log log={log} />}
       {tab === "titles" && <Titles bank={bank} />}
       {tab === "bin" && <Bin bin={bin} />}

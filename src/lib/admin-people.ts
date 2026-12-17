@@ -9,7 +9,7 @@ export type PerPage = (typeof PER_PAGES)[number];
 export const SORTS = { joined: "Newest first", oldest: "Oldest first", seen: "Last signed in", runs: "Most runs used" } as const;
 export type Sort = keyof typeof SORTS;
 export const EXP_BANDS = { "0-2": "0–2 years", "3-5": "3–5 years", "6-10": "6–10 years", "10+": "10+ years", none: "Not given" } as const;
-export const ACTIVITY = { recent: "Signed in, last 7 days", ai: "Used AI this month", credits: "Has extra credits" } as const;
+export const ACTIVITY = { recent: "Signed in, last 7 days", ai: "Used AI this month", credits: "Has extra credits", no_cv: "No CV yet" } as const;
 /** "-" in a filter means "has none" (no folder, no join link...). Folders are stored as accounts.admin_batch. */
 export const NONE = "-";
 /** Over this many people, a bulk change asks for the number to be typed. */

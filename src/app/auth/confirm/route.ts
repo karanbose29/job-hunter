@@ -3,6 +3,7 @@ import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { PROVIDERS, isProvider } from "@/lib/auth-providers";
 import { JOIN_COOKIE, readJoinCookie } from "@/lib/beta";
+import { INVITE_COOKIE, normaliseInviteCode } from "@/lib/invites";
 import { trackEvent } from "@/lib/analytics-server";
 
 // Landing page for the links in Supabase's emails (sign-up confirmation and password reset),
@@ -46,6 +47,13 @@ export async function GET(request: NextRequest) {
     if (source) {
       await supabase.rpc("claim_join_source", { p_source: source });
       response.cookies.delete(JOIN_COOKIE);
+    }
+    // The same for a beta invite: its bonus, once, for an account made in the last day (email
+    // sign-ups used it already, so this changes nothing for them).
+    const invite = normaliseInviteCode(request.cookies.get(INVITE_COOKIE)?.value);
+    if (invite) {
+      await supabase.rpc("redeem_invite", { p_code: invite });
+      response.cookies.delete(INVITE_COOKIE);
     }
     return response;
   }

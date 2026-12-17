@@ -13,6 +13,7 @@ export type AdminReads = {
   people?: { error: unknown };
   usage?: { error: unknown };
   funnel?: { error: unknown };
+  invites?: { error: unknown };
 };
 
 export function missingDbChanges(r: AdminReads): string[] {
@@ -28,5 +29,6 @@ export function missingDbChanges(r: AdminReads): string[] {
   if (r.people?.error) out.push("the people table, filters and bulk changes (admin console)");
   if (r.usage?.error) out.push("AI use and spend (AI usage)");
   if (r.funnel?.error) out.push("the candidate funnel (admin funnel)");
+  if (r.invites?.error) out.push("invites and group links (beta invites)");
   return out;
 }

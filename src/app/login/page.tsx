@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { PROVIDERS, enabledProviders, isProvider } from "@/lib/auth-providers";
 import { afterSignIn } from "@/lib/share";
 import { JOIN_COOKIE, readJoinCookie } from "@/lib/beta";
+import { INVITE_COOKIE, normaliseInviteCode } from "@/lib/invites";
 
 const creds = z.object({
   email: z.string().trim().email("Enter a valid email address."),
@@ -39,12 +40,15 @@ async function signUp(formData: FormData) {
   // Send the confirmation link back to this site; Supabase only accepts URLs on its redirect allow-list.
   const origin = (await headers()).get("origin");
   // The group of a beta /join link this browser opened, kept on the account (handle_new_user_join_source).
-  const source = readJoinCookie((await cookies()).get(JOIN_COOKIE)?.value);
+  const jar = await cookies();
+  const source = readJoinCookie(jar.get(JOIN_COOKIE)?.value);
+  // A beta invite this browser opened: the database gives its bonus when the account is made.
+  const invite = normaliseInviteCode(jar.get(INVITE_COOKIE)?.value);
   const { data, error } = await supabase.auth.signUp({
     ...parsed.data,
     options: {
       ...(origin ? { emailRedirectTo: `${origin}/auth/confirm` } : {}),
-      ...(source ? { data: { join_source: source } } : {}),
+      ...(source || invite ? { data: { ...(source ? { join_source: source } : {}), ...(invite ? { invite_code: invite } : {}) } } : {}),
     },
   });
   if (error?.status === 429) {
