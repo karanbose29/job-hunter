@@ -1,278 +1,131 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
-import { runAction } from "@/lib/action";
+import { AutoSubmitSelect } from "@/components/admin/AutoSubmit";
+import { PanelShell } from "@/components/admin/PanelShell";
+import { PeopleTable } from "@/components/admin/PeopleTable";
 import { cvBuildLine, describeLog, runsUsed, type LogRow } from "@/lib/admin-log";
 import { missingDbChanges } from "@/lib/admin-health";
-import { engineOptions, parseEngineChoice } from "@/lib/admin-engine";
-import { hostedEngineName, hostedKeyFor, hostedKeysSet, HOSTED_KEY_ENV, readEngine } from "@/lib/ai/hosted";
-import { engineTestMessage, testHostedEngine } from "@/lib/services/hosted-test";
-import { adjustedMessage, MAX_CV, MAX_RUNS, parseAmount, type Adjusted } from "@/lib/admin-credits";
-import { requireUser } from "@/lib/auth";
-import { UserError } from "@/lib/services/types";
+import { engineOptions } from "@/lib/admin-engine";
+import { MAX_CV, MAX_RUNS } from "@/lib/admin-credits";
+import {
+  ACTIVITY, EXP_BANDS, filterChips, hasFilter, NONE, pageCount, pageList, PER_PAGES, rangeText, readView, SORTS, viewHref, type View,
+} from "@/lib/admin-people";
+import { hostedEngineName, hostedKeysSet, HOSTED_KEY_ENV, readEngine } from "@/lib/ai/hosted";
+import { requireAdmin, purgeDue } from "@/lib/services/admin-auth";
+import { daysLeft, type BinRow } from "@/lib/services/admin-bin";
+import { expLabel, listPeople, peopleFacets, personDetail, PROVIDER, toRow, when, type PersonDetail } from "@/lib/services/admin-people";
 import { hostedLimits } from "@/lib/services/hunt";
-import { tidyRole } from "@/lib/preference-values";
 import { splitBank, SUGGEST_AT, type BankRow } from "@/lib/services/role-bank";
-import { binAccount, daysLeft, dueForPurge, purgeAccount, restoreAccount, type BinRow } from "@/lib/services/admin-bin";
+import {
+  approveTitleAction, binAction, emptyBinAction, giveAction, giveCvAction, otherAmountAction, pauseAction, purgeAction, rejectTitleAction,
+  restoreAction, resumeAction, setBatchAction, switchEngineAction, takeAction, takeCvAction, testEngineAction,
+} from "./actions";
 
 export const metadata = { title: "Admin · Job Hunter" };
 
-type Row = {
-  user_id: string; email: string | null; name: string | null; provider: string | null; join_source: string | null;
-  created_at: string; last_sign_in_at: string | null; runs_used: number; bonus: number; cv_used: number; cv_bonus: number;
-};
-type Summary = { accounts: number; with_credits: number; sources: Record<string, number>; calls_today: number; calls_month: number; paused: boolean; binned?: number };
-
-const PROVIDER: Record<string, string> = { email: "Email", google: "Google", linkedin_oidc: "LinkedIn" };
-const when = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+type Summary = { accounts: number; with_credits: number; calls_today: number; calls_month: number; paused: boolean; binned?: number };
+const TABS = { users: "Users", log: "Recent changes", titles: "Role titles", bin: "Bin" } as const;
+type Tab = keyof typeof TABS;
 const whenTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
-const backTo = (q: string) => `/admin${q ? `?q=${encodeURIComponent(q)}` : ""}`;
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
-
-/** Admins only (public.app_admins); anyone else gets a plain "not found". Every database function checks again. */
-async function requireAdmin() {
-  const ctx = await requireUser();
-  const { data } = await ctx.supabase.rpc("is_admin");
-  if (data !== true) notFound();
-  return ctx;
-}
-
-// Two actions, not one button value: React replaces the name of a button that runs a server action.
-async function giveAction(formData: FormData) {
-  "use server";
-  await changeBonus(formData, 5);
-}
-
-async function takeAction(formData: FormData) {
-  "use server";
-  await changeBonus(formData, -5);
-}
-
-async function changeBonus(formData: FormData, delta: 5 | -5) {
-  await adjustCredits(formData, { runs: delta, cv: 0 });
-}
-
-async function giveCvAction(formData: FormData) {
-  "use server";
-  await changeCvBonus(formData, 1);
-}
-
-async function takeCvAction(formData: FormData) {
-  "use server";
-  await changeCvBonus(formData, -1);
-}
-
-async function changeCvBonus(formData: FormData, delta: 1 | -1) {
-  await adjustCredits(formData, { runs: 0, cv: delta });
-}
-
-async function otherAmountAction(formData: FormData) {
-  "use server";
-  const runs = parseAmount(formData.get("runs"), MAX_RUNS);
-  const cv = parseAmount(formData.get("cv"), MAX_CV);
-  await adjustCredits(formData, runs === null || cv === null ? null : { runs, cv });
-}
-
-/** Give or take back credits; the message says what was actually given, which a limit can make less. */
-async function adjustCredits(formData: FormData, asked: { runs: number; cv: number } | null) {
-  const { supabase } = await requireAdmin();
-  const user = formData.get("user");
-  const q = String(formData.get("q") ?? "").slice(0, 100);
-  const who = String(formData.get("who") ?? "this person").slice(0, 200);
-  const note = String(formData.get("note") ?? "").trim().slice(0, 200) || null;
-  let got: Adjusted | null = null;
-  await runAction(backTo(q), () => adjustedMessage(who, asked!, got!), async () => {
-    if (!isId(user)) throw new Error("bad user id");
-    if (!asked) throw new UserError(`Use whole numbers: runs from -${MAX_RUNS} to ${MAX_RUNS}, CV builds from -${MAX_CV} to ${MAX_CV}. A minus takes back.`);
-    if (asked.runs === 0 && asked.cv === 0) throw new UserError("Enter a number of runs or CV builds to give or take back.");
-    const { data, error } = await supabase.rpc("admin_adjust_credits", { p_user: user, p_runs: asked.runs, p_cv: asked.cv, p_note: note });
-    if (error) {
-      if (/being deleted/.test(error.message)) throw new UserError("That account is being deleted, so its credits cannot change.");
-      throw new Error(error.message);
-    }
-    got = data as Adjusted;
-  });
-}
-
-async function pauseAction() {
-  "use server";
-  await setPaused(true);
-}
-
-async function resumeAction() {
-  "use server";
-  await setPaused(false);
-}
-
-async function setPaused(paused: boolean) {
-  const { supabase } = await requireAdmin();
-  await runAction("/admin", paused ? "Job Hunter's AI is paused for everyone." : "Job Hunter's AI is on again.", async () => {
-    const { error } = await supabase.rpc("admin_set_ai_paused", { p_paused: paused });
-    if (error) throw new Error(error.message);
-  });
-}
-
-async function binAction(formData: FormData) {
-  "use server";
-  const a = await requireAdmin();
-  const user = formData.get("user");
-  const q = String(formData.get("q") ?? "").slice(0, 100);
-  const who = String(formData.get("who") ?? "this person").slice(0, 200);
-  const reason = String(formData.get("reason") ?? "").trim().slice(0, 200) || null;
-  await runAction(backTo(q), `Moved ${who} to the bin. They cannot sign in, and their account is deleted in 30 days unless you restore it.`, async () => {
-    if (!isId(user)) throw new Error("bad user id");
-    await binAccount(a, user, reason);
-  });
-}
-
-async function restoreAction(formData: FormData) {
-  "use server";
-  const a = await requireAdmin();
-  const user = formData.get("user");
-  const who = String(formData.get("who") ?? "this person").slice(0, 200);
-  await runAction("/admin", `Restored ${who}. They can sign in again.`, async () => {
-    if (!isId(user)) throw new Error("bad user id");
-    await restoreAccount(a, user);
-  });
-}
-
-async function purgeAction(formData: FormData) {
-  "use server";
-  const a = await requireAdmin();
-  const user = formData.get("user");
-  const confirm = String(formData.get("confirm") ?? "").slice(0, 320);
-  await runAction("/admin", "Deleted that account for good, with its CV files.", async () => {
-    if (!isId(user)) throw new Error("bad user id");
-    if (!confirm.trim()) throw new UserError("Type their email to delete them.");
-    await purgeAccount(a, user, confirm);
-  });
-}
-
-async function emptyBinAction(formData: FormData) {
-  "use server";
-  const a = await requireAdmin();
-  const typed = String(formData.get("confirm") ?? "").trim().toLowerCase();
-  let n = 0;
-  await runAction("/admin", () => `Emptied the bin: deleted ${n} ${n === 1 ? "account" : "accounts"} for good.`, async () => {
-    if (typed !== "empty bin") throw new UserError("Type empty bin to delete everyone in the bin.");
-    const { data, error } = await a.supabase.rpc("admin_list_bin");
-    if (error) throw new Error(error.message);
-    for (const r of (data ?? []) as BinRow[]) {
-      await purgeAccount(a, r.user_id, "empty bin");
-      n++;
-    }
-  });
-}
-
-/** Delete binned accounts whose 30 days are up, a few each time /admin opens. Failures stay in the bin for next time. */
-async function purgeDue(a: Awaited<ReturnType<typeof requireAdmin>>, rows: BinRow[]) {
-  let done = 0, failed = 0;
-  for (const r of dueForPurge(rows).slice(0, 5)) {
-    try { await purgeAccount(a, r.user_id, null); done++; }
-    catch (e) { failed++; console.error("admin bin: purge failed", e instanceof Error ? e.message : "unknown"); }
-  }
-  return { done, failed };
-}
-
-/** The provider and model chosen under "Change AI…", with its key set; else a message saying why not. */
-function chosenEngine(formData: FormData) {
-  const engine = parseEngineChoice(formData.get("engine"), formData.get("openrouter_model"));
-  if (!engine) throw new UserError("Choose a provider and model from the list. An OpenRouter model id looks like google/gemini-3.5-flash-lite.");
-  if (!hostedKeyFor(engine.provider)) throw new UserError(`There is no key for ${hostedEngineName(engine)}. Add ${HOSTED_KEY_ENV[engine.provider]} in Vercel and redeploy first.`);
-  return engine;
-}
-
-async function testEngineAction(formData: FormData) {
-  "use server";
-  await requireAdmin();
-  let text = "";
-  await runAction("/admin", () => text, async () => {
-    const engine = chosenEngine(formData);
-    const msg = engineTestMessage(hostedEngineName(engine), await testHostedEngine(engine));
-    if (!msg.ok) throw new UserError(msg.text);
-    text = msg.text;
-  });
-}
-
-async function switchEngineAction(formData: FormData) {
-  "use server";
-  const { supabase } = await requireAdmin();
-  let name = "";
-  await runAction("/admin", () => `Job Hunter's AI now runs on ${name}. Anyone who has not agreed to this company is asked before their next draft.`, async () => {
-    const engine = chosenEngine(formData);
-    name = hostedEngineName(engine);
-    const { error } = await supabase.rpc("admin_set_hosted_engine", { p_provider: engine.provider, p_model: engine.model });
-    if (error) throw /already in use/.test(error.message) ? new UserError(`Job Hunter's AI already runs on ${name}.`) : new Error(error.message);
-  });
-}
-
-async function approveTitleAction(formData: FormData) {
-  "use server";
-  await reviewTitle(formData, true);
-}
-
-async function rejectTitleAction(formData: FormData) {
-  "use server";
-  await reviewTitle(formData, false);
-}
-
-async function reviewTitle(formData: FormData, approve: boolean) {
-  const { supabase } = await requireAdmin();
-  const key = String(formData.get("key") ?? "").slice(0, 200);
-  const name = tidyRole(String(formData.get("title") ?? "").replace(/,/g, " ").slice(0, 80));
-  await runAction("/admin", approve ? `Added "${name}" to everyone's role list.` : "Rejected that title. No one else will see it.", async () => {
-    if (!key) throw new Error("no title key");
-    if (approve && !/\p{L}/u.test(name)) throw new UserError("Give the title at least one letter.");
-    const { error } = await supabase.rpc("admin_review_role_title", { p_key: key, p_approve: approve, p_title: approve ? name : null });
-    if (error) throw new Error(error.message);
-  });
-}
 
 export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const sp = await searchParams;
   const me = await requireAdmin();
   const { supabase } = me;
-  const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
-  // Accounts whose 30 days in the bin are up are deleted first, so the lists below are current.
+  const tab: Tab = typeof sp.tab === "string" && sp.tab in TABS ? (sp.tab as Tab) : "users";
+  const view = readView(sp);
+  const openId = tab === "users" && isId(sp.user) ? sp.user : null;
+  const here = tab === "users" ? viewHref(view, openId ? { user: openId } : {}) : `/admin?tab=${tab}`;
+
+  // Accounts whose 30 days in the bin are up are deleted first, so everything below is current.
   const firstBin = await supabase.rpc("admin_list_bin");
   const purged = firstBin.error ? { done: 0, failed: 0 } : await purgeDue(me, (firstBin.data ?? []) as BinRow[]);
-  const [{ data: rows, error }, { data: summary, error: summaryError }, { data: logRows, error: logError }, { data: bankRows, error: bankError }, { data: binRows, error: binError }, { data: engineRow, error: engineError }] = await Promise.all([
-    supabase.rpc("admin_list_accounts", { p_search: q || null }),
+  const [{ data: summary, error: summaryError }, { data: logRows, error: logError }, { data: bankRows, error: bankError }, { data: binRows, error: binError }, { data: engineRow, error: engineError }, people, facets, person] = await Promise.all([
     supabase.rpc("admin_summary"),
-    supabase.rpc("admin_list_log", { p_limit: 30 }),
+    supabase.rpc("admin_list_log", { p_limit: tab === "log" ? 200 : 1 }),
     supabase.rpc("admin_list_role_titles"),
     supabase.rpc("admin_list_bin"),
     supabase.rpc("hosted_engine"),
+    tab === "users" ? listPeople(supabase, view) : Promise.resolve({ error: null, total: 0, rows: [] }),
+    tab === "users" ? peopleFacets(supabase) : Promise.resolve({ batches: [], sources: [], locations: [], roles: [] }),
+    openId ? personDetail(supabase, openId).catch(() => null) : Promise.resolve(null),
   ]);
-  if (error) throw new Error(error.message);
-  const list = (rows ?? []) as Row[];
-  const s = (summary ?? { accounts: 0, with_credits: 0, sources: {}, calls_today: 0, calls_month: 0, paused: false }) as Summary;
-  const sources = Object.entries(s.sources).sort((a, b) => b[1] - a[1]);
+  const s = (summary ?? { accounts: 0, with_credits: 0, calls_today: 0, calls_month: 0, paused: false }) as Summary;
   const log = (logRows ?? []) as LogRow[];
   const bank = splitBank((bankRows ?? []) as BankRow[]);
+  const bin = (binRows ?? []) as BinRow[];
   const missing = missingDbChanges({
-    accounts: { error, first: (rows?.[0] ?? null) as Record<string, unknown> | null },
+    accounts: { error: null, first: (people.rows[0] ?? null) as Record<string, unknown> | null },
     summary: { error: summaryError, data: summary },
     log: { error: logError },
     bank: { error: bankError },
     bin: { error: binError },
     engine: { error: engineError },
+    people: { error: people.error },
   });
+  if (missing.length) console.error("admin: database is behind the code", { missing });
   const engine = readEngine(engineRow);
   const keys = hostedKeysSet();
   const options = engineOptions(keys);
-  if (missing.length) console.error("admin: database is behind the code", { summaryError, logError, bankError, binError, engineError, missing });
-  const bin = (binRows ?? []) as BinRow[];
+  const count = { users: s.accounts, log: null, titles: bank.pending.length, bin: bin.length };
 
   return (
-    <section className="max-w-3xl space-y-5">
-      <div>
-        <h1>Admin</h1>
-        <p className="hint mt-1">
-          {s.accounts} accounts · {s.with_credits} with beta credits{s.binned ? ` · ${s.binned} in the bin` : ""} · Job Hunter&apos;s AI today {s.calls_today} of 100 calls, this month {s.calls_month} of 1,500.
-        </p>
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+        <div className="min-w-0 flex-1">
+          <h1>Admin</h1>
+          <p className="hint mt-1 tabular-nums">
+            {s.accounts.toLocaleString("en-IN")} accounts · {s.with_credits} with beta credits · Job Hunter&apos;s AI today {s.calls_today} of 100 calls, this month {s.calls_month} of 1,500
+          </p>
+        </div>
+        <div className={`card flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-2 ${s.paused ? "notice notice-warn" : ""}`}>
+          <p className="text-sm">
+            <span className="font-medium">{s.paused ? "Job Hunter's AI is paused" : "Job Hunter's AI is on"}</span>
+            {engine && <span className="hint"> · {hostedEngineName(engine)}{keys[engine.provider] ? "" : ", key not set"}</span>}
+          </p>
+          <form>
+            <input type="hidden" name="back" value={here} />
+            {s.paused
+              ? <SubmitButton formAction={resumeAction} className="btn btn-primary min-h-10">Turn it back on</SubmitButton>
+              : <SubmitButton formAction={pauseAction} className="btn min-h-10">Pause it</SubmitButton>}
+          </form>
+          {engine && (
+            <details className="basis-full text-sm">
+              <summary className="link cursor-pointer w-fit">Change AI…</summary>
+              <div className="mt-2 max-w-md space-y-1">
+                <p className="font-medium">Before you try another provider</p>
+                <ol className="list-decimal pl-5 space-y-1">
+                  <li>Set a spending limit in that provider&apos;s console.</li>
+                  <li>On OpenRouter, also turn off &ldquo;allow providers that train on data&rdquo;. The privacy notice promises it.</li>
+                  <li>Add its key in Vercel ({Object.values(HOSTED_KEY_ENV).filter((k) => k !== HOSTED_KEY_ENV.gemini).join(", ")}) and redeploy.</li>
+                  <li>Come back here: press Test first, then Switch.</li>
+                </ol>
+              </div>
+              <form className="mt-2 grid max-w-md gap-2">
+                <input type="hidden" name="back" value={here} />
+                <label htmlFor="engine" className="hint">Provider and model</label>
+                <select id="engine" name="engine" defaultValue={`${engine.provider} ${options.some((o) => o.provider === engine.provider && o.model === engine.model) ? engine.model : options.find((o) => o.provider === engine.provider)?.model}`} className="input min-h-11">
+                  {options.map((o) => <option key={o.value} value={o.value} disabled={!o.keySet}>{o.label}</option>)}
+                </select>
+                <label htmlFor="openrouter_model" className="hint">Another OpenRouter model (optional, used only with OpenRouter)</label>
+                <input id="openrouter_model" name="openrouter_model" maxLength={120} placeholder="For example google/gemini-3.5-flash-lite"
+                  defaultValue={engine.provider === "openrouter" ? engine.model : ""} className="input min-h-11" spellCheck={false} autoComplete="off" />
+                <span className="flex flex-wrap gap-2">
+                  <SubmitButton formAction={testEngineAction} className="btn">Test</SubmitButton>
+                  <SubmitButton formAction={switchEngineAction} className="btn btn-primary">Switch</SubmitButton>
+                </span>
+                <p className="hint">
+                  Test drafts one made-up application on that model and checks it, for one paid call. Switch moves everyone at once; anyone who
+                  has not agreed to that company is asked before their next draft. Pausing stops every new run on Job Hunter&apos;s AI; people&apos;s own keys and AI apps keep working.
+                </p>
+              </form>
+            </details>
+          )}
+        </div>
       </div>
+
       <Flash ok={sp.ok} err={sp.err} />
       {missing.length > 0 && (
         <div className="notice notice-warn space-y-1" role="alert">
@@ -280,276 +133,346 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
           <p>Not shown correctly: {missing.join("; ")}. Run the newest migrations on production in the Supabase SQL editor, then reload this page.</p>
         </div>
       )}
+      {purged.done > 0 && <p className="notice notice-ok" role="status">Deleted {purged.done} binned {purged.done === 1 ? "account" : "accounts"} whose 30 days were up.</p>}
+      {purged.failed > 0 && <p className="notice notice-warn" role="alert">Could not finish deleting {purged.failed} binned {purged.failed === 1 ? "account" : "accounts"}. They stay in the bin and are tried again next time you open this page.</p>}
 
-      {purged.done > 0 && (
-        <p className="notice notice-ok" role="status">Deleted {purged.done} binned {purged.done === 1 ? "account" : "accounts"} whose 30 days were up.</p>
-      )}
-      {purged.failed > 0 && (
-        <p className="notice notice-warn" role="alert">Could not finish deleting {purged.failed} binned {purged.failed === 1 ? "account" : "accounts"}. They stay in the bin and are tried again next time you open this page.</p>
+      <nav className="tabs" aria-label="Admin sections">
+        {(Object.keys(TABS) as Tab[]).map((t) => (
+          <Link key={t} href={t === "users" ? "/admin" : `/admin?tab=${t}`} aria-current={t === tab ? "page" : undefined}>
+            {TABS[t]}{count[t] !== null && <span className="hint font-normal tabular-nums"> {count[t]}</span>}
+          </Link>
+        ))}
+      </nav>
+
+      {tab === "users" && <Users view={view} people={people} facets={facets} openId={openId} here={here} done={typeof sp.ok === "string" ? sp.ok : ""} />}
+      {tab === "users" && openId && <Panel person={person} view={view} here={here} self={openId === me.user.id} />}
+      {tab === "log" && <Log log={log} />}
+      {tab === "titles" && <Titles bank={bank} />}
+      {tab === "bin" && <Bin bin={bin} />}
+    </section>
+  );
+}
+
+function Users({ view, people, facets, openId, here, done }: {
+  done: string; view: View; people: Awaited<ReturnType<typeof listPeople>>; facets: Awaited<ReturnType<typeof peopleFacets>>; openId: string | null; here: string;
+}) {
+  const f = view.filter;
+  const chips = filterChips(view, facets);
+  const pages = pageCount(view.per, people.total);
+  const page = Math.min(view.page, pages);
+  const rows = people.rows.map((p) => toRow(p, view, openId));
+  const keep = (k: "sort" | "per") => (k === "sort" ? view.sort !== "joined" && <input type="hidden" name="sort" value={view.sort} /> : view.per !== 50 && <input type="hidden" name="per" value={view.per} />);
+  return (
+    <div className="space-y-3">
+      <form className="grid grid-cols-2 items-end gap-2 sm:flex sm:flex-wrap" role="search" aria-label="Filter people">
+        {keep("sort")}{keep("per")}
+        <span className="col-span-2 grid gap-1 sm:min-w-48 sm:flex-1">
+          <label htmlFor="f-q" className="hint">Search</label>
+          <input id="f-q" name="q" defaultValue={f.q ?? ""} placeholder="Name or email" className="input min-h-10" />
+        </span>
+        <Facet id="batch" label="Batch" value={f.batch} none="No batch" options={facets.batches.map((b) => [b.value, `${b.value} (${b.n})`])} />
+        <Facet id="source" label="Join link" value={f.source} none="No join link" options={facets.sources.map((b) => [b.value, `${b.value} (${b.n})`])} />
+        <Facet id="loc" label="Location" value={f.loc} none="Not given" options={facets.locations.map((b) => [b.value, `${b.label ?? b.value} (${b.n})`])} />
+        <Facet id="exp" label="Experience" value={f.exp} options={Object.entries(EXP_BANDS)} />
+        <Facet id="role" label="Target role" value={f.role} none="Not given" options={facets.roles.map((b) => [b.value, `${b.label ?? b.value} (${b.n})`])} />
+        <Facet id="act" label="Activity" value={f.act} options={Object.entries(ACTIVITY)} />
+        <button className="btn min-h-10 justify-self-start">Apply</button>
+      </form>
+      {chips.length > 0 && (
+        <ul className="flex flex-wrap items-center gap-2" aria-label="Active filters">
+          {chips.map((c) => (
+            <li key={c.label}><Link href={c.href} className="chip chip-set" aria-label={`Remove filter ${c.label}`}>{c.label} <span aria-hidden="true">✕</span></Link></li>
+          ))}
+          <li><Link href={viewHref({ ...view, filter: {}, page: 1 })} className="btn-link text-sm">Reset filters</Link></li>
+        </ul>
       )}
 
-      <div className={`card flex flex-wrap items-center gap-3 ${s.paused ? "notice" : ""}`}>
-        <div className="min-w-0 flex-1 space-y-0.5">
-          <h2 className="text-base">{s.paused ? "Job Hunter's AI is paused" : "Job Hunter's AI is on"}</h2>
-          {engine && <p className="text-sm">Runs on {hostedEngineName(engine)}{keys[engine.provider] ? "" : " · its key is not set, so it is off"}</p>}
-          <p className="hint">
-            {s.paused
-              ? "No one can prepare an application or build a free CV on it. Their own AI keys and AI apps still work."
-              : "Pausing stops every new Prepare run and free CV build on it at once, for everyone. Their own AI keys and AI apps keep working."}
-          </p>
-        </div>
-        <form>
-          {s.paused
-            ? <SubmitButton formAction={resumeAction} className="btn btn-primary">Turn it back on</SubmitButton>
-            : <SubmitButton formAction={pauseAction} className="btn">Pause it</SubmitButton>}
-        </form>
-        {engine && (
-          <details className="basis-full text-sm">
-            <summary className="link cursor-pointer w-fit">Change AI…</summary>
-            <div className="mt-2 space-y-1">
-              <p className="font-medium">Before you try another provider</p>
-              <ol className="list-decimal pl-5 space-y-1">
-                <li>Set a spending limit in that provider&apos;s console.</li>
-                <li>On OpenRouter, also turn off &ldquo;allow providers that train on data&rdquo;. The privacy notice promises it.</li>
-                <li>Add its key in Vercel ({Object.values(HOSTED_KEY_ENV).filter((k) => k !== HOSTED_KEY_ENV.gemini).join(", ")}) and redeploy.</li>
-                <li>Come back here: press Test first, then Switch.</li>
-              </ol>
-            </div>
-            <form className="mt-2 grid gap-2">
-              <label htmlFor="engine" className="hint">Provider and model</label>
-              <select id="engine" name="engine" defaultValue={`${engine.provider} ${options.some((o) => o.provider === engine.provider && o.model === engine.model) ? engine.model : options.find((o) => o.provider === engine.provider)?.model}`} className="input min-h-11">
-                {options.map((o) => <option key={o.value} value={o.value} disabled={!o.keySet}>{o.label}</option>)}
-              </select>
-              <label htmlFor="openrouter_model" className="hint">Another OpenRouter model (optional, used only with OpenRouter)</label>
-              <input id="openrouter_model" name="openrouter_model" maxLength={120} placeholder="For example google/gemini-3.5-flash-lite"
-                defaultValue={engine.provider === "openrouter" ? engine.model : ""} className="input min-h-11" spellCheck={false} autoComplete="off" />
-              <span className="flex flex-wrap gap-2">
-                <SubmitButton formAction={testEngineAction} className="btn">Test</SubmitButton>
-                <SubmitButton formAction={switchEngineAction} className="btn btn-primary">Switch</SubmitButton>
-              </span>
-              <p className="hint">
-                Test drafts one made-up application on that model and checks it, for one paid call. Switch moves everyone at once; anyone who
-                has not agreed to that company is asked before their next draft.
-              </p>
-            </form>
-          </details>
-        )}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+        <p className="tabular-nums" aria-live="polite">{rangeText(page, view.per, people.total)}{hasFilter(f) ? " matching" : ""}</p>
+        <nav aria-label="Sort" className="flex flex-wrap items-center gap-1">
+          <span className="hint">Sort:</span>
+          {(Object.keys(SORTS) as (keyof typeof SORTS)[]).map((k) => (
+            <Link key={k} href={viewHref({ ...view, sort: k, page: 1 })} aria-current={k === view.sort ? "true" : undefined} className={`btn-link ${k === view.sort ? "underline" : ""}`}>{SORTS[k]}</Link>
+          ))}
+        </nav>
+        <nav aria-label="People per page" className="ml-auto flex items-center gap-1">
+          <span className="hint">Show</span>
+          {PER_PAGES.map((n) => (
+            <Link key={n} href={viewHref({ ...view, per: n, page: 1 })} aria-current={n === view.per ? "true" : undefined} className={`btn-link tabular-nums ${n === view.per ? "underline" : ""}`}>{n}</Link>
+          ))}
+        </nav>
       </div>
 
-      <details className="card">
-        <summary className="cursor-pointer font-medium">Recent changes{log.length > 0 && <span className="hint font-normal"> · latest {log.length}</span>}</summary>
-        {log.length === 0 ? (
-          <p className="hint mt-2">Nothing changed yet.</p>
-        ) : (
-          <ul className="mt-2 space-y-1 text-sm">
-            {log.map((r, i) => (
-              <li key={`${r.at}-${i}`} className="flex flex-wrap gap-x-2">
-                <span className="hint tabular-nums">{whenTime(r.at)}</span>
-                <span className="break-words">{describeLog(r)}</span>
-                {r.admin_email && <span className="hint break-all">by {r.admin_email}</span>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </details>
+      {rows.length === 0 ? (
+        <p className="card">{hasFilter(f) ? "No one matches these filters." : "No accounts yet."}</p>
+      ) : (
+        <PeopleTable key={`${viewHref(view)}|${done}`} rows={rows} total={people.total} back={here} batches={facets.batches.map((b) => b.value)} />
+      )}
 
-      <details className="card" open={bank.pending.some((r) => r.uses >= SUGGEST_AT)}>
-        <summary className="cursor-pointer font-medium">
-          Role titles to review{bank.pending.length > 0 && <span className="hint font-normal"> · {bank.pending.length} waiting</span>}
-        </summary>
-        <p className="hint mt-2">Titles candidates use that are not on the role list, with how many used each. Who used them is not kept. Approve one, under a better name if needed, to offer it to everyone; reject typos, jokes and anything that names a person.</p>
-        {bank.pending.length === 0 ? (
-          <p className="hint mt-2">Nothing waiting.</p>
-        ) : (
-          <ul className="mt-3 space-y-3">
-            {bank.pending.slice(0, 50).map((r) => (
-              <li key={r.key}>
-                <form className="flex flex-wrap items-center gap-2">
-                  <input type="hidden" name="key" value={r.key} />
-                  <label htmlFor={`t-${r.key}`} className="sr-only">Title for {r.title}</label>
-                  <input id={`t-${r.key}`} name="title" defaultValue={r.title} maxLength={80} className="input min-h-11 min-w-0 flex-1" />
-                  <span className={`tag ${r.uses >= SUGGEST_AT ? "tag-ok" : ""}`}>{r.uses} {r.uses === 1 ? "candidate" : "candidates"}</span>
-                  <SubmitButton formAction={approveTitleAction} className="btn btn-primary">Approve</SubmitButton>
-                  <SubmitButton formAction={rejectTitleAction} className="btn">Reject</SubmitButton>
-                </form>
-              </li>
-            ))}
-          </ul>
+      {pages > 1 && (
+        <nav aria-label="Pages" className="flex flex-wrap items-center gap-1 text-sm">
+          {page > 1 && <Link href={viewHref({ ...view, page: page - 1 })} className="btn min-h-10">← Previous</Link>}
+          {pageList(page, pages).map((p, i) => p === null
+            ? <span key={`gap-${i}`} className="px-1 hint">…</span>
+            : <Link key={p} href={viewHref({ ...view, page: p })} aria-current={p === page ? "page" : undefined} className={`btn min-h-10 tabular-nums ${p === page ? "btn-primary" : ""}`}>{p}</Link>)}
+          {page < pages && <Link href={viewHref({ ...view, page: page + 1 })} className="btn min-h-10">Next →</Link>}
+        </nav>
+      )}
+      <p className="hint">Location, experience and target role come from each person&apos;s approved profile and preferences, as they wrote them. Nothing is guessed.</p>
+    </div>
+  );
+}
+
+function Facet({ id, label, value, options, none }: { id: string; label: string; value: string | undefined; options: [string, string][]; none?: string }) {
+  return (
+    <span className="grid gap-1">
+      <label htmlFor={`f-${id}`} className="hint">{label}</label>
+      <AutoSubmitSelect id={`f-${id}`} name={id} defaultValue={value ?? ""} className="select min-h-10 w-full sm:max-w-48">
+        <option value="">All</option>
+        {none && <option value={NONE}>{none}</option>}
+        {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </AutoSubmitSelect>
+    </span>
+  );
+}
+
+function Panel({ person: p, view, here, self }: { person: PersonDetail | null; view: View; here: string; self: boolean }) {
+  const close = viewHref(view);
+  if (!p) {
+    return (
+      <PanelShell title="Not found" closeHref={close}>
+        <p className="hint">That account is not in the list: it may be in the bin or deleted.</p>
+      </PanelShell>
+    );
+  }
+  const who = p.name ?? p.email ?? "this person";
+  const limits = hostedLimits(p.bonus);
+  const cv = cvBuildLine(p.cv_used, p.cv_bonus);
+  const hidden = (<><input type="hidden" name="user" value={p.user_id} /><input type="hidden" name="who" value={who} /><input type="hidden" name="back" value={here} /></>);
+  const rowsOf = (items: [string, React.ReactNode][]) => (
+    <dl className="grid grid-cols-[8.5rem_1fr] gap-x-3 gap-y-1 text-sm">
+      {items.map(([k, v]) => <div key={k} className="contents"><dt className="hint">{k}</dt><dd className="min-w-0 break-words">{v}</dd></div>)}
+    </dl>
+  );
+  return (
+    <PanelShell title={who} closeHref={close}>
+      <div className="space-y-5">
+        {rowsOf([
+          ["Email", <span key="e" className="break-all">{p.email ?? "—"}</span>],
+          ["Signs in with", PROVIDER[p.provider ?? ""] ?? p.provider ?? "Unknown"],
+          ["Joined", when(p.created_at)],
+          ["Last signed in", p.last_sign_in_at ? when(p.last_sign_in_at) : "Never"],
+          ["Join link", p.join_source ?? "—"],
+          ["Batch", p.batch ?? "—"],
+        ])}
+
+        <section className="space-y-2">
+          <h3 className="text-sm font-medium">Profile</h3>
+          {rowsOf([
+            ["Approved profile", p.approved ? "Yes" : "Not yet"],
+            ["Location", p.location ?? "—"],
+            ["Experience", p.years === null ? "—" : `${p.years} ${p.years === 1 ? "year" : "years"} (${expLabel(p.years)})`],
+            ["Target role", p.role ?? "—"],
+          ])}
+        </section>
+
+        <section className="space-y-2">
+          <h3 className="text-sm font-medium">Use</h3>
+          {rowsOf([
+            ["Prepare runs", <span key="r" className="tabular-nums">{runsUsed(p.runs_used)} of {limits.runs} this month{p.bonus > 0 ? ` (5 + ${p.bonus} extra)` : ""}</span>],
+            ["Free CV builds", <span key="c" className="tabular-nums">{cv.text}{cv.bonus > 0 ? ` (1 + ${cv.bonus} extra)` : ""}</span>],
+            ["Jobs tracked", <span key="t" className="tabular-nums">{p.tracked}</span>],
+            ["Prepared", <span key="p" className="tabular-nums">{p.prepared}</span>],
+            ["Applied", <span key="a" className="tabular-nums">{p.applied}</span>],
+          ])}
+        </section>
+
+        <section className="space-y-2">
+          <h3 className="text-sm font-medium">Credits</h3>
+          <form className="flex flex-wrap gap-2">
+            {hidden}
+            <SubmitButton formAction={giveAction} className="btn btn-primary">+5 runs</SubmitButton>
+            {p.bonus > 0 && <SubmitButton formAction={takeAction} className="btn">−5 runs</SubmitButton>}
+            <SubmitButton formAction={giveCvAction} className="btn">+1 CV build</SubmitButton>
+            {cv.bonus > 0 && <SubmitButton formAction={takeCvAction} className="btn">−1 CV build</SubmitButton>}
+          </form>
+          <details className="text-sm">
+            <summary className="link cursor-pointer w-fit">Other amount…</summary>
+            <form className="mt-2 flex flex-wrap items-end gap-2">
+              {hidden}
+              <span className="grid gap-1">
+                <label htmlFor="p-runs" className="hint">Runs</label>
+                <input id="p-runs" name="runs" type="number" inputMode="numeric" step={1} min={-MAX_RUNS} max={MAX_RUNS} defaultValue={0} className="input min-h-11 w-24" />
+              </span>
+              <span className="grid gap-1">
+                <label htmlFor="p-cv" className="hint">CV builds</label>
+                <input id="p-cv" name="cv" type="number" inputMode="numeric" step={1} min={-MAX_CV} max={MAX_CV} defaultValue={0} className="input min-h-11 w-24" />
+              </span>
+              <span className="grid min-w-0 flex-1 basis-full gap-1">
+                <label htmlFor="p-note" className="hint">Note (optional)</label>
+                <input id="p-note" name="note" maxLength={200} placeholder="WhatsApp group A" className="input min-h-11" />
+              </span>
+              <SubmitButton formAction={otherAmountAction} className="btn btn-primary">Apply</SubmitButton>
+            </form>
+            <p className="hint mt-1">A minus number takes back. A person holds 0 to {MAX_RUNS} extra runs a month and 0 to {MAX_CV} extra CV builds.</p>
+          </details>
+        </section>
+
+        <section className="space-y-2">
+          <h3 className="text-sm font-medium">Batch</h3>
+          <form className="flex flex-wrap items-end gap-2">
+            <input type="hidden" name="back" value={here} />
+            <input type="hidden" name="scope" value="ids" />
+            <input type="hidden" name="ids" value={p.user_id} />
+            <input type="hidden" name="expect" value="1" />
+            <label htmlFor="p-batch" className="sr-only">Batch for {who}</label>
+            <input id="p-batch" name="batch" defaultValue={p.batch ?? ""} maxLength={40} placeholder="Wave 1" className="input min-h-11 min-w-0 flex-1" />
+            <SubmitButton formAction={setBatchAction} className="btn">Set batch</SubmitButton>
+          </form>
+          <p className="hint">Only admins see batches. Leave it empty to clear it.</p>
+        </section>
+
+        {!self && (
+          <details className="text-sm">
+            <summary className="link cursor-pointer w-fit">Remove…</summary>
+            <form className="mt-2 flex flex-wrap items-center gap-2">
+              {hidden}
+              <label htmlFor="p-reason" className="sr-only">Reason for {who}</label>
+              <input id="p-reason" name="reason" maxLength={200} placeholder="Reason, for example spam (optional)" className="input min-h-11 min-w-0 flex-1" />
+              <SubmitButton formAction={binAction} className="btn btn-danger">Move to bin</SubmitButton>
+            </form>
+            <p className="hint mt-1">They cannot sign in from then on. You can restore them for 30 days; after that the account is deleted.</p>
+          </details>
         )}
-        {bank.pending.length > 50 && <p className="hint mt-2">Showing the 50 most used.</p>}
-        {bank.approved.length > 0 && (
-          <div className="mt-4 space-y-2">
-            <h3 className="text-sm font-medium">On everyone&apos;s list ({bank.approved.length})</h3>
-            <ul className="flex flex-wrap gap-2 text-sm">
-              {bank.approved.map((r) => (
-                <li key={r.key}>
-                  <form className="flex items-center gap-1 rounded-md border border-border pl-2">
-                    <input type="hidden" name="key" value={r.key} />
-                    <span>{r.approved_title}</span>
-                    <SubmitButton formAction={rejectTitleAction} className="btn">Remove</SubmitButton>
-                  </form>
+
+        <section className="space-y-2">
+          <h3 className="text-sm font-medium">Changes for {p.name ?? "this person"}</h3>
+          {p.history.length === 0 ? <p className="hint">None yet.</p> : (
+            <ul className="space-y-1 text-sm">
+              {p.history.map((h, i) => (
+                <li key={`${h.at}-${i}`}>
+                  <span className="hint tabular-nums">{whenTime(h.at)}</span>{" "}
+                  {describeLog({ ...h, target_email: p.email, target_name: p.name })}
                 </li>
               ))}
             </ul>
-          </div>
-        )}
-      </details>
+          )}
+        </section>
+      </div>
+    </PanelShell>
+  );
+}
 
-      <details className="card">
-        <summary className="cursor-pointer font-medium">
-          Bin<span className="hint font-normal"> · {bin.length} {bin.length === 1 ? "account" : "accounts"} · each is deleted 30 days after it was binned</span>
-        </summary>
-        <p className="hint mt-2">People in the bin cannot sign in, and nothing of theirs can change. Restore gives everything back. Deleting removes their account, profile and CV files for good.</p>
-        {bin.length === 0 ? (
-          <p className="hint mt-2">The bin is empty.</p>
-        ) : (
-          <>
-            <ul className="mt-3 space-y-3">
-              {bin.map((r) => {
-                const who = r.name ?? r.email ?? "this person";
-                const left = daysLeft(r.purge_after);
-                return (
-                  <li key={r.user_id} className="rounded-md border border-border p-3 space-y-2">
-                    <div className="space-y-0.5">
-                      <p className="font-medium break-words">{r.name ?? r.email ?? "No email"}</p>
-                      {r.name && <p className="text-sm break-all">{r.email}</p>}
-                      <p className="hint">
-                        {r.reason ? `"${r.reason}" · ` : ""}binned {when(r.binned_at)}{r.binned_by_email ? ` by ${r.binned_by_email}` : ""} · {r.purging_at ? "deletion started, not finished" : left === 0 ? "deleted next time this page opens" : `deleted in ${left} ${left === 1 ? "day" : "days"}`}
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-start gap-2">
-                      {!r.purging_at && (
-                        <form>
-                          <input type="hidden" name="user" value={r.user_id} />
-                          <input type="hidden" name="who" value={who} />
-                          <SubmitButton formAction={restoreAction} className="btn">Restore</SubmitButton>
-                        </form>
-                      )}
-                      <details>
-                        <summary className="btn cursor-pointer">Delete now…</summary>
-                        <form className="mt-2 grid gap-2">
-                          <input type="hidden" name="user" value={r.user_id} />
-                          <label htmlFor={`c-${r.user_id}`} className="hint">Type {r.email ?? "their email"} to delete this account, its profile and CV files for good. This cannot be undone.</label>
-                          <input id={`c-${r.user_id}`} name="confirm" type="email" autoComplete="off" required className="input min-h-11" />
-                          <SubmitButton formAction={purgeAction} className="btn btn-danger justify-self-start">Delete for good</SubmitButton>
-                        </form>
-                      </details>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-            <form className="mt-4 grid gap-2 border-t border-border pt-3">
-              <label htmlFor="empty-bin" className="hint">To delete everyone in the bin for good, type <strong>empty bin</strong>. This cannot be undone.</label>
-              <span className="flex flex-wrap gap-2">
-                <input id="empty-bin" name="confirm" autoComplete="off" required className="input min-h-11 min-w-0 flex-1" />
-                <SubmitButton formAction={emptyBinAction} className="btn btn-danger">Empty bin</SubmitButton>
-              </span>
-            </form>
-          </>
-        )}
-      </details>
+function Log({ log }: { log: LogRow[] }) {
+  return (
+    <div className="card">
+      {log.length === 0 ? <p className="hint">Nothing changed yet.</p> : (
+        <ul className="space-y-1 text-sm">
+          {log.map((r, i) => (
+            <li key={`${r.at}-${i}`} className="flex flex-wrap gap-x-2">
+              <span className="hint tabular-nums">{whenTime(r.at)}</span>
+              <span className="break-words">{describeLog(r)}</span>
+              {r.admin_email && <span className="hint break-all">by {r.admin_email}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="hint mt-3">The latest 200 changes. A bulk change is one line here; each person&apos;s own changes are in their panel.</p>
+    </div>
+  );
+}
 
-      {sources.length > 0 && (
-        <div className="card">
-          <h2 className="text-base">Group links</h2>
-          <p className="hint">Accounts that signed up from each /join link.</p>
-          <ul className="mt-2 flex flex-wrap gap-2 text-sm">
-            {sources.map(([src, n]) => <li key={src} className="rounded-md border border-border px-2 py-1">{src} · {n}</li>)}
+function Titles({ bank }: { bank: ReturnType<typeof splitBank> }) {
+  return (
+    <div className="card max-w-3xl">
+      <p className="hint">Titles candidates use that are not on the role list, with how many used each. Who used them is not kept. Approve one, under a better name if needed, to offer it to everyone; reject typos, jokes and anything that names a person.</p>
+      {bank.pending.length === 0 ? <p className="hint mt-2">Nothing waiting.</p> : (
+        <ul className="mt-3 space-y-3">
+          {bank.pending.slice(0, 50).map((r) => (
+            <li key={r.key}>
+              <form className="flex flex-wrap items-center gap-2">
+                <input type="hidden" name="key" value={r.key} />
+                <label htmlFor={`t-${r.key}`} className="sr-only">Title for {r.title}</label>
+                <input id={`t-${r.key}`} name="title" defaultValue={r.title} maxLength={80} className="input min-h-11 min-w-0 flex-1" />
+                <span className={`tag ${r.uses >= SUGGEST_AT ? "tag-ok" : ""}`}>{r.uses} {r.uses === 1 ? "candidate" : "candidates"}</span>
+                <SubmitButton formAction={approveTitleAction} className="btn btn-primary">Approve</SubmitButton>
+                <SubmitButton formAction={rejectTitleAction} className="btn">Reject</SubmitButton>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+      {bank.pending.length > 50 && <p className="hint mt-2">Showing the 50 most used.</p>}
+      {bank.approved.length > 0 && (
+        <div className="mt-4 space-y-2">
+          <h3 className="text-sm font-medium">On everyone&apos;s list ({bank.approved.length})</h3>
+          <ul className="flex flex-wrap gap-2 text-sm">
+            {bank.approved.map((r) => (
+              <li key={r.key}>
+                <form className="flex items-center gap-1 rounded-md border border-border pl-2">
+                  <input type="hidden" name="key" value={r.key} />
+                  <span>{r.approved_title}</span>
+                  <SubmitButton formAction={rejectTitleAction} className="btn">Remove</SubmitButton>
+                </form>
+              </li>
+            ))}
           </ul>
         </div>
       )}
+    </div>
+  );
+}
 
-      <form className="flex gap-2" role="search">
-        <label htmlFor="q" className="sr-only">Search by email or name</label>
-        <input id="q" name="q" defaultValue={q} placeholder="Search by email or name" className="input min-h-11 flex-1" />
-        <button className="btn">Search</button>
-        {q && <Link href="/admin" className="btn">Clear</Link>}
-      </form>
-
-      {list.length === 0 ? (
-        <p className="card">{q ? "No account matches that." : "No accounts yet."}</p>
-      ) : (
-        <ul className="space-y-2">
-          {list.map((r) => {
-            const who = r.name ?? r.email ?? "this person";
-            const limits = hostedLimits(r.bonus);
-            const cv = cvBuildLine(r.cv_used, r.cv_bonus);
-            return (
-              <li key={r.user_id} className="card flex flex-wrap items-center gap-3">
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <p className="font-medium break-words">{r.name ?? r.email ?? "No email"}</p>
-                  {r.name && <p className="text-sm break-all">{r.email}</p>}
-                  <p className="hint">
-                    {PROVIDER[r.provider ?? ""] ?? r.provider ?? "Unknown"} · {r.join_source ? `from ${r.join_source}` : "no group link"} · joined {when(r.created_at)}
-                    {r.last_sign_in_at && ` · last signed in ${when(r.last_sign_in_at)}`}
-                  </p>
-                  <p className="text-sm">
-                    Prepare: {runsUsed(r.runs_used)} of {limits.runs} this month
-                    {r.bonus > 0 && <span className="hint"> (5 + {r.bonus} beta credits)</span>}
-                  </p>
-                  <p className="text-sm">
-                    Free CV builds: {cv.text}
-                    {cv.bonus > 0 && <span className="hint"> (1 + {cv.bonus} extra)</span>}
-                  </p>
-                </div>
-                <form className="flex flex-col gap-2">
-                  <input type="hidden" name="user" value={r.user_id} />
-                  <input type="hidden" name="who" value={who} />
-                  <input type="hidden" name="q" value={q} />
-                  <span className="flex gap-2">
-                    <SubmitButton formAction={giveAction} className="btn btn-primary">+5 runs</SubmitButton>
-                    {r.bonus > 0 && <SubmitButton formAction={takeAction} className="btn">−5</SubmitButton>}
-                  </span>
-                  <span className="flex gap-2">
-                    <SubmitButton formAction={giveCvAction} className="btn">+1 CV build</SubmitButton>
-                    {cv.bonus > 0 && <SubmitButton formAction={takeCvAction} className="btn">−1</SubmitButton>}
-                  </span>
-                </form>
-                <details className="basis-full text-sm">
-                  <summary className="link cursor-pointer w-fit">Other amount…</summary>
-                  <form className="mt-2 flex flex-wrap items-end gap-2">
-                    <input type="hidden" name="user" value={r.user_id} />
-                    <input type="hidden" name="who" value={who} />
-                    <input type="hidden" name="q" value={q} />
-                    <span className="grid gap-1">
-                      <label htmlFor={`runs-${r.user_id}`} className="hint">Runs</label>
-                      <input id={`runs-${r.user_id}`} name="runs" type="number" inputMode="numeric" step={1} min={-MAX_RUNS} max={MAX_RUNS} defaultValue={0} className="input min-h-11 w-24" />
-                    </span>
-                    <span className="grid gap-1">
-                      <label htmlFor={`cv-${r.user_id}`} className="hint">CV builds</label>
-                      <input id={`cv-${r.user_id}`} name="cv" type="number" inputMode="numeric" step={1} min={-MAX_CV} max={MAX_CV} defaultValue={0} className="input min-h-11 w-24" />
-                    </span>
-                    <span className="grid min-w-0 flex-1 gap-1">
-                      <label htmlFor={`note-${r.user_id}`} className="hint">Note (optional)</label>
-                      <input id={`note-${r.user_id}`} name="note" maxLength={200} placeholder="For example: WhatsApp group A" className="input min-h-11" />
-                    </span>
-                    <SubmitButton formAction={otherAmountAction} className="btn btn-primary">Apply</SubmitButton>
-                  </form>
-                  <p className="hint mt-1">A minus number takes back. A person holds 0 to {MAX_RUNS} extra runs a month and 0 to {MAX_CV} extra CV builds.</p>
-                </details>
-                {r.user_id !== me.user.id && (
-                  <details className="basis-full text-sm">
-                    <summary className="link cursor-pointer w-fit">Remove…</summary>
-                    <form className="mt-2 flex flex-wrap items-center gap-2">
-                      <input type="hidden" name="user" value={r.user_id} />
-                      <input type="hidden" name="who" value={who} />
-                      <input type="hidden" name="q" value={q} />
-                      <label htmlFor={`r-${r.user_id}`} className="sr-only">Reason for {who}</label>
-                      <input id={`r-${r.user_id}`} name="reason" maxLength={200} placeholder="Reason, for example spam or duplicate (optional)" className="input min-h-11 min-w-0 flex-1" />
-                      <SubmitButton formAction={binAction} className="btn btn-danger">Move to bin</SubmitButton>
-                    </form>
-                    <p className="hint mt-1">They cannot sign in from then on. You can restore them for 30 days; after that the account is deleted.</p>
-                  </details>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+function Bin({ bin }: { bin: BinRow[] }) {
+  return (
+    <div className="card max-w-3xl">
+      <p className="hint">People in the bin cannot sign in, and nothing of theirs can change. Each is deleted 30 days after it was binned. Restore gives everything back. Deleting removes their account, profile and CV files for good.</p>
+      {bin.length === 0 ? <p className="hint mt-2">The bin is empty.</p> : (
+        <>
+          <ul className="mt-3 space-y-3">
+            {bin.map((r) => {
+              const who = r.name ?? r.email ?? "this person";
+              const left = daysLeft(r.purge_after);
+              return (
+                <li key={r.user_id} className="rounded-md border border-border p-3 space-y-2">
+                  <div className="space-y-0.5">
+                    <p className="font-medium break-words">{r.name ?? r.email ?? "No email"}</p>
+                    {r.name && <p className="text-sm break-all">{r.email}</p>}
+                    <p className="hint">
+                      {r.reason ? `"${r.reason}" · ` : ""}binned {when(r.binned_at)}{r.binned_by_email ? ` by ${r.binned_by_email}` : ""} · {r.purging_at ? "deletion started, not finished" : left === 0 ? "deleted next time this page opens" : `deleted in ${left} ${left === 1 ? "day" : "days"}`}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-start gap-2">
+                    {!r.purging_at && (
+                      <form>
+                        <input type="hidden" name="user" value={r.user_id} />
+                        <input type="hidden" name="who" value={who} />
+                        <SubmitButton formAction={restoreAction} className="btn">Restore</SubmitButton>
+                      </form>
+                    )}
+                    <details>
+                      <summary className="btn cursor-pointer">Delete now…</summary>
+                      <form className="mt-2 grid gap-2">
+                        <input type="hidden" name="user" value={r.user_id} />
+                        <label htmlFor={`c-${r.user_id}`} className="hint">Type {r.email ?? "their email"} to delete this account, its profile and CV files for good. This cannot be undone.</label>
+                        <input id={`c-${r.user_id}`} name="confirm" type="email" autoComplete="off" required className="input min-h-11" />
+                        <SubmitButton formAction={purgeAction} className="btn btn-danger justify-self-start">Delete for good</SubmitButton>
+                      </form>
+                    </details>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <form className="mt-4 grid gap-2 border-t border-border pt-3">
+            <label htmlFor="empty-bin" className="hint">To delete everyone in the bin for good, type <strong>empty bin</strong>. This cannot be undone.</label>
+            <span className="flex flex-wrap gap-2">
+              <input id="empty-bin" name="confirm" autoComplete="off" required className="input min-h-11 min-w-0 flex-1" />
+              <SubmitButton formAction={emptyBinAction} className="btn btn-danger">Empty bin</SubmitButton>
+            </span>
+          </form>
+        </>
       )}
-      {list.length === 200 && <p className="hint">Showing the newest 200. Search to find someone else.</p>}
-      <p className="hint">Beta credits raise that person&apos;s monthly allowance on Job Hunter&apos;s AI, and extra CV builds their free builds, until you take them back. The shared limits above still apply to everyone. Every change is logged.</p>
-
-    </section>
+    </div>
   );
 }

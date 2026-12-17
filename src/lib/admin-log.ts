@@ -26,8 +26,50 @@ export function describeLog(r: LogRow): string {
     case "restore": return `Restored ${who} from the bin`;
     case "purge": return "Deleted a binned account for good";
     case "engine": return `Switched Job Hunter's AI to ${engineLabel(r.detail)}`;
+    case "batch": return r.detail ? `Put ${who} in batch "${r.detail}"` : `Cleared the batch for ${who}`;
+    case "bulk_credits": return bulkCreditsLine(r);
+    case "bulk_batch": {
+      const d = readJson(r.detail);
+      const label = typeof d.batch === "string" ? d.batch : "";
+      return (label ? `Put ${people(r.amount)} in batch "${label}"` : `Cleared the batch for ${people(r.amount)}`) + filterNote(d);
+    }
     default: return r.action;
   }
+}
+
+const people = (n: number | null) => `${(n ?? 0).toLocaleString("en-IN")} ${n === 1 ? "person" : "people"}`;
+
+function readJson(s: string | null | undefined): Record<string, unknown> {
+  try {
+    const v = JSON.parse(s ?? "");
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+/** " (by filter: batch Wave 1)" when a bulk change reached everyone matching a filter. */
+function filterNote(d: Record<string, unknown>): string {
+  const f = d.filter && typeof d.filter === "object" ? (d.filter as Record<string, unknown>) : null;
+  if (!f) return "";
+  const parts = Object.entries(f).filter(([k, v]) => k !== "search" && typeof v === "string" && v).map(([k, v]) => `${k} ${v === "-" ? "none" : v}`);
+  if (f.search === true) parts.push("a search");
+  return ` (everyone matching${parts.length ? `: ${parts.join(", ")}` : ""})`;
+}
+
+/** "Gave 8 Prepare runs each to 37 people" for one bulk credit change, with what limits held back. */
+function bulkCreditsLine(r: LogRow): string {
+  const d = readJson(r.detail);
+  const runs = Number(d.runs) || 0, cv = Number(d.cv) || 0;
+  const got = (d.got && typeof d.got === "object" ? d.got : {}) as Record<string, unknown>;
+  const parts: string[] = [];
+  if (runs) parts.push(runs > 0 ? `gave ${runs} Prepare ${runs === 1 ? "run" : "runs"} each` : `took back ${-runs} Prepare ${runs === -1 ? "run" : "runs"} each`);
+  if (cv) parts.push(cv > 0 ? `gave ${cv} free CV ${cv === 1 ? "build" : "builds"} each` : `took back ${-cv} free CV ${cv === -1 ? "build" : "builds"} each`);
+  const head = parts.join(" and ") || "changed credits";
+  const to = runs < 0 || (!runs && cv < 0) ? "from" : "to";
+  const capped = Number(got.capped) || 0;
+  const note = typeof d.note === "string" && d.note ? ` ("${d.note}")` : "";
+  return `${head[0].toUpperCase()}${head.slice(1)} ${to} ${people(r.amount)}${filterNote(d)}${note}${capped ? `; ${capped} got less, at a limit` : ""}`;
 }
 
 /** A count from the database, or `fallback` when it is missing or not a number, so /admin never shows NaN. */
