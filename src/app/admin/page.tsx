@@ -5,6 +5,8 @@ import { AutoSubmitSelect } from "@/components/admin/AutoSubmit";
 import { PanelShell } from "@/components/admin/PanelShell";
 import { PeopleTable } from "@/components/admin/PeopleTable";
 import { AiUse } from "@/components/admin/AiUse";
+import { FunnelView } from "@/components/admin/FunnelView";
+import { readFunnel } from "@/lib/admin-funnel";
 import { budgetLeft, readUsageSummary, usd } from "@/lib/admin-usage";
 import { cvBuildLine, describeLog, runsUsed, type LogRow } from "@/lib/admin-log";
 import { missingDbChanges } from "@/lib/admin-health";
@@ -27,7 +29,7 @@ import {
 export const metadata = { title: "Admin · Job Hunter" };
 
 type Summary = { accounts: number; with_credits: number; calls_today: number; calls_month: number; paused: boolean; binned?: number };
-const TABS = { users: "Users", ai: "AI use", log: "Recent changes", titles: "Role titles", bin: "Bin" } as const;
+const TABS = { users: "Users", funnel: "Funnel", ai: "AI use", log: "Recent changes", titles: "Role titles", bin: "Bin" } as const;
 type Tab = keyof typeof TABS;
 const whenTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
@@ -45,6 +47,9 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const firstBin = await supabase.rpc("admin_list_bin");
   const purged = firstBin.error ? { done: 0, failed: 0 } : await purgeDue(me, (firstBin.data ?? []) as BinRow[]);
   const usageCall = supabase.rpc("admin_ai_usage");
+  const fBatch = typeof sp.batch === "string" ? sp.batch.slice(0, 40) : "";
+  const fSource = typeof sp.source === "string" ? sp.source.slice(0, 60) : "";
+  const funnelCall = tab === "funnel" ? supabase.rpc("admin_funnel", { p_filter: { batch: fBatch || null, source: fSource || null } }) : null;
   const [{ data: summary, error: summaryError }, { data: logRows, error: logError }, { data: bankRows, error: bankError }, { data: binRows, error: binError }, { data: engineRow, error: engineError }, people, facets, person] = await Promise.all([
     supabase.rpc("admin_summary"),
     supabase.rpc("admin_list_log", { p_limit: tab === "log" ? 200 : 1 }),
@@ -52,10 +57,11 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
     supabase.rpc("admin_list_bin"),
     supabase.rpc("hosted_engine"),
     tab === "users" ? listPeople(supabase, view) : Promise.resolve({ error: null, total: 0, rows: [] }),
-    tab === "users" ? peopleFacets(supabase) : Promise.resolve({ batches: [], sources: [], locations: [], roles: [] }),
+    tab === "users" || tab === "funnel" ? peopleFacets(supabase) : Promise.resolve({ batches: [], sources: [], locations: [], roles: [] }),
     openId ? personDetail(supabase, openId).catch(() => null) : Promise.resolve(null),
   ]);
   const { data: usageRaw, error: usageError } = await usageCall;
+  const funnelRes = funnelCall ? await funnelCall : null;
   const s = (summary ?? { accounts: 0, with_credits: 0, calls_today: 0, calls_month: 0, paused: false }) as Summary;
   const log = (logRows ?? []) as LogRow[];
   const bank = splitBank((bankRows ?? []) as BankRow[]);
@@ -69,12 +75,13 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
     engine: { error: engineError },
     people: { error: people.error },
     usage: { error: usageError },
+    funnel: { error: funnelRes?.error ?? null },
   });
   if (missing.length) console.error("admin: database is behind the code", { missing });
   const engine = readEngine(engineRow);
   const keys = hostedKeysSet();
   const options = engineOptions(keys);
-  const count = { users: s.accounts, ai: null, log: null, titles: bank.pending.length, bin: bin.length };
+  const count = { users: s.accounts, funnel: null, ai: null, log: null, titles: bank.pending.length, bin: bin.length };
   const usage = usageError ? null : readUsageSummary(usageRaw);
   const left = usage ? budgetLeft(usage.budget) : null;
 
@@ -157,6 +164,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
       {tab === "log" && <Log log={log} />}
       {tab === "titles" && <Titles bank={bank} />}
       {tab === "bin" && <Bin bin={bin} />}
+      {tab === "funnel" && (funnelRes && !funnelRes.error ? <FunnelView f={readFunnel(funnelRes.data)} batch={fBatch} source={fSource} batches={facets.batches} sources={facets.sources} /> : <p className="card">The funnel could not be read.</p>)}
       {tab === "ai" && (usage ? <AiUse u={usage} current={engine ? `${engine.provider} ${engine.model}` : null} /> : <p className="card">AI use could not be read.</p>)}
     </section>
   );

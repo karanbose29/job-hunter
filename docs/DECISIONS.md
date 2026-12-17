@@ -103,6 +103,11 @@
 - The summary is its own "AI use" tab, so the people table stays at the top of /admin; the top line gives "about $X left of $Y".
 - The cost is an estimate (no cached-input discounts; the model asked for, not a dated version). The provider's own spending limit stays the real stop.
 
+## Candidate funnel and PostHog (17 Dec 2026)
+
+- /admin has a Funnel tab from our own tables: signed up, CV in, profile approved, prepared a job, applied, each with its share of the step before and of everyone, plus active in the last 7 days and applications tracked. It filters by folder and join link, so beta groups can be compared. Counts only; no change to the privacy notice.
+- PostHog comes in its own PR, after Karan creates a Job Hunter PostHog account (US region, free plan, $0 billing limit; not Hula's). Replays hide all text and every input (not only inputs): layout, clicks, scrolls, timings and errors only, as the privacy notice already says. Nothing is recorded on sign-in, /admin, /account or the extension; GPC and Do Not Track are honoured.
+
 ## Unresolved inputs
 
 - Hosting plan for commercial use (see above), and a separate database for preview deployments.
