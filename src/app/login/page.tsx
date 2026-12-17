@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { PROVIDERS, enabledProviders, isProvider } from "@/lib/auth-providers";
 import { afterSignIn } from "@/lib/share";
 import { JOIN_COOKIE, readJoinCookie } from "@/lib/beta";
+import { captureServerEvent } from "@/lib/posthog-server";
 
 const creds = z.object({
   email: z.string().trim().email("Enter a valid email address."),
@@ -23,11 +24,12 @@ async function signIn(formData: FormData) {
   const parsed = creds.safeParse({ email: formData.get("email"), password: formData.get("password") });
   if (!parsed.success) redirect(`/login?err=${encodeURIComponent(parsed.error.issues[0].message)}${keep}`);
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword(parsed.data);
+  const { data: signedIn, error } = await supabase.auth.signInWithPassword(parsed.data);
   if (error?.code === "email_not_confirmed") {
     redirect(`/login?err=${encodeURIComponent("Please confirm your email first: click the link in the newest email we sent you.")}${keep}`);
   }
   if (error) redirect(`/login?err=${encodeURIComponent("Email or password is incorrect.")}${keep}`);
+  if (signedIn.user) await captureServerEvent(signedIn.user.id, "user_signed_in", { method: "email" });
   redirect(next ?? "/dashboard");
 }
 
@@ -51,6 +53,7 @@ async function signUp(formData: FormData) {
     redirect(`/login?err=${encodeURIComponent("We just sent you an email. Please wait a minute before trying again.")}`);
   }
   if (error) redirect(`/login?err=${encodeURIComponent(error.message)}`);
+  if (data.user) await captureServerEvent(data.user.id, "user_signed_up", { method: "email", email_confirmation_required: !data.session, joined_via_group: Boolean(source) });
   if (!data.session) redirect(`/login?ok=${encodeURIComponent("Check your email to confirm your account, then sign in.")}`);
   redirect("/profile");
 }

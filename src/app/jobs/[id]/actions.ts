@@ -5,6 +5,7 @@ import { deleteJob, getJobWithApplication, moveStage, updateJob } from "@/lib/se
 import { approveDocument, createHandoffRequest, importExternalResult, runAssessment, setDocumentUsed } from "@/lib/services/documents";
 import { resetDraftMessage, saveDraftMessage } from "@/lib/services/prep";
 import { UserError } from "@/lib/services/types";
+import { captureServerEvent } from "@/lib/posthog-server";
 
 async function ctx() {
   const { supabase, user } = await requireUser();
@@ -21,7 +22,10 @@ const backTo = (fd: FormData, jobId: string, field = "back") => {
 export async function assessAction(formData: FormData) {
   const c = await ctx();
   const jobId = String(formData.get("job_id"));
-  await runAction(`/jobs/${jobId}`, "Fit check updated.", () => runAssessment(c, jobId));
+  await runAction(`/jobs/${jobId}`, "Fit check updated.", async () => {
+    await runAssessment(c, jobId);
+    await captureServerEvent(c.userId, "job_fit_assessed", { job_id: jobId });
+  });
 }
 
 /** Add the description a job was saved without (from the extension, say), then run the fit check on it. */
@@ -76,6 +80,7 @@ export async function approveDocAction(formData: FormData) {
   await runAction(backTo(formData, jobId), () => message, async () => {
     const outcome = await approveDocument(c, String(formData.get("doc_id")), accepted, typeof edited === "string" ? edited : undefined);
     if (outcome === "needs_review") message = "Your edit was saved but raised new checks. Review them below, then approve again.";
+    await captureServerEvent(c.userId, "document_approved", { job_id: jobId, outcome: outcome === "needs_review" ? "needs_review" : "approved" });
   });
 }
 
@@ -111,6 +116,7 @@ export async function deleteJobAction(formData: FormData) {
   await runAction(`/jobs/${jobId}/edit`, "Job deleted.", async () => {
     if (formData.get("confirm") !== "yes") throw new UserError("Tick the box to confirm you want to delete this job.");
     await deleteJob(c, jobId);
+    await captureServerEvent(c.userId, "job_deleted", { job_id: jobId });
   }, "/track");
 }
 

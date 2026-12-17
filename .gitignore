@@ -210,3 +210,4 @@ evals/runs/
 
 # Built by scripts/pack-extension.mjs before dev and build
 /public/downloads/
+.env.local

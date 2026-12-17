@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildHandoffPackage, normText, sameWording, tenseRules, type HandoffRequest, type ImportedResult } from "@/lib/ai/handoff";
 import { ByokConfigurationError, ByokProviderError, runByokCompletion, runHostedCompletion, type ByokCompletion } from "@/lib/ai/byok-router";
@@ -393,8 +394,10 @@ export async function countedRun<T>(ctx: Ctx, engine: Engine, cost: number, deps
   try {
     // The claim names the provider it checked consent for; a switch on /admin since then does not change it.
     const as = readEngine(claim) ?? { provider: engine.provider, model: engine.model };
-    const value = await work((prompts) => (hosted ? d.completeHosted({ ...prompts, engine: as, meter: { kind, units: cost } })
-      : d.complete({ userId: ctx.userId, provider: engine.provider, model: engine.model, ...prompts }, { anon: deps.anon, cronSecret: deps.cronSecret })));
+    // Every model call in this run shares one trace in PostHog AI Observability.
+    const trace = { traceId: randomUUID(), spanName: kind };
+    const value = await work((prompts) => (hosted ? d.completeHosted({ ...prompts, engine: as, meter: { kind, units: cost }, userId: ctx.userId, trace })
+      : d.complete({ userId: ctx.userId, provider: engine.provider, model: engine.model, trace, ...prompts }, { anon: deps.anon, cronSecret: deps.cronSecret })));
     return { claim, value };
   } catch (e) {
     await (hosted ? d.releaseHosted : d.releaseRun)(ctx.userId, claim.period_start, cost);

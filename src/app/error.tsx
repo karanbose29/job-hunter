@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect } from "react";
+import posthog from "posthog-js";
 
 /**
  * Shown when a page could not load its data. Reads that fail are errors, never empty lists, so
@@ -10,6 +11,8 @@ import { useEffect } from "react";
 export default function ErrorPage({ error, retry }: { error: unknown; retry: () => void }) {
   useEffect(() => {
     console.error(error);
+    // Error boundaries catch the error before PostHog's autocapture sees it, so report it here.
+    posthog.captureException(error);
   }, [error]);
   const digest = typeof error === "object" && error && "digest" in error ? String((error as { digest?: unknown }).digest ?? "") : "";
   return (
