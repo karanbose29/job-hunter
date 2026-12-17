@@ -15,7 +15,9 @@ import { ReferralBadge } from "@/components/contacts/ReferralBadge";
 import { PeopleCard } from "@/components/People";
 import { AddTaskForm, GroupedTasks } from "@/components/Tasks";
 import { ROLE_LABEL, contactOptions, listPeople, openTasks } from "@/lib/services/crm";
-import { shortDate, todayInIndia } from "@/lib/dates";
+import { indiaLocalInput, shortDate, todayInIndia } from "@/lib/dates";
+import { watchedCompany } from "@/lib/services/assistant";
+import { unwatchCompanyAction, watchCompanyAction } from "@/app/dashboard/actions";
 import { listDrafts } from "@/lib/services/prep";
 import { cvForDocument, latestAssessment, listDocuments } from "@/lib/services/documents";
 import { ASKING, contactsAt } from "@/lib/services/referrals";
@@ -32,7 +34,7 @@ const EVENT_LABEL: Record<string, string> = {
   submission_confirmed: "You confirmed you submitted", did_not_apply: "You said you didn't apply",
   still_working: "You said you were still working on it", next_action_set: "Next action updated",
   job_edited: "Job details edited", submission_retracted: "Moved back, so the earlier submission record was cleared", document_marked_used: "You marked a document as used",
-  document_unmarked: "You unmarked a document as used", followed_up: "You followed up", round_changed: "Interview round updated",
+  document_unmarked: "You unmarked a document as used", followed_up: "You followed up", round_changed: "Interview round updated", interview_time_changed: "Interview time updated",
 };
 const historyDetail = (d: { reason?: string; outcome?: string; round?: string } | null) => {
   const parts = [d?.outcome && OUTCOME_LABEL[d.outcome as keyof typeof OUTCOME_LABEL], d?.round, d?.reason].filter(Boolean);
@@ -50,10 +52,12 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   if (!found) notFound();
   const { job, application: app } = found;
   const empty = { rows: [], older: null, newer: null };
-  const [profile, assessment, docs, timeline, known] = await Promise.all([
+  const [profile, assessment, docs, timeline, known, watched] = await Promise.all([
     getApprovedProfile(ctx), latestAssessment(ctx, id), listDocuments(ctx, id, sp.docs, sp.docs_dir),
     app ? listTimeline(ctx, app.id, { events: sp.ev, eventsDir: sp.ev_dir, notes: sp.notes, notesDir: sp.notes_dir }) : Promise.resolve({ events: empty, notes: empty }),
     contactsAt(ctx, [job.company]),
+    // Only a convenience: if the watchlist cannot be read, the page shows without the button.
+    watchedCompany(ctx, job.company).then((w) => ({ w }), () => null),
   ]);
   const [drafts, people, options, tasks] = app
     ? await Promise.all([listDrafts(ctx, id), listPeople(ctx, app.id), contactOptions(ctx, job.company), openTasks(ctx, { applicationId: app.id })])
@@ -144,6 +148,13 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
               <span className="pill">{stageText}{app?.stage === "interviewing" && app.interview_round ? ` · ${app.interview_round}` : ""}{app?.stage === "closed" && app.close_outcome ? ` · ${OUTCOME_LABEL[app.close_outcome]}` : ""}</span>
             )}
             {nextStep}
+            {watched && !isUnnamed(job.company) && (
+              <form action={watched.w ? unwatchCompanyAction : watchCompanyAction}>
+                <input type="hidden" name="back" value={back} />
+                {watched.w ? <input type="hidden" name="id" value={watched.w.id} /> : <input type="hidden" name="company" value={job.company} />}
+                <SubmitButton className="btn">{watched.w ? "Stop watching company" : "Watch company"}<span className="sr-only">: {job.company}</span></SubmitButton>
+              </form>
+            )}
             <Link href={`/jobs/${id}/edit`} className="btn">Edit or delete</Link>
           </div>
         </div>
@@ -320,14 +331,19 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
               {app.followed_up_at && <p className="hint">Last followed up {new Date(app.followed_up_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</p>}
               {needsConfirmation(app) && !bannerDue(app) && <ConfirmSubmitted applicationId={app.id} back={back} />}
               {app.stage === "interviewing" && (
-                <form action={roundAction} className="flex flex-wrap items-end gap-2">
+                <form id="interview" action={roundAction} className="flex flex-wrap items-end gap-2">
                   <input type="hidden" name="application_id" value={app.id} />
                   <input type="hidden" name="back" value={back} />
                   <div className="flex-1 min-w-40">
                     <label htmlFor="round" className="label">Interview round</label>
                     <input id="round" name="round" maxLength={40} defaultValue={app.interview_round ?? ""} className="input" placeholder="e.g. Round 2: CEO" />
                   </div>
-                  <button className="btn text-sm">Save round</button>
+                  <div className="flex-1 min-w-40">
+                    <label htmlFor="interview_at" className="label">Date and time (India)</label>
+                    <input id="interview_at" name="interview_at" type="datetime-local" defaultValue={app.interview_at ? indiaLocalInput(app.interview_at) : ""} className="input" aria-describedby="interview_at-hint" />
+                  </div>
+                  <p id="interview_at-hint" className="hint text-sm basis-full">For a reminder to prepare, and to send a thank-you note after.</p>
+                  <button className="btn text-sm">Save interview</button>
                 </form>
               )}
               <StageForm applicationId={app.id} stage={app.stage} back={back} />

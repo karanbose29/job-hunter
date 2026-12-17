@@ -4,7 +4,7 @@ import { nameLater } from "@/lib/share";
 import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
 import {
-  addJob, addNote, answerConfirmation, markFollowedUp, moveStage, recordExternalOpen, reopen, setInterviewRound, setNextAction,
+  addJob, addNote, answerConfirmation, markFollowedUp, moveStage, recordExternalOpen, reopen, setInterviewAt, setInterviewRound, setNextAction,
   type ConfirmationAnswer,
 } from "@/lib/services/applications";
 import { UserError } from "@/lib/services/types";
@@ -48,8 +48,13 @@ export async function followedUpAction(formData: FormData) {
 
 export async function roundAction(formData: FormData) {
   const c = await ctx();
-  await runAction(back(formData, "/track"), "Interview round saved.", () =>
-    setInterviewRound(c, String(formData.get("application_id")), String(formData.get("round") ?? "")));
+  const appId = String(formData.get("application_id"));
+  // The job page's form also has the interview time; Track's has only the round.
+  const withTime = formData.has("interview_at");
+  await runAction(back(formData, "/track"), withTime ? "Interview saved." : "Interview round saved.", async () => {
+    if (withTime) await setInterviewAt(c, appId, String(formData.get("interview_at") ?? ""));
+    await setInterviewRound(c, appId, String(formData.get("round") ?? ""));
+  });
 }
 
 export async function reopenAction(formData: FormData) {

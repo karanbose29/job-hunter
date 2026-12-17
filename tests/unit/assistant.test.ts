@@ -1,0 +1,152 @@
+import { describe, expect, it } from "vitest";
+import { ACTION_KEY, mergeSteps, suggestions, type AssistantApp, type Remembered, type WatchRole } from "@/lib/assistant";
+import { indiaLocalInput } from "@/lib/dates";
+import { matchBucket } from "@/lib/fit/bucket";
+import type { Criterion, Match } from "@/lib/fit/match";
+import type { NextStep } from "@/lib/next-steps";
+import { indiaDateTime } from "@/lib/services/applications";
+
+const NOW = new Date("2026-12-17T06:30:00Z"); // 12:00 in India
+const TODAY = "2026-12-17";
+const ago = (days: number, hours = 0) => new Date(NOW.getTime() - days * 864e5 - hours * 3600e3).toISOString();
+const ahead = (days: number, hours = 0) => new Date(NOW.getTime() + days * 864e5 + hours * 3600e3).toISOString();
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+const app = (n: number, over: Partial<AssistantApp> = {}): AssistantApp => ({
+  id: id(n), stage: "applied", follow_up_from: ago(8), stage_changed_at: ago(8), next_action_due: null, interview_at: null,
+  awaiting_confirmation: false, job: { id: id(100 + n), title: `Role ${n}`, company: "Acme" },
+  followUps: 0, contacts: 1, drafts: 0, approved: 0, ...over,
+});
+const run = (apps: AssistantApp[], remembered: Remembered[] = [], watch: WatchRole[] = []) => suggestions(apps, watch, remembered, NOW, TODAY);
+const types = (apps: AssistantApp[], remembered: Remembered[] = []) => run(apps, remembered).map((s) => s.type);
+
+describe("follow-ups", () => {
+  it("suggests one 7 days after applying, with plain wording about what is recorded", () => {
+    expect(types([app(1, { follow_up_from: ago(6, 23) })])).toEqual([]);
+    const [s] = run([app(1)]);
+    expect(s).toMatchObject({ type: "follow_up", priority: "high", done: "I've followed up", href: `/jobs/${id(101)}?tab=prepare#messages` });
+    expect(s.reason).toBe("Applied 8 days ago. No response recorded in Job Hunter.");
+    expect(s.reason).not.toMatch(/ignor/i);
+  });
+
+  it("restarts from the last follow-up (follow_up_from) and says so", () => {
+    expect(types([app(1, { followUps: 1, follow_up_from: ago(3) })])).toEqual([]);
+    expect(run([app(1, { followUps: 1, follow_up_from: ago(9) })])[0].reason).toBe("Followed up 9 days ago. No response recorded in Job Hunter.");
+  });
+
+  it("waits for a date set on the card, such as a date the recruiter promised", () => {
+    expect(types([app(1, { next_action_due: "2026-12-20" })])).toEqual([]);
+    expect(types([app(1, { next_action_due: TODAY })])).toEqual(["follow_up"]);
+  });
+
+  it("suggests Ghosted after 2 follow-ups with no response recorded", () => {
+    const [s] = run([app(1, { followUps: 2 })]);
+    expect(s).toMatchObject({ type: "ghosted", what: "Move to Ghosted?", done: null });
+    expect(s.reason).toBe("2 follow-ups sent, and no response recorded in Job Hunter.");
+  });
+
+  it("asks for a contact first when nobody is linked; dismissing that goes on to the follow-up, snoozing puts both off", () => {
+    const lone = app(1, { contacts: 0 });
+    const [s] = run([lone]);
+    expect(s).toMatchObject({ type: "find_contact", href: `/jobs/${id(101)}?tab=activity#people-h` });
+    expect(types([lone], [{ action_key: s.key, status: "dismissed", snooze_until: null }])).toEqual(["follow_up"]);
+    expect(types([lone], [{ action_key: s.key, status: "snoozed", snooze_until: ahead(2) }])).toEqual([]);
+  });
+
+  it("is not suggested for closed or other stages", () => {
+    expect(types([app(1, { stage: "closed" }), app(2, { stage: "on_hold" }), app(3, { stage: "offer" }), app(4, { stage: "saved" })])).toEqual([]);
+  });
+});
+
+describe("Ready packages (stored stage 'preparing')", () => {
+  it("flags one left for 3 days or more, saying what is waiting", () => {
+    expect(types([app(1, { stage: "preparing", stage_changed_at: ago(2) })])).toEqual([]);
+    expect(run([app(1, { stage: "preparing", stage_changed_at: ago(3), drafts: 2 })])[0]).toMatchObject({ type: "stalled_ready", what: "Check 2 drafts", reason: "In Ready for 3 days." });
+    expect(run([app(1, { stage: "preparing", stage_changed_at: ago(5), approved: 1 })])[0].what).toBe("Apply on the employer's site");
+    expect(run([app(1, { stage: "preparing", stage_changed_at: ago(5) })])[0].what).toBe("Prepare it, or close it");
+  });
+  it("leaves alone one the candidate is being asked about", () => {
+    expect(types([app(1, { stage: "preparing", stage_changed_at: ago(9), awaiting_confirmation: true })])).toEqual([]);
+  });
+});
+
+describe("interviews", () => {
+  const iv = (over: Partial<AssistantApp>) => app(1, { stage: "interviewing", ...over });
+  it("asks for the date when none is set", () => expect(types([iv({})])).toEqual(["interview_date"]));
+  it("reminds to prepare in the week before, urgently in the last 2 days", () => {
+    expect(types([iv({ interview_at: ahead(8) })])).toEqual([]);
+    expect(run([iv({ interview_at: ahead(5) })])[0]).toMatchObject({ type: "interview_prep", priority: "high" });
+    const [soon] = run([iv({ interview_at: ahead(1) })]);
+    expect(soon).toMatchObject({ type: "interview_prep", priority: "urgent", reason: "Interview on Fri, 18 Dec, 12:00 pm." });
+  });
+  it("suggests a thank-you note in the 24 hours after, then nothing", () => {
+    expect(run([iv({ interview_at: ago(0, 3) })])[0]).toMatchObject({ type: "thank_you", priority: "urgent", href: `/jobs/${id(101)}?tab=prepare#messages` });
+    expect(types([iv({ interview_at: ago(1, 1) })])).toEqual([]);
+  });
+});
+
+describe("remembered choices", () => {
+  const key = (r: ReturnType<typeof run>) => r[0].key;
+  it("hides a snoozed suggestion until the snooze ends, and dismissed or done ones for good", () => {
+    const k = key(run([app(1)]));
+    expect(types([app(1)], [{ action_key: k, status: "snoozed", snooze_until: ahead(1) }])).toEqual([]);
+    expect(types([app(1)], [{ action_key: k, status: "snoozed", snooze_until: ago(0, 1) }])).toEqual(["follow_up"]);
+    expect(types([app(1)], [{ action_key: k, status: "dismissed", snooze_until: null }])).toEqual([]);
+  });
+  it("shows a new suggestion once its moment moves on (a new follow-up clock)", () => {
+    const k = key(run([app(1)]));
+    expect(types([app(1, { follow_up_from: ago(10) })], [{ action_key: k, status: "dismissed", snooze_until: null }])).toEqual(["follow_up"]);
+  });
+  it("makes keys that the form check accepts", () => {
+    const all = run([app(1), app(2, { stage: "interviewing", interview_at: ahead(1) }), app(3, { stage: "preparing", stage_changed_at: ago(4) })]);
+    for (const s of all) expect(ACTION_KEY.test(s.key), s.key).toBe(true);
+    expect(ACTION_KEY.test("follow_up:not-an-id")).toBe(false);
+    expect(ACTION_KEY.test(`other:${id(1)}`)).toBe(false);
+  });
+});
+
+const crit = (topic: Criterion["topic"], result: Criterion["result"]): Criterion => ({ topic, result, note: "" });
+const match = (level: Match["level"], to_check: number, skills: Criterion["result"] = "meets"): Match =>
+  ({ method: "preferences_v3", level, to_check, criteria: [crit("Role", "meets"), crit("Pay", to_check ? "unknown" : "meets"), crit("Skills", skills)] });
+
+describe("match buckets", () => {
+  it("sorts the rule-based match into categories, with no score", () => {
+    expect(matchBucket(match("meets", 0))).toBe("priority");
+    expect(matchBucket(match("meets", 0, "unknown"))).toBe("priority");
+    expect(matchBucket(match("meets", 0, "misses"))).toBe("worth_exploring");
+    expect(matchBucket(match("partly", 0))).toBe("worth_exploring");
+    expect(matchBucket(match("partly", 1))).toBe("worth_exploring");
+    expect(matchBucket(match("meets", 1))).toBe("needs_clarification");
+    expect(matchBucket(match("misses", 0))).toBe("skip");
+  });
+
+  it("shows new roles at watched companies, leaving out ones outside the preferences or older than a week", () => {
+    const role = (n: number, m: Match | null, seen = ago(1)): WatchRole => ({ foundId: id(n), title: `PM ${n}`, company: "Razorpay", match: m, first_seen_at: seen });
+    const out = run([], [], [role(1, match("meets", 0)), role(2, match("meets", 1)), role(3, match("misses", 0)), role(4, match("meets", 0), ago(8)), role(5, null)]);
+    expect(out.map((s) => [s.foundJobId, s.priority, s.reason])).toEqual([
+      [id(1), "high", "On your watchlist. Matches your preferences."],
+      [id(2), "normal", "On your watchlist. Check the details."],
+    ]);
+  });
+});
+
+describe("the dashboard list", () => {
+  it("orders urgent first, then the existing next steps, then the rest, without showing a card twice", () => {
+    const sugg = run([app(1), app(2, { stage: "interviewing", interview_at: ahead(1) }), app(3, { stage: "preparing", stage_changed_at: ago(4), drafts: 1 })]);
+    const step = (sid: string): NextStep => ({ id: sid, what: sid, about: "", action: "", href: "" });
+    const next = [step("task-1"), step(`review-${id(3)}`), step(`apply-${id(9)}`), step(`follow-${id(1)}`)];
+    expect(mergeSteps(next, sugg).map((s) => s.id)).toEqual([
+      `interview_prep-${id(2)}`, "task-1", `apply-${id(9)}`, `follow_up-${id(1)}`, `stalled_ready-${id(3)}`,
+    ]);
+  });
+});
+
+describe("interview times in India's time", () => {
+  it("reads a datetime-local value as India's time and writes it back the same", () => {
+    expect(indiaDateTime("2026-12-19T15:00")).toBe("2026-12-19T09:30:00.000Z");
+    expect(indiaDateTime("")).toBeNull();
+    expect(indiaDateTime("2026-02-30T10:00")).toBe("invalid");
+    expect(indiaDateTime("tomorrow")).toBe("invalid");
+    expect(indiaLocalInput("2026-12-19T09:30:00.000Z")).toBe("2026-12-19T15:00");
+  });
+});
