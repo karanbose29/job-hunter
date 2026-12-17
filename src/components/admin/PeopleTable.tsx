@@ -2,15 +2,16 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
-import { bulkCreditsAction, setBatchAction } from "@/app/admin/actions";
+import { bulkBinAction, bulkCreditsAction, setBatchAction } from "@/app/admin/actions";
 import { SubmitButton } from "@/components/SubmitButton";
-import { BATCH_RE, bulkQuestion, TYPE_ABOVE, type PersonRow } from "@/lib/admin-people";
+import { BATCH_RE, BIN_MAX, bulkQuestion, TYPE_ABOVE, type PersonRow } from "@/lib/admin-people";
 
-type Kind = "runs" | "cv" | "batch";
+type Kind = "runs" | "cv" | "batch" | "bin";
 
 /**
  * The people table on /admin, with ticks, "select all matching" and the bulk bar. Every bulk change
  * asks first, in a dialog with Cancel focused; above 50 people it also needs the number typed.
+ * Move to bin is for ticked people only, at most 50, with a reason and the number always typed.
  * The page gives it a key per view and per finished change, so those start with nothing ticked.
  */
 export function PeopleTable({ rows, total, back, batches }: { rows: PersonRow[]; total: number; back: string; batches: string[] }) {
@@ -21,6 +22,7 @@ export function PeopleTable({ rows, total, back, batches }: { rows: PersonRow[];
   const [amount, setAmount] = useState("5");
   const [batch, setBatch] = useState("");
   const [note, setNote] = useState("");
+  const [reason, setReason] = useState("");
   const [problem, setProblem] = useState("");
   const [typed, setTyped] = useState("");
   const [tried, setTried] = useState(false);
@@ -40,8 +42,11 @@ export function PeopleTable({ rows, total, back, batches }: { rows: PersonRow[];
   const clear = () => { setPicked(new Set()); setAllMatching(false); };
 
   const n = Number(amount);
+  const binBlocked = allMatching ? "Move to bin works on ticked people only, not everyone matching." : count > BIN_MAX ? `Move to bin takes at most ${BIN_MAX} people at a time.` : "";
   const ask = () => {
-    if (kind !== "batch" && (!Number.isInteger(n) || n === 0 || Math.abs(n) > (kind === "runs" ? 100 : 20))) {
+    if (kind === "bin" && binBlocked) { setProblem(binBlocked); return; }
+    if (kind === "bin" && !reason.trim()) { setProblem("Give a reason, such as spam or a test account."); return; }
+    if ((kind === "runs" || kind === "cv") && (!Number.isInteger(n) || n === 0 || Math.abs(n) > (kind === "runs" ? 100 : 20))) {
       setProblem(kind === "runs" ? "Enter a whole number from -100 to 100, not 0." : "Enter a whole number from -20 to 20, not 0.");
       return;
     }
@@ -54,7 +59,7 @@ export function PeopleTable({ rows, total, back, batches }: { rows: PersonRow[];
     setTried(false);
     dialog.current?.showModal();
   };
-  const mustType = count > TYPE_ABOVE;
+  const mustType = kind === "bin" || count > TYPE_ABOVE;
   const typedOk = !mustType || typed.replace(/[\s,]/g, "") === String(count);
 
   return (
@@ -67,7 +72,7 @@ export function PeopleTable({ rows, total, back, batches }: { rows: PersonRow[];
                 <input type="checkbox" checked={pageAll} onChange={togglePage} aria-label={pageAll ? "Untick everyone on this page" : "Tick everyone on this page"} className="size-4" />
               </th>
               <th scope="col">User</th>
-              <th scope="col">Batch</th>
+              <th scope="col">Folder</th>
               <th scope="col">Location · experience</th>
               <th scope="col">Target role</th>
               <th scope="col" className="text-right">Runs</th>
@@ -113,13 +118,19 @@ export function PeopleTable({ rows, total, back, batches }: { rows: PersonRow[];
               <select id={`${ids}-kind`} className="select min-h-10" value={kind} onChange={(e) => { setKind(e.target.value as Kind); setProblem(""); }}>
                 <option value="runs">Prepare runs</option>
                 <option value="cv">Free CV builds</option>
-                <option value="batch">Batch</option>
+                <option value="batch">Move to folder</option>
+                <option value="bin">Move to bin</option>
               </select>
             </span>
-            {kind === "batch" ? (
+            {kind === "bin" ? (
+              <span className="grid min-w-0 flex-1 gap-1">
+                <label htmlFor={`${ids}-reason`} className="hint">Reason (required)</label>
+                <input id={`${ids}-reason`} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} placeholder="Spam, or a test account" className="input min-h-10" />
+              </span>
+            ) : kind === "batch" ? (
               <span className="grid gap-1">
-                <label htmlFor={`${ids}-batch`} className="hint">Batch (empty clears it)</label>
-                <input id={`${ids}-batch`} list={`${ids}-batches`} value={batch} onChange={(e) => setBatch(e.target.value)} maxLength={40} placeholder="Wave 1" className="input min-h-10 w-40" />
+                <label htmlFor={`${ids}-batch`} className="hint">Folder: pick one or type a new name (empty takes them out)</label>
+                <input id={`${ids}-batch`} list={`${ids}-batches`} value={batch} onChange={(e) => setBatch(e.target.value)} maxLength={40} placeholder="Wave 1" className="input min-h-10 w-56" />
                 <datalist id={`${ids}-batches`}>{batches.map((b) => <option key={b} value={b} />)}</datalist>
               </span>
             ) : (
@@ -135,6 +146,7 @@ export function PeopleTable({ rows, total, back, batches }: { rows: PersonRow[];
               </>
             )}
             <button type="button" className="btn btn-primary min-h-10" onClick={ask}>Apply…</button>
+            {kind === "bin" && binBlocked && !problem && <p className="basis-full text-sm text-bad">{binBlocked}</p>}
             {problem && <p role="alert" className="basis-full text-sm text-bad">{problem}</p>}
           </div>
         </div>
@@ -143,7 +155,8 @@ export function PeopleTable({ rows, total, back, batches }: { rows: PersonRow[];
       <dialog ref={dialog} aria-labelledby={`${ids}-q`} className="admin-dialog">
         <form className="space-y-3">
           <h2 id={`${ids}-q`} className="text-base">{bulkQuestion(kind, n, batch.trim(), count)}</h2>
-          {kind !== "batch" && <p className="hint">People already at a limit get what fits: 0 to 100 extra runs, 0 to 20 extra CV builds. The change log gets one line for this.</p>}
+          {kind === "bin" && <p className="hint">They cannot sign in from then on, and each is deleted in 30 days unless you restore them from the Bin tab. You and other admins are skipped. Reason: &ldquo;{reason.trim()}&rdquo;.</p>}
+          {(kind === "runs" || kind === "cv") && <p className="hint">People already at a limit get what fits: 0 to 100 extra runs, 0 to 20 extra CV builds. The change log gets one line for this.</p>}
           {allMatching && <p className="hint">This is everyone matching your filters, including people on other pages.</p>}
           <input type="hidden" name="back" value={back} />
           <input type="hidden" name="scope" value={allMatching ? "all" : "ids"} />
@@ -153,6 +166,7 @@ export function PeopleTable({ rows, total, back, batches }: { rows: PersonRow[];
           <input type="hidden" name="amount" value={amount} />
           <input type="hidden" name="batch" value={batch.trim()} />
           <input type="hidden" name="note" value={note} />
+          <input type="hidden" name="reason" value={reason.trim()} />
           {mustType && (
             <span className="grid gap-1">
               <label htmlFor={`${ids}-typed`} className="text-sm">Type <strong className="tabular-nums">{count}</strong> to confirm</label>
@@ -162,8 +176,8 @@ export function PeopleTable({ rows, total, back, batches }: { rows: PersonRow[];
           <span className="flex flex-wrap justify-end gap-2">
             <button type="button" className="btn" autoFocus onClick={() => dialog.current?.close()}>Cancel</button>
             {typedOk
-              ? <SubmitButton formAction={kind === "batch" ? setBatchAction : bulkCreditsAction} className="btn btn-primary">Apply</SubmitButton>
-              : <button type="button" className="btn btn-primary" aria-disabled="true" onClick={() => setTried(true)}>Apply</button>}
+              ? <SubmitButton formAction={kind === "bin" ? bulkBinAction : kind === "batch" ? setBatchAction : bulkCreditsAction} className={`btn ${kind === "bin" ? "btn-danger" : "btn-primary"}`}>{kind === "bin" ? "Move to bin" : "Apply"}</SubmitButton>
+              : <button type="button" className={`btn ${kind === "bin" ? "btn-danger" : "btn-primary"}`} aria-disabled="true" onClick={() => setTried(true)}>{kind === "bin" ? "Move to bin" : "Apply"}</button>}
           </span>
           {mustType && !typedOk && (typed || tried) && <p role="alert" className="text-sm text-bad">{typed ? `That is not ${count}.` : `Type ${count} first.`}</p>}
         </form>

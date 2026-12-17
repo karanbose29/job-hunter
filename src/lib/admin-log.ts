@@ -26,12 +26,12 @@ export function describeLog(r: LogRow): string {
     case "restore": return `Restored ${who} from the bin`;
     case "purge": return "Deleted a binned account for good";
     case "engine": return `Switched Job Hunter's AI to ${engineLabel(r.detail)}`;
-    case "batch": return r.detail ? `Put ${who} in batch "${r.detail}"` : `Cleared the batch for ${who}`;
+    case "batch": return r.detail ? `Moved ${who} to folder "${r.detail}"` : `Took ${who} out of their folder`;
     case "bulk_credits": return bulkCreditsLine(r);
     case "bulk_batch": {
       const d = readJson(r.detail);
       const label = typeof d.batch === "string" ? d.batch : "";
-      return (label ? `Put ${people(r.amount)} in batch "${label}"` : `Cleared the batch for ${people(r.amount)}`) + filterNote(d);
+      return (label ? `Moved ${people(r.amount)} to folder "${label}"` : `Took ${people(r.amount)} out of their folder`) + filterNote(d);
     }
     default: return r.action;
   }
@@ -48,11 +48,13 @@ function readJson(s: string | null | undefined): Record<string, unknown> {
   }
 }
 
-/** " (by filter: batch Wave 1)" when a bulk change reached everyone matching a filter. */
+const FILTER_NAMES: Record<string, string> = { batch: "folder", source: "join link", loc: "location", exp: "experience", role: "target role", act: "activity" };
+
+/** " (everyone matching: folder Wave 1)" when a bulk change reached everyone matching a filter. */
 function filterNote(d: Record<string, unknown>): string {
   const f = d.filter && typeof d.filter === "object" ? (d.filter as Record<string, unknown>) : null;
   if (!f) return "";
-  const parts = Object.entries(f).filter(([k, v]) => k !== "search" && typeof v === "string" && v).map(([k, v]) => `${k} ${v === "-" ? "none" : v}`);
+  const parts = Object.entries(f).filter(([k, v]) => k !== "search" && typeof v === "string" && v).map(([k, v]) => `${FILTER_NAMES[k] ?? k} ${v === "-" ? "none" : v}`);
   if (f.search === true) parts.push("a search");
   return ` (everyone matching${parts.length ? `: ${parts.join(", ")}` : ""})`;
 }

@@ -10,10 +10,12 @@ export const SORTS = { joined: "Newest first", oldest: "Oldest first", seen: "La
 export type Sort = keyof typeof SORTS;
 export const EXP_BANDS = { "0-2": "0–2 years", "3-5": "3–5 years", "6-10": "6–10 years", "10+": "10+ years", none: "Not given" } as const;
 export const ACTIVITY = { recent: "Signed in, last 7 days", ai: "Used AI this month", credits: "Has extra credits" } as const;
-/** "-" in a filter means "has none" (no batch, no join link...). */
+/** "-" in a filter means "has none" (no folder, no join link...). Folders are stored as accounts.admin_batch. */
 export const NONE = "-";
 /** Over this many people, a bulk change asks for the number to be typed. */
 export const TYPE_ABOVE = 50;
+/** The most people one bulk Move to bin may take; it never applies to "all matching". */
+export const BIN_MAX = 50;
 export const BATCH_RE = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,39}$/u;
 
 export type Filter = { q?: string; batch?: string; source?: string; loc?: string; exp?: keyof typeof EXP_BANDS; role?: string; act?: keyof typeof ACTIVITY };
@@ -75,7 +77,7 @@ export function filterChips(v: View, facets: Facets): { label: string; href: str
   const label = (list: Facet[], val: string) => list.find((f) => f.value === val)?.label ?? val;
   const names: [keyof Filter, string][] = [
     ["q", `Search: ${v.filter.q}`],
-    ["batch", v.filter.batch === NONE ? "No batch" : `Batch: ${v.filter.batch}`],
+    ["batch", v.filter.batch === NONE ? "No folder" : `Folder: ${v.filter.batch}`],
     ["source", v.filter.source === NONE ? "No join link" : `Join link: ${v.filter.source}`],
     ["loc", v.filter.loc === NONE ? "No location" : `Location: ${label(facets.locations, v.filter.loc ?? "")}`],
     ["exp", `Experience: ${v.filter.exp ? EXP_BANDS[v.filter.exp] : ""}`],
@@ -112,9 +114,10 @@ export function pageList(page: number, pages: number): (number | null)[] {
 }
 
 /** What a bulk change does, for its confirm dialog. */
-export function bulkQuestion(kind: "runs" | "cv" | "batch", amount: number, batch: string, people: number): string {
+export function bulkQuestion(kind: "runs" | "cv" | "batch" | "bin", amount: number, batch: string, people: number): string {
   const ppl = `${people.toLocaleString("en-IN")} ${people === 1 ? "person" : "people"}`;
-  if (kind === "batch") return batch ? `Put ${ppl} in batch "${batch}"?` : `Clear the batch for ${ppl}?`;
+  if (kind === "batch") return batch ? `Move ${ppl} to folder "${batch}"?` : `Take ${ppl} out of their folder?`;
+  if (kind === "bin") return `Move ${ppl} to the bin?`;
   const what = kind === "runs" ? (Math.abs(amount) === 1 ? "Prepare run" : "Prepare runs") : Math.abs(amount) === 1 ? "free CV build" : "free CV builds";
   return amount >= 0 ? `Give ${amount} ${what} to ${ppl}?` : `Take back ${-amount} ${what} from ${ppl}?`;
 }

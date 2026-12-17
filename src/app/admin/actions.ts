@@ -8,7 +8,7 @@ import { engineTestMessage, testHostedEngine } from "@/lib/services/hosted-test"
 import { hostedEngineName, hostedKeyFor, HOSTED_KEY_ENV } from "@/lib/ai/hosted";
 import { parseEngineChoice } from "@/lib/admin-engine";
 import { adjustedMessage, MAX_CV, MAX_RUNS, parseAmount, type Adjusted } from "@/lib/admin-credits";
-import { BATCH_RE, bulkResult, readView, TYPE_ABOVE } from "@/lib/admin-people";
+import { BATCH_RE, BIN_MAX, bulkResult, readView, TYPE_ABOVE } from "@/lib/admin-people";
 import { requireAdmin } from "@/lib/services/admin-auth";
 import { UserError } from "@/lib/services/types";
 import { tidyRole } from "@/lib/preference-values";
@@ -215,7 +215,7 @@ function bulkError(message: string): Error {
   const changed = /count changed: (\d+)/.exec(message);
   if (changed) return new UserError(`The number of people changed to ${changed[1]} while you were confirming. Nothing was changed; check the list and try again.`);
   if (/no one to change/.test(message)) return new UserError("No one to change: they may have been binned or are being deleted.");
-  if (/bad batch label/.test(message)) return new UserError("Use up to 40 letters, numbers, spaces, dots or dashes for the batch, starting with a letter or number.");
+  if (/bad batch label/.test(message)) return new UserError("Use up to 40 letters, numbers, spaces, dots or dashes for the folder name, starting with a letter or number.");
   return new Error(message);
 }
 
@@ -240,11 +240,70 @@ export async function setBatchAction(formData: FormData) {
   const { supabase } = await requireAdmin();
   const batch = String(formData.get("batch") ?? "").trim().replace(/\s+/g, " ");
   let n = 0;
-  await runAction(backFrom(formData), () => batch ? `Put ${n} ${n === 1 ? "person" : "people"} in batch "${batch}".` : `Cleared the batch for ${n} ${n === 1 ? "person" : "people"}.`, async () => {
+  await runAction(backFrom(formData), () => batch ? `Moved ${n} ${n === 1 ? "person" : "people"} to folder "${batch}".` : `Took ${n} ${n === 1 ? "person" : "people"} out of their folder.`, async () => {
     if (batch && !BATCH_RE.test(batch)) throw bulkError("bad batch label");
     const t = bulkTargets(formData);
     const { data, error } = await supabase.rpc("admin_set_batch", { p_users: t.users, p_filter: t.filter, p_batch: batch || null, p_expect: t.expect });
     if (error) throw bulkError(error.message);
     n = Number(data) || 0;
+  });
+}
+
+/**
+ * Rename a folder, or delete it (an empty new name): everyone in it moves together, and only if the
+ * folder still has the number of people the page showed.
+ */
+export async function renameFolderAction(formData: FormData) {
+  const { supabase } = await requireAdmin();
+  const from = String(formData.get("from") ?? "").trim();
+  const to = formData.get("delete") ? "" : String(formData.get("to") ?? "").trim().replace(/\s+/g, " ");
+  const expect = Number(formData.get("expect"));
+  let n = 0;
+  const back = backFrom(formData).replace(/([?&])batch=[^&]*&?/, "$1").replace(/[?&]$/, "");
+  await runAction(back, () => to ? `Renamed folder "${from}" to "${to}" for ${n} ${n === 1 ? "person" : "people"}.` : `Deleted folder "${from}". Its ${n} ${n === 1 ? "person is" : "people are"} now in No folder.`, async () => {
+    if (!from || !BATCH_RE.test(from)) throw new Error("bad folder");
+    if (to && !BATCH_RE.test(to)) throw bulkError("bad batch label");
+    if (to === from) throw new UserError("That is the folder's name already.");
+    if (!Number.isInteger(expect) || expect < 1) throw new Error("bad expected count");
+    const { data, error } = await supabase.rpc("admin_set_batch", { p_users: null, p_filter: { batch: from }, p_batch: to || null, p_expect: expect });
+    if (error) throw bulkError(error.message);
+    n = Number(data) || 0;
+  });
+}
+
+/**
+ * Move the ticked people to the bin: at most 50, never "all matching", with a reason and the number
+ * typed. Each goes through the same checks as one person: you and other admins are skipped. Anyone
+ * binned can be restored for 30 days.
+ */
+export async function bulkBinAction(formData: FormData) {
+  const a = await requireAdmin();
+  const reason = String(formData.get("reason") ?? "").trim().slice(0, 200);
+  let text = "";
+  await runAction(backFrom(formData, ["user"]), () => text, async () => {
+    if (formData.get("scope") !== "ids") throw new UserError("Tick the people to move to the bin; it does not work on everyone matching.");
+    const users = [...new Set(String(formData.get("ids") ?? "").split(",").filter(isId))];
+    if (users.length === 0) throw new UserError("Tick the people to move to the bin first.");
+    if (users.length > BIN_MAX) throw new UserError(`Move at most ${BIN_MAX} people to the bin at a time.`);
+    if (Number(formData.get("expect")) !== users.length || String(formData.get("typed") ?? "").replace(/[\s,]/g, "") !== String(users.length)) {
+      throw new UserError(`Type ${users.length} to confirm.`);
+    }
+    if (!reason) throw new UserError("Give a reason, such as spam or a test account.");
+    let moved = 0;
+    const skipped = new Map<string, number>();
+    const skip = (why: string) => skipped.set(why, (skipped.get(why) ?? 0) + 1);
+    for (const user of users) {
+      if (user === a.user.id) { skip("you"); continue; }
+      try {
+        await binAccount(a, user, reason);
+        moved++;
+      } catch (e) {
+        if (!(e instanceof UserError)) throw e;
+        skip(/admin/.test(e.message) ? "admins" : /already in the bin/.test(e.message) ? "already in the bin" : /deleting/.test(e.message) ? "deleting their own account" : "no longer there");
+      }
+    }
+    const rest = [...skipped].map(([why, k]) => `${k} ${why === "you" ? "(you)" : why}`).join(", ");
+    if (moved === 0) throw new UserError(`No one was moved to the bin. Skipped: ${rest}.`);
+    text = `Moved ${moved} ${moved === 1 ? "person" : "people"} to the bin. They cannot sign in, and are deleted in 30 days unless you restore them.${rest ? ` Skipped: ${rest}.` : ""}`;
   });
 }
