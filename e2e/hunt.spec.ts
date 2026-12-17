@@ -50,7 +50,7 @@ test("a match is prepared by hand, reviewed, confirmed and marked as applied", a
   // Only the best match has the orange button.
   await expect(page.locator(".btn-primary:visible")).toHaveText([/^Prepare /]);
   await page.getByRole("button", { name: "Skip Product Lead" }).click();
-  await expect(page.getByText("Skipped.", { exact: false })).toBeVisible();
+  await expect(page.getByText(/Skipped Product Lead.* at Acme Pay\./)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Product Lead" })).toHaveCount(0);
 
   await test.step("prepare with the candidate's own AI app", async () => {

@@ -15,7 +15,9 @@ import { getJobWithApplication, moveStage } from "./applications";
 import { createHandoffRequest, factLabelCleaner, importExternalResult, type AdaptedFrom, type DocContent, type ImportOutcome } from "./documents";
 import { addInferredAnswer, listAnswers, type InferredInsert, type SavedAnswer } from "./prep";
 import { getApprovedProfile } from "./profile";
+import { rulesFor, type SortRule } from "@/lib/sort-rules";
 import { saveFound } from "./sources";
+import { listSortRules } from "./sort-rules";
 import { UserError, isUuid, type Ctx } from "./types";
 
 /**
@@ -306,6 +308,7 @@ export type HuntDeps = {
   getHostedQuota?: (ctx: Ctx) => Promise<HostedState>;
   markKeyInvalid?: (userId: string, provider: Provider) => Promise<void>;
   getApprovedProfile?: typeof getApprovedProfile;
+  listSortRules?: typeof listSortRules;
   getJobWithApplication?: typeof getJobWithApplication;
   listAiConnections?: typeof listAiConnections;
   listAnswers?: typeof listAnswers;
@@ -627,15 +630,21 @@ export async function adaptApplicationPackage(ctx: Ctx, input: AdaptInput, deps:
 
 // ---------- batch ----------
 
-export type Candidate = { id: string; title: string; company: string; match_level: "meets" | "partly"; match: Match | null; first_seen_at: string };
+export type Candidate = { id: string; title: string; company: string; location?: string | null; match_level: "meets" | "partly"; match: Match | null; first_seen_at: string };
 
-/** Best first: meets before partly, then fewer points to check, then more criteria met, then newest. */
-export function rankCandidates<T extends Candidate>(rows: T[]): T[] {
+/**
+ * Best first: meets before partly, then fewer points to check, then more criteria met. Among jobs that
+ * fit equally well, those a "sort lower" rule names come after the rest. Then newest.
+ */
+export function rankCandidates<T extends Candidate>(rows: T[], rules: SortRule[] = []): T[] {
   const met = (c: Candidate) => c.match?.criteria.filter((x) => x.result === "meets").length ?? 0;
+  const lowered = new Set(rules.length ? rows.filter((r) => rulesFor(r, rules).length > 0).map((r) => r.id) : []);
+  const low = (c: Candidate) => (lowered.has(c.id) ? 1 : 0);
   return [...rows].sort((a, b) =>
     (a.match_level === b.match_level ? 0 : a.match_level === "meets" ? -1 : 1) ||
     (a.match?.to_check ?? 99) - (b.match?.to_check ?? 99) ||
     met(b) - met(a) ||
+    low(a) - low(b) ||
     b.first_seen_at.localeCompare(a.first_seen_at));
 }
 
@@ -660,7 +669,7 @@ async function listCandidatesDb(ctx: Ctx, profileVersionId: string, opts: { with
   return (await listFitting<Candidate>(ctx, profileVersionId, opts)).found;
 }
 
-export const CANDIDATE_COLUMNS = "id, title, company, match_level, match, first_seen_at";
+export const CANDIDATE_COLUMNS = "id, title, company, location, match_level, match, first_seen_at";
 
 /**
  * The same, with any extra columns the caller shows, and the ids of all saved jobs still to prepare.
@@ -714,7 +723,9 @@ export async function runBatchHunt(ctx: Ctx, opts: { limit?: number } = {}, deps
   const willUseKey = engine !== null;
   const quota = engine?.kind === "hosted" ? await d.getHostedQuota(ctx) : engine ? await d.getAgentQuota(ctx) : null;
   if (quota && "agreed" in quota && !quota.agreed) throw new ConsentNeededError();
-  const picks = rankCandidates(await d.listCandidates(ctx, profile.id, { withKey: willUseKey })).slice(0, limit);
+  // The candidate's "sort lower" rules order the picks too. Only a convenience: without them, fit alone decides.
+  const [candidates, rules] = await Promise.all([d.listCandidates(ctx, profile.id, { withKey: willUseKey }), d.listSortRules(ctx).catch(() => [] as SortRule[])]);
+  const picks = rankCandidates(candidates, rules).slice(0, limit);
 
   // Do not save more postings to the tracker than there are runs left for (when a key will be used).
   let budget = quota ? quota.remaining : Infinity;
@@ -774,6 +785,7 @@ function withDefaults(deps: HuntDeps) {
     getHostedQuota: deps.getHostedQuota ?? ((ctx: Ctx) => getHostedQuota(ctx, new Date(), undefined)),
     markKeyInvalid: deps.markKeyInvalid ?? ((userId: string, provider: Provider) => markKeyInvalidDb(userId, provider, deps)),
     getApprovedProfile: deps.getApprovedProfile ?? getApprovedProfile,
+    listSortRules: deps.listSortRules ?? listSortRules,
     getJobWithApplication: deps.getJobWithApplication ?? getJobWithApplication,
     listAiConnections: deps.listAiConnections ?? listAiConnections,
     listAnswers: deps.listAnswers ?? listAnswers,

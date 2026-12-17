@@ -8,6 +8,9 @@ import { huntFailure, prepareApplicationPackage, resolveQuestions, runBatchHunt,
 import { cardIn, markApplied } from "@/lib/services/hunt-page";
 import { confirmInferredAnswer as confirmAnswer, listAnswers } from "@/lib/services/prep";
 import { dismissFound, saveFound } from "@/lib/services/sources";
+import { addSortRule, removeSortRule } from "@/lib/services/sort-rules";
+import { ruleLabel } from "@/lib/sort-rules";
+import { isUuid } from "@/lib/services/types";
 
 /**
  * Server actions for the Hunt page. Those its buttons call return results instead of redirecting,
@@ -89,14 +92,50 @@ export async function startHandoffAction(fd: FormData) {
   }, undefined, () => `${MATCHES}&job=${encodeURIComponent(jobId)}`);
 }
 
-/** Take a job out of the queue: an unsaved match is hidden, a saved job is closed. Both can be undone where the message says. */
+/** Back to the matches after a skip, naming the skipped posting (for Undo and "Why?") and any rule just added. */
+const skippedHref = (foundId: string, ruleId?: string) =>
+  `${MATCHES}&skipped=${encodeURIComponent(foundId)}${ruleId ? `&rule=${encodeURIComponent(ruleId)}` : ""}`;
+
+/**
+ * Take a job out of the queue: an unsaved match is hidden, a saved job is closed. Either can be undone.
+ * After skipping a match the page asks why (optional), so similar jobs can sort lower.
+ */
 export async function skipMatchAction(fd: FormData) {
   const c = await ctx();
   const jobId = id(fd, "job_id");
-  await runAction(MATCHES, jobId ? "Closed. You can reopen it from Closed jobs in your account menu." : "Skipped. You can show it again from Hidden on Jobs.", async () => {
-    if (!jobId) return dismissFound(c, id(fd, "found_id"), true);
-    await moveStage(c, await cardIn(c, jobId, "saved"), "closed", "withdrawn", "Skipped on the Hunt page");
-  });
+  const foundId = id(fd, "found_id");
+  if (jobId) {
+    await runAction(MATCHES, "Closed. You can reopen it from Closed jobs in your account menu.", async () => {
+      await moveStage(c, await cardIn(c, jobId, "saved"), "closed", "withdrawn", "Skipped on the Hunt page");
+    });
+  }
+  await runAction(MATCHES, "Skipped.", () => dismissFound(c, foundId, true), skippedHref(foundId));
+}
+
+/** Undo a skip: the match is back in the queue. */
+export async function unskipMatchAction(fd: FormData) {
+  const c = await ctx();
+  await runAction(MATCHES, "Back in your matches.", () => dismissFound(c, id(fd, "found_id"), false));
+}
+
+/** The reason for a skip: jobs like it sort lower. */
+export async function skipReasonAction(fd: FormData) {
+  const c = await ctx();
+  const foundId = id(fd, "found_id");
+  let label = "";
+  let ruleId = "";
+  await runAction(isUuid(foundId) ? skippedHref(foundId) : MATCHES, () => `${label} will sort lower. They stay on your list.`, async () => {
+    const r = await addSortRule(c, foundId, fd.get("kind"));
+    label = ruleLabel(r);
+    ruleId = r.id;
+  }, undefined, () => skippedHref(foundId, ruleId));
+}
+
+/** Undo a reason: the rule goes, and the page asks again. */
+export async function undoSkipReasonAction(fd: FormData) {
+  const c = await ctx();
+  const foundId = id(fd, "found_id");
+  await runAction(isUuid(foundId) ? skippedHref(foundId) : MATCHES, "Skipped.", () => removeSortRule(c, id(fd, "rule_id")));
 }
 
 /** The candidate says they applied. The card moves to Applied on Track, dated now. */

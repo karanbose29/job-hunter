@@ -18,6 +18,8 @@ import { getProfileState } from "@/lib/services/profile";
 import { currentRole, matchedPostings, missingKeywords } from "@/lib/services/cv-improve";
 import { currentEngine, getHostedQuota } from "@/lib/services/hunt";
 import { sourcesEnabled } from "@/lib/services/sources";
+import { listSortRules } from "@/lib/services/sort-rules";
+import { SortedLower } from "@/components/profile/SortedLower";
 import { discardDraftAction, manualDraftAction, saveDraftAction, saveDraftQuietAction, uploadCvAction } from "./actions";
 
 function ReplaceCv({ on, hasApproved }: { on: "draft" | "approved"; hasApproved: boolean }) {
@@ -69,7 +71,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
     const d = approved.data;
     const c = { supabase, userId: user.id };
     const roles = rolesFor(approved.preferences, d);
-    const [engine, postings, hosted] = await Promise.all([currentEngine(c), matchedPostings(c), hostedEnabled().then((on) => (on ? getHostedQuota(c) : null))]);
+    const [engine, postings, hosted, rules] = await Promise.all([currentEngine(c), matchedPostings(c), hostedEnabled().then((on) => (on ? getHostedQuota(c) : null)), listSortRules(c).catch(() => null)]);
     const of = (s: ReturnType<typeof sectionOf>) => d.facts.filter((f) => sectionOf(f.kind) === s);
     return (
       <section className="profile-page" aria-label="Your profile">
@@ -82,6 +84,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
             ask={!hosted?.agreed}
           />
           <MoreRoles titles={moreRoles}><LookingFor prefs={approved.preferences} findJobs={sourcesEnabled()} /></MoreRoles>
+          {rules && <SortedLower rules={rules} />}
           <SkillsSection skills={d.skills} lines={of("skills")} cvText={cvTextOf(d)} work={`${roles} ${d.headline}`} />
           <div className="profile-sheet min-w-0">
             <div className="py-5">

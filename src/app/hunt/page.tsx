@@ -30,6 +30,9 @@ import { contactsAt } from "@/lib/services/referrals";
 import { sourcesEnabled } from "@/lib/services/sources";
 import type { Ctx } from "@/lib/services/types";
 import { markAppliedAction, skipMatchAction, startHandoffAction } from "./actions";
+import { SkipNote } from "@/components/hunt/SkipNote";
+import { skippedJob } from "@/lib/services/sort-rules";
+import { isUuid } from "@/lib/services/types";
 
 export const metadata = { title: "Hunt · Job Hunter" };
 // Reading companies not read for a day (up to 20 s) runs after the page is sent, within this limit.
@@ -58,6 +61,11 @@ export default async function HuntPage({ searchParams }: PageProps<"/hunt">) {
   const canAdapt = !!engine && quota.remaining >= ADAPT_RUN && !!profile;
   const [queue, briefing] = await Promise.all([listQueue(c, profile?.id ?? null, canAdapt && view === "matches" ? profile.data : undefined), briefingSteps(c, profile?.id ?? null)]);
   const pill = pillText(briefing);
+  // Just skipped a match: the message comes with Undo and an optional reason.
+  const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : null);
+  const skipped = view === "matches" && !one(sp.err) && one(sp.ok) && isUuid(one(sp.skipped)) ? one(sp.skipped)! : null;
+  const skippedRule = skipped && isUuid(one(sp.rule)) ? one(sp.rule) : null;
+  const skippedFor = skipped && !skippedRule ? await skippedJob(c, skipped) : null;
 
   // With no AI to draft with, or no runs left, jobs are prepared through the candidate's own AI app.
   const automatic = !!engine && quota.remaining >= FULL_RUN && !!profile;
@@ -98,7 +106,7 @@ export default async function HuntPage({ searchParams }: PageProps<"/hunt">) {
           main={view === "matches" && !picked && agentCanRun}
         />
       )}
-      <Flash ok={sp.ok} err={sp.err} />
+      {skipped ? <SkipNote ok={one(sp.ok)!} foundId={skipped} job={skippedFor} ruleId={skippedRule} /> : <Flash ok={sp.ok} err={sp.err} />}
       {view === "matches" && <Matches c={c} profile={profile} queue={queue} picked={picked} automatic={automatic} ask={ask} agentCanRun={agentCanRun} />}
       {view === "ready" && <Ready c={c} profile={profile} ready={ready} picked={picked} automatic={automatic} ask={ask} />}
     </section>
@@ -158,6 +166,7 @@ function QueueCard({ i, known, automatic, ask, canPrepare, main }: { i: QueueIte
         <span className="tag">{i.source}</span>
       </div>
       <p className="text-sm">{i.company}{i.location ? ` · ${i.location}` : ""}</p>
+      {i.lowered && <p className="text-xs text-warn">{i.lowered}. <Link href="/profile#sorted-lower" className="link">Change</Link></p>}
       <ReferralBadge company={i.company} known={known} />
       {skills.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 text-sm">
