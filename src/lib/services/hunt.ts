@@ -442,7 +442,7 @@ async function draft(ctx: Ctx, d: Deps, deps: HuntDeps, run: Run): Promise<Packa
 
   // Ready to review: Saved cards move to Ready; cards further along stay where they are.
   if (run.application.stage === "saved") await d.moveStage(ctx, run.application.id, "preparing");
-  await trackEvent(ctx.userId, adaptedFrom ? "hunt_adapt_completed" : "hunt_prepare_completed", { ai: hosted ? "job_hunter" : "own_key" });
+  await trackEvent(ctx, adaptedFrom ? "hunt_adapt_completed" : "hunt_prepare_completed", { ai: hosted ? "job_hunter" : "own_key" });
 
   return {
     status: "prepared", jobId, provider: engine.provider, model, documents,

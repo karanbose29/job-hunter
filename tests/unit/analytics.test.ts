@@ -13,6 +13,8 @@ vi.mock("next/server", () => ({ after: (fn: () => Promise<void>) => fn() }));
 
 const { EVENTS, optedOut, posthogAppUrl, recordingAllowed } = await import("@/lib/analytics");
 const { trackEvent } = await import("@/lib/analytics-server");
+/** A signed-in account; `admin` makes is_admin() say yes. */
+const ctx = (admin = false) => ({ userId: "u1", supabase: { rpc: async (fn: string) => ({ data: fn === "is_admin" ? admin : null, error: null }) } } as unknown as Parameters<typeof trackEvent>[0]);
 
 beforeEach(() => {
   sent.length = 0;
@@ -68,13 +70,13 @@ describe("server events", () => {
   });
 
   it("send nothing without a key", async () => {
-    await trackEvent("u1", "cv_saved");
+    await trackEvent(ctx(), "cv_saved");
     expect(sent).toEqual([]);
   });
 
   it("send the event by account id only, to the US host", async () => {
     vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_test");
-    await trackEvent("u1", "hunt_prepare_completed", { ai: "job_hunter" });
+    await trackEvent(ctx(), "hunt_prepare_completed", { ai: "job_hunter" });
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ event: "hunt_prepare_completed", distinct_id: "u1", properties: { ai: "job_hunter" } });
     expect(vi.mocked(fetch).mock.calls[0][0]).toBe("https://us.i.posthog.com/i/v0/e/");
@@ -83,18 +85,24 @@ describe("server events", () => {
   it("send nothing when the request carried Global Privacy Control or Do Not Track", async () => {
     vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_test");
     headerValues = { "sec-gpc": "1" };
-    await trackEvent("u1", "cv_saved");
+    await trackEvent(ctx(), "cv_saved");
     headerValues = { dnt: "1" };
-    await trackEvent("u1", "cv_saved");
+    await trackEvent(ctx(), "cv_saved");
+    expect(sent).toEqual([]);
+  });
+
+  it("send nothing for admin accounts, so testing never counts", async () => {
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_test");
+    await trackEvent(ctx(true), "application_marked_applied", { how: "moved" });
     expect(sent).toEqual([]);
   });
 
   it("never throw: outside a request, or when PostHog is down", async () => {
     vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_test");
     insideRequest = false;
-    await expect(trackEvent("u1", "cv_saved")).resolves.toBeUndefined();
+    await expect(trackEvent(ctx(), "cv_saved")).resolves.toBeUndefined();
     insideRequest = true;
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("down"); }));
-    await expect(trackEvent("u1", "cv_saved")).resolves.toBeUndefined();
+    await expect(trackEvent(ctx(), "cv_saved")).resolves.toBeUndefined();
   });
 });

@@ -12,7 +12,7 @@ let ph: PostHog | null = null;
 function syncRecording(path: string) {
   if (!ph) return;
   try {
-    if (recordingAllowed(path)) {
+    if (recordingAllowed(path) && !ph.has_opted_out_capturing()) {
       if (!ph.sessionRecordingStarted()) ph.startSessionRecording();
     } else if (ph.sessionRecordingStarted()) ph.stopSessionRecording();
   } catch { /* analytics must never break a page */ }
@@ -38,6 +38,10 @@ if (key && nav && !optedOut({ gpc: nav.globalPrivacyControl, dnt: nav.doNotTrack
       disable_session_recording: !recordingAllowed(location.pathname),
     });
     ph = posthog;
+    // Recording can start a moment after a page change (the recorder loads on its own), so the page is
+    // checked again every second as well: a page that must not be recorded never stays recorded.
+    syncRecording(location.pathname);
+    setInterval(() => syncRecording(location.pathname), 1000);
     (window as Window & { __jhPosthog?: PostHog }).__jhPosthog = posthog;
     window.dispatchEvent(new Event("jh-posthog-ready"));
   }).catch(() => { /* blocked or offline: carry on without it */ });

@@ -90,11 +90,11 @@ export default async function PrivacyPage() {
           <h2 id="recordings">How we see what works</h2>
           <p>We use PostHog to record how people use the Job Hunter website, so we can find what is confusing or broken and fix it.</p>
           <ul className="list-disc pl-5 space-y-1">
-            <li>A recording shows the pages you open, where you click and scroll, how long things take, and any errors, with your browser and device type.</li>
+            <li>A recording shows the pages you open, where you click and scroll, how long things take, and any errors, with your browser, device type and approximate location worked out from your IP address.</li>
             <li>Before a recording leaves your browser, we hide everything you type and the contents of your CV, profile, prepared documents, answers, notes and contacts. We do not record the sign-in pages or the Chrome extension.</li>
             <li>We also note when you reach a few steps, such as signing up, saving your profile, preparing an application, checking an answer, importing contacts or marking a job as applied. These notes say which step and how (for example, which AI was used), never what you wrote.</li>
             <li>PostHog stores an identifier in your browser so that visits can be linked. Once you sign in, we link recordings and these notes to your account by a number, not your name or email, so we can look into a problem you report.</li>
-            <li>PostHog may process this data outside India, and does not keep your IP address. We keep recordings for up to 90 days, and page visits and these notes for up to a year.</li>
+            <li>PostHog may process this data outside India. It works out the approximate location and then discards your IP address. We keep recordings for up to 90 days, and page visits and these notes for up to a year.</li>
             <li>If your browser sends Global Privacy Control or Do Not Track, we do not record. You can also email us to stop recording your account.</li>
           </ul>
         </>

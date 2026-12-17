@@ -17,5 +17,16 @@ const tryIt = (fn: () => void) => { try { fn(); } catch { /* analytics must neve
 export const captureEvent = (event: AnalyticsEvent, props?: EventProps) => whenReady((ph) => ph.capture(event, props));
 /** Link this browser's visits to the account, by its id only (no email or name). */
 export const identifyUser = (userId: string) => whenReady((ph) => { if (ph.get_distinct_id() !== userId) ph.identify(userId); });
+const ADMIN_FLAG = "jh-admin-optout";
+/** Admin accounts send nothing from this browser, so testing never counts; a later non-admin sign-in turns it back on. */
+export const markAdmin = (admin: boolean) => whenReady((ph) => {
+  if (admin) {
+    if (!ph.has_opted_out_capturing()) ph.opt_out_capturing();
+    localStorage.setItem(ADMIN_FLAG, "1");
+  } else if (localStorage.getItem(ADMIN_FLAG)) {
+    localStorage.removeItem(ADMIN_FLAG);
+    ph.opt_in_capturing();
+  }
+});
 /** After signing out, later visits in this browser are no longer linked to the account. */
 export const forgetUser = () => whenReady((ph) => { if (ph._isIdentified()) ph.reset(); });

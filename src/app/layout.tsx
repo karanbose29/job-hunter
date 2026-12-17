@@ -55,7 +55,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: INSTALL_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col">
-        {sessionRecordingEnabled() && <AnalyticsUser userId={user?.id ?? null} />}
+        {sessionRecordingEnabled() && <AnalyticsUser userId={user?.id ?? null} admin={user ? (await supabase.rpc("is_admin")).data === true : false} />}
         <header className={signedIn ? "border-b border-border" : ""}>
           <nav aria-label="Main" className={`flex items-center ${signedIn ? "min-h-12 sm:min-h-14 px-3 gap-3 sm:gap-8 sm:px-6" : `min-h-[60px] px-4 mx-auto ${width} py-2.5`}`}>
             <Link href={signedIn ? "/dashboard" : "/"} aria-label="Job Hunter, home" className={`rounded-md ${signedIn ? "max-[340px]:hidden" : ""}`}><Logo compact={signedIn} /></Link>

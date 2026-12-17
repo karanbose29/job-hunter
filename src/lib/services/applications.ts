@@ -219,7 +219,7 @@ export async function moveStage(ctx: Ctx, appId: string, stage: string, outcome?
     p_application_id: appId, p_stage: stage, p_outcome: stage === "closed" ? outcome : null, p_note: (note ?? "").trim() || null,
   });
   if (res.error) throw new Error("move card: " + res.error.message);
-  if (stage === "applied" && before.stage !== "applied") await trackEvent(ctx.userId, "application_marked_applied", { how: "moved" });
+  if (stage === "applied" && before.stage !== "applied") await trackEvent(ctx, "application_marked_applied", { how: "moved" });
   return res.data as Application;
 }
 
@@ -316,7 +316,7 @@ export async function answerConfirmation(ctx: Ctx, appId: string, answer: Confir
   // "Submitted" is the candidate's own report: it never implies the employer received or reviewed it.
   const res = await ctx.supabase.rpc("answer_confirmation", { p_application_id: appId, p_answer: answer });
   if (res.error) throw new Error("answer confirmation: " + res.error.message);
-  if (answer === "submitted") await trackEvent(ctx.userId, "application_marked_applied", { how: "confirmed" });
+  if (answer === "submitted") await trackEvent(ctx, "application_marked_applied", { how: "confirmed" });
 }
 
 /** Submitted-stage cards the candidate has not confirmed themselves, e.g. moved to Applied by hand. */
