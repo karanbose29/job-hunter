@@ -7,7 +7,11 @@ import { ReferralBadge } from "@/components/contacts/ReferralBadge";
 import { hostedEnabled } from "@/lib/ai/hosted";
 import { requireUser } from "@/lib/auth";
 import { todayInIndia } from "@/lib/dates";
+import { mergeSteps, type Suggestion } from "@/lib/assistant";
 import { nextSteps } from "@/lib/next-steps";
+import { SuggestionControls } from "@/components/assistant/SuggestionControls";
+import { WatchlistCard } from "@/components/assistant/WatchlistCard";
+import { listWatchlist, loadSuggestions } from "@/lib/services/assistant";
 import { byokEnabled, listAiConnections } from "@/lib/services/ai-connections";
 import { COLUMN_LABEL, listAwaitingConfirmation, listBoard } from "@/lib/services/applications";
 import { openTasks } from "@/lib/services/crm";
@@ -38,7 +42,12 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   const active = board.columns.reduce((n, x) => n + x.total, 0);
   if (!profile && !draft && active + board.closedTotal === 0) redirect("/profile");
 
-  const steps = nextSteps(board.columns, tasks, todayInIndia());
+  // Suggestions and the watchlist are a convenience: if they cannot be read, the page shows without them.
+  const [suggested, watchlist] = await Promise.all([
+    loadSuggestions(c, board, profile?.id ?? null).catch((e) => { console.error("[assistant]", e instanceof Error ? e.message.slice(0, 200) : "unknown"); return [] as Suggestion[]; }),
+    listWatchlist(c).catch(() => null),
+  ]);
+  const steps = mergeSteps(nextSteps(board.columns, tasks, todayInIndia()), suggested);
   const engine = pickEngine(connections, hostedQuota !== null);
   const quota = engine?.kind === "hosted" ? hostedQuota! : ownQuota;
   const first = profile?.data.full_name.trim().split(/\s+/)[0];
@@ -63,12 +72,14 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
               {steps.length === 0 ? <p className="hint mt-1">You are up to date. Nothing is due today.</p> : (
                 <ul className="divide-y divide-[var(--line)] mt-1">
                   {steps.slice(0, STEPS_SHOWN).map((s, n) => (
-                    <li key={s.id} className="flex items-center gap-3 py-2.5">
-                      <div className="flex-1 min-w-0">
+                    <li key={s.id} className="flex items-start gap-3 py-2.5">
+                      <div className="flex-1 min-w-0 space-y-1">
                         <p className="font-medium break-words">{s.what}</p>
                         <p className="hint break-words">{s.overdue && <span className="text-bad">Overdue · </span>}{s.about}</p>
+                        {"key" in s && <p className="text-sm text-secondary break-words">{s.reason}</p>}
+                        {"key" in s && <SuggestionControls s={s} back="/dashboard" />}
                       </div>
-                      <Link href={s.href} className={`btn shrink-0 ${n === 0 && profile ? "btn-primary" : ""}`}>{s.action}<span className="sr-only">: {s.what}, {s.about}</span></Link>
+                      <Link href={s.href} className={`btn shrink-0 self-start ${n === 0 && profile ? "btn-primary" : ""}`}>{s.action}<span className="sr-only">: {s.what}, {s.about}</span></Link>
                     </li>
                   ))}
                 </ul>
@@ -112,6 +123,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
               ) : <p className="hint"><Link href="/account#ai-engine" className="link">Connect an AI key</Link> to prepare applications automatically.</p>}
             </section>
           )}
+          {watchlist && <WatchlistCard list={watchlist} back="/dashboard" />}
         </aside>
       </div>
     </section>

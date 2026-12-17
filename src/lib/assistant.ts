@@ -1,0 +1,156 @@
+import { matchBucket, BUCKET_LABEL } from "@/lib/fit/bucket";
+import type { Match } from "@/lib/fit/match";
+import type { NextStep } from "@/lib/next-steps";
+import type { Application } from "@/lib/services/applications";
+
+/**
+ * The dashboard's suggestions, worked out by rules from the board (no AI, no cost). Each has a key
+ * naming what it is about and the moment it dates from, so a snoozed or dismissed suggestion stays
+ * hidden until that moment moves on (a new follow-up clock, a new interview time).
+ */
+export const ACTION_TYPES = ["interview_date", "interview_prep", "thank_you", "follow_up", "find_contact", "ghosted", "stalled_ready", "watchlist_role"] as const;
+export type ActionType = (typeof ACTION_TYPES)[number];
+export type Priority = "urgent" | "high" | "normal";
+
+export type Suggestion = NextStep & {
+  key: string; type: ActionType; priority: Priority; reason: string;
+  applicationId?: string; foundJobId?: string;
+  /** What "Done" means here, or null when there is nothing to mark done (only Snooze and Dismiss). */
+  done: string | null;
+};
+
+export type AssistantApp = Pick<Application, "id" | "stage" | "follow_up_from" | "stage_changed_at" | "next_action_due" | "interview_at" | "awaiting_confirmation"> & {
+  job: { id: string; title: string; company: string };
+  /** Follow-ups recorded since the card reached its stage. */
+  followUps: number;
+  /** People linked to the application (recruiter, referrer...). */
+  contacts: number;
+  drafts: number;
+  approved: number;
+};
+export type WatchRole = { foundId: string; title: string; company: string; match: Match | null; first_seen_at: string };
+export type Remembered = { action_key: string; status: "snoozed" | "dismissed" | "completed"; snooze_until: string | null };
+
+export const FOLLOW_UP_DAYS = 7;
+/** After this many follow-ups with no reply recorded, suggest Ghosted instead of another. */
+export const MAX_FOLLOW_UPS = 2;
+export const STALLED_READY_DAYS = 3;
+export const PREP_WINDOW_DAYS = 7;
+export const THANK_YOU_HOURS = 24;
+export const WATCH_NEW_DAYS = 7;
+export const SNOOZE_DAYS = [3, 7] as const;
+export const DISMISS_REASONS = ["Already done", "Recruiter asked me to wait", "Not interested any more", "Not relevant"] as const;
+
+const DAY = 864e5;
+const ORDER: Record<Priority, number> = { urgent: 0, high: 1, normal: 2 };
+const days = (ms: number) => Math.floor(ms / DAY);
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const jobOf = (a: AssistantApp) => `${a.job.title}, ${a.job.company}`;
+const stamp = (iso: string) => new Date(iso).toISOString();
+/** "Fri 19 Dec, 3:00 pm" in India's time. */
+export const indiaTime = (iso: string) =>
+  new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+/** What the candidate's choice means for a suggestion now: still open, snoozed for a while, or put aside for good. */
+type State = "open" | "snoozed" | "gone";
+export function stateOf(key: string, remembered: Map<string, Remembered>, now: Date): State {
+  const r = remembered.get(key);
+  if (!r) return "open";
+  if (r.status !== "snoozed") return "gone";
+  return r.snooze_until && new Date(r.snooze_until) > now ? "snoozed" : "open";
+}
+
+/** The applications part, one card at a time. `today` is YYYY-MM-DD in India. */
+function forApp(a: AssistantApp, now: Date, today: string, state: (key: string) => State): Suggestion[] {
+  const t = now.getTime();
+  const base = { about: jobOf(a), applicationId: a.id };
+  const job = `/jobs/${a.job.id}`;
+
+  if (a.stage === "interviewing") {
+    if (!a.interview_at) {
+      return [{ ...base, id: `interview_date-${a.id}`, key: `interview_date:${a.id}:${stamp(a.stage_changed_at)}`, type: "interview_date", priority: "normal",
+        what: "Add your interview date", reason: "Then Job Hunter can remind you to prepare, and to send a thank-you note after.", action: "Add date", href: `${job}?tab=activity#interview`, done: null }];
+    }
+    const at = new Date(a.interview_at).getTime();
+    if (at > t && at - t <= PREP_WINDOW_DAYS * DAY) {
+      return [{ ...base, id: `interview_prep-${a.id}`, key: `interview_prep:${a.id}:${stamp(a.interview_at)}`, type: "interview_prep", priority: at - t <= 2 * DAY ? "urgent" : "high",
+        what: "Prepare for your interview", reason: `Interview on ${indiaTime(a.interview_at)}.`, action: "Open job", href: `${job}?tab=prepare`, done: "I've prepared" }];
+    }
+    if (at <= t && t - at <= THANK_YOU_HOURS * 3600e3) {
+      return [{ ...base, id: `thank_you-${a.id}`, key: `thank_you:${a.id}:${stamp(a.interview_at)}`, type: "thank_you", priority: "urgent",
+        what: "Send a thank-you note", reason: "Your interview was today or yesterday. A draft from your profile is ready to edit.", action: "Open draft", href: `${job}?tab=prepare#messages`, done: "I've sent it" }];
+    }
+    return [];
+  }
+
+  if (a.stage === "applied") {
+    const since = new Date(a.follow_up_from).getTime();
+    if (t - since < FOLLOW_UP_DAYS * DAY) return [];
+    // A date the candidate set on the card (say, when the recruiter promised news) comes first.
+    if (a.next_action_due && a.next_action_due > today) return [];
+    const quiet = `${a.followUps ? "Followed up" : "Applied"} ${plural(days(t - since), "day")} ago. No response recorded in Job Hunter.`;
+    const clock = stamp(a.follow_up_from);
+    if (a.followUps >= MAX_FOLLOW_UPS) {
+      return [{ ...base, id: `ghosted-${a.id}`, key: `ghosted:${a.id}:${clock}`, type: "ghosted", priority: "normal",
+        what: "Move to Ghosted?", reason: `${plural(a.followUps, "follow-up")} sent, and no response recorded in Job Hunter.`, action: "Open job", href: `${job}?tab=activity#app-h`, done: null }];
+    }
+    const findKey = `find_contact:${a.id}:${clock}`;
+    // Snoozing "find someone" puts off the follow-up too; dismissing it goes on to the follow-up.
+    if (a.contacts === 0 && state(findKey) === "snoozed") return [];
+    if (a.contacts === 0 && state(findKey) === "open") {
+      return [{ ...base, id: `find_contact-${a.id}`, key: findKey, type: "find_contact", priority: "high",
+        what: "Find someone to follow up with", reason: `${quiet} No recruiter or referrer is linked to this application yet.`, action: "Add a person", href: `${job}?tab=activity#people-h`, done: null }];
+    }
+    return [{ ...base, id: `follow_up-${a.id}`, key: `follow_up:${a.id}:${clock}`, type: "follow_up", priority: "high",
+      what: "Follow up on your application", reason: quiet, action: "Open draft", href: `${job}?tab=prepare#messages`, done: "I've followed up" }];
+  }
+
+  if (a.stage === "preparing" && !a.awaiting_confirmation) {
+    const waited = days(t - new Date(a.stage_changed_at).getTime());
+    if (waited < STALLED_READY_DAYS) return [];
+    const what = a.drafts > 0 ? `Check ${a.drafts === 1 ? "1 draft" : `${a.drafts} drafts`}` : a.approved > 0 ? "Apply on the employer's site" : "Prepare it, or close it";
+    return [{ ...base, id: `stalled_ready-${a.id}`, key: `stalled_ready:${a.id}:${stamp(a.stage_changed_at)}`, type: "stalled_ready", priority: "normal",
+      what, reason: `In Ready for ${plural(waited, "day")}.`, action: a.drafts > 0 ? "Review" : "Open", href: `/hunt?view=ready&job=${a.job.id}`, done: null }];
+  }
+  return [];
+}
+
+/**
+ * Every open suggestion, most pressing first: urgent, then high, then the rest; within each, in
+ * the order the cards came. Snoozed, dismissed and done ones are left out.
+ */
+export function suggestions(apps: AssistantApp[], watch: WatchRole[], remembered: Remembered[], now: Date, today: string): Suggestion[] {
+  const memory = new Map(remembered.map((r) => [r.action_key, r]));
+  const state = (key: string) => stateOf(key, memory, now);
+  const fresh = now.getTime() - WATCH_NEW_DAYS * DAY;
+  const roles = watch.flatMap((w): Suggestion[] => {
+    if (!w.match || new Date(w.first_seen_at).getTime() < fresh) return [];
+    const bucket = matchBucket(w.match);
+    if (bucket === "skip") return [];
+    return [{ id: `watchlist_role-${w.foundId}`, key: `watchlist_role:${w.foundId}`, type: "watchlist_role", priority: bucket === "priority" ? "high" : "normal",
+      what: `New role at ${w.company}`, about: w.title, reason: `On your watchlist. ${BUCKET_LABEL[bucket]}.`, action: "See match", href: `/hunt#match-${w.foundId}`, foundJobId: w.foundId, done: null }];
+  });
+  return [...apps.flatMap((a) => forApp(a, now, today, state)), ...roles]
+    .filter((s) => state(s.key) === "open")
+    .map((s, n) => ({ s, n }))
+    .sort((x, y) => ORDER[x.s.priority] - ORDER[y.s.priority] || x.n - y.n)
+    .map(({ s }) => s);
+}
+
+/** A key as the rules make it: the type, an id, and an optional moment. Used to check form input. */
+export const ACTION_KEY = new RegExp(`^(${ACTION_TYPES.join("|")}):([0-9a-f-]{36})(?::([0-9TZ:.-]{1,40}))?$`, "i");
+
+/**
+ * The dashboard list: urgent suggestions, then nextSteps() (dated tasks and actions, drafts, applications
+ * to send), then the other suggestions. Follow-ups and stalled Ready cards come from the suggestions
+ * only, so nothing shows twice and a snoozed one does not come back through nextSteps().
+ */
+export function mergeSteps(next: NextStep[], sugg: Suggestion[]): (NextStep | Suggestion)[] {
+  const stalled = new Set(sugg.filter((s) => s.type === "stalled_ready").map((s) => s.applicationId));
+  const own = next.filter((s) => {
+    const [kind, ...rest] = s.id.split("-");
+    if (kind === "follow") return false;
+    return !((kind === "review" || kind === "apply") && stalled.has(rest.join("-")));
+  });
+  return [...sugg.filter((s) => s.priority === "urgent"), ...own, ...sugg.filter((s) => s.priority !== "urgent")];
+}

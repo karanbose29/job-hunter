@@ -15,6 +15,8 @@ export type Application = {
   confirm_snoozed_until: string | null; created_at: string; updated_at: string;
   close_outcome: Outcome | null; interview_round: string | null; followed_up_at: string | null;
   stage_changed_at: string; follow_up_from: string;
+  /** When the next interview is, as the candidate entered it (migration 20261231160000). */
+  interview_at?: string | null;
 };
 export type BoardCard = Application & {
   job: Pick<Job, "id" | "title" | "company" | "location"> & {
@@ -249,6 +251,23 @@ export async function setInterviewRound(ctx: Ctx, appId: string, round: string) 
   await getApp(ctx, appId);
   const res = await ctx.supabase.rpc("set_interview_round", { p_application_id: appId, p_round: r || null });
   if (res.error) throw new Error("save round: " + res.error.message);
+}
+
+/** A date and time typed in India's time ("2026-12-19T15:00", from a datetime-local field), as an instant; null when empty. */
+export function indiaDateTime(s: string): string | null | "invalid" {
+  if (!s.trim()) return null;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s)) return "invalid";
+  const d = new Date(`${s}:00+05:30`);
+  return Number.isNaN(d.getTime()) || validDate(s.slice(0, 10)) === "invalid" ? "invalid" : d.toISOString();
+}
+
+/** Set or clear when the next interview is. Reminders to prepare and to say thank you follow it. */
+export async function setInterviewAt(ctx: Ctx, appId: string, local: string) {
+  const at = indiaDateTime(local);
+  if (at === "invalid") throw new UserError("That interview time does not exist. Pick it from the calendar.");
+  await getApp(ctx, appId);
+  const res = await ctx.supabase.rpc("set_interview_at", { p_application_id: appId, p_at: at });
+  if (res.error) throw new Error("save interview time: " + res.error.message);
 }
 
 /** A real calendar date in YYYY-MM-DD form, or null. */
