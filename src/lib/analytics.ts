@@ -1,5 +1,39 @@
 /**
- * Session recording (PostHog) is on only when its project key is set. The privacy notice shows
- * its section, and drops "the only cookies keep you signed in", from the same check.
+ * PostHog: masked session replays, page views and a few product events. Everything is off unless
+ * NEXT_PUBLIC_POSTHOG_KEY is set; the privacy notice shows its section, and drops "the only cookies
+ * keep you signed in", from the same check. Shared by the browser and the server, so nothing here
+ * may import either side's code.
  */
 export const sessionRecordingEnabled = () => Boolean(process.env.NEXT_PUBLIC_POSTHOG_KEY);
+
+/** Where events go. Job Hunter's project is in PostHog's US region. */
+export const posthogHost = () => process.env.NEXT_PUBLIC_POSTHOG_HOST || "https://us.i.posthog.com";
+
+/** PostHog's own app for this project, for the link on /admin, or null if the project id is not set. */
+export function posthogAppUrl(): string | null {
+  const id = process.env.POSTHOG_PROJECT_ID?.trim();
+  if (!sessionRecordingEnabled() || !id || !/^\d{1,12}$/.test(id)) return null;
+  const app = posthogHost().replace("://us.i.posthog.com", "://us.posthog.com").replace("://eu.i.posthog.com", "://eu.posthog.com");
+  return `${app}/project/${id}`;
+}
+
+/** The product milestones sent to PostHog. They say which step happened, never what anyone wrote. */
+export const EVENTS = [
+  "landing_preview_completed", "signup_completed", "cv_saved", "hunt_prepare_completed",
+  "hunt_adapt_completed", "answer_verified", "referral_imported", "application_marked_applied",
+] as const;
+export type AnalyticsEvent = (typeof EVENTS)[number];
+/** Event details: short labels and counts only. */
+export type EventProps = Record<string, string | number | boolean>;
+
+/**
+ * Pages never recorded: signing in and resetting a password (as the privacy notice says), and
+ * the account and admin pages. Page views there are still counted.
+ */
+const NOT_RECORDED = ["/login", "/forgot-password", "/reset-password", "/auth", "/join", "/account", "/admin", "/extension"];
+export const recordingAllowed = (path: string) =>
+  !NOT_RECORDED.some((p) => path === p || path.startsWith(p + "/") || path.startsWith(p + "?"));
+
+/** Global Privacy Control or Do Not Track: nothing is sent at all. */
+export const optedOut = (signals: { gpc?: unknown; dnt?: unknown }) =>
+  signals.gpc === true || signals.gpc === "1" || signals.dnt === "1" || signals.dnt === "yes";

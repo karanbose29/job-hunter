@@ -1,0 +1,21 @@
+"use client";
+/** Calls into PostHog from components. Each does nothing when PostHog is off or blocked. */
+import type { AnalyticsEvent, EventProps } from "@/lib/analytics";
+
+type PostHog = typeof import("posthog-js").default;
+const get = () => (typeof window === "undefined" ? undefined : (window as Window & { __jhPosthog?: PostHog }).__jhPosthog);
+
+/** Run now if PostHog is loaded, else once it is. */
+function whenReady(fn: (ph: PostHog) => void) {
+  const ph = get();
+  if (ph) return void tryIt(() => fn(ph));
+  if (typeof window === "undefined" || !process.env.NEXT_PUBLIC_POSTHOG_KEY) return;
+  window.addEventListener("jh-posthog-ready", () => { const p = get(); if (p) tryIt(() => fn(p)); }, { once: true });
+}
+const tryIt = (fn: () => void) => { try { fn(); } catch { /* analytics must never break a page */ } };
+
+export const captureEvent = (event: AnalyticsEvent, props?: EventProps) => whenReady((ph) => ph.capture(event, props));
+/** Link this browser's visits to the account, by its id only (no email or name). */
+export const identifyUser = (userId: string) => whenReady((ph) => { if (ph.get_distinct_id() !== userId) ph.identify(userId); });
+/** After signing out, later visits in this browser are no longer linked to the account. */
+export const forgetUser = () => whenReady((ph) => { if (ph._isIdentified()) ph.reset(); });

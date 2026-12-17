@@ -1,5 +1,6 @@
 "use client";
 
+import { captureEvent } from "@/lib/analytics-client";
 import Link from "next/link";
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Icon } from "@/components/Icon";
@@ -41,7 +42,10 @@ export function MatchPreview({ intro, below, agentReady, hosted = false }: { int
       body.set("cv", file);
       const res = await fetch("/api/trial/preview", { method: "POST", body });
       const data = await res.json().catch(() => null);
-      if (res.ok && data) setResult(data as Preview);
+      if (res.ok && data) {
+        setResult(data as Preview);
+        captureEvent("landing_preview_completed");
+      }
       else setError({ message: data?.error ?? "Something went wrong. Try again in a minute.", limited: res.status === 429 });
     } catch {
       setError({ message: "Your CV didn't reach us. Check your connection and try again.", limited: false });

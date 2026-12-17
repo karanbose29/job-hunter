@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { trackEvent } from "@/lib/analytics-server";
 import { safeEmployerUrl } from "@/lib/url";
 import { keysetPage, type Page } from "./paging";
 import { must, OUTCOMES, STAGES, UserError, type Ctx, type Outcome, type Stage } from "./types";
@@ -213,11 +214,12 @@ async function getApp(ctx: Ctx, appId: string) {
 export async function moveStage(ctx: Ctx, appId: string, stage: string, outcome?: string, note?: string) {
   if (!(STAGES as readonly string[]).includes(stage)) throw new UserError("Unknown stage.");
   if (stage === "closed" && !(OUTCOMES as readonly string[]).includes(outcome ?? "")) throw new UserError("Choose how this application ended.");
-  await getApp(ctx, appId);
+  const before = await getApp(ctx, appId);
   const res = await ctx.supabase.rpc("move_application", {
     p_application_id: appId, p_stage: stage, p_outcome: stage === "closed" ? outcome : null, p_note: (note ?? "").trim() || null,
   });
   if (res.error) throw new Error("move card: " + res.error.message);
+  if (stage === "applied" && before.stage !== "applied") await trackEvent(ctx.userId, "application_marked_applied", { how: "moved" });
   return res.data as Application;
 }
 
@@ -314,6 +316,7 @@ export async function answerConfirmation(ctx: Ctx, appId: string, answer: Confir
   // "Submitted" is the candidate's own report: it never implies the employer received or reviewed it.
   const res = await ctx.supabase.rpc("answer_confirmation", { p_application_id: appId, p_answer: answer });
   if (res.error) throw new Error("answer confirmation: " + res.error.message);
+  if (answer === "submitted") await trackEvent(ctx.userId, "application_marked_applied", { how: "confirmed" });
 }
 
 /** Submitted-stage cards the candidate has not confirmed themselves, e.g. moved to Applied by hand. */
