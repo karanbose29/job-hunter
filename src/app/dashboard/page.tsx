@@ -7,12 +7,12 @@ import { ReferralBadge } from "@/components/contacts/ReferralBadge";
 import { hostedEnabled } from "@/lib/ai/hosted";
 import { requireUser } from "@/lib/auth";
 import { todayInIndia } from "@/lib/dates";
-import { draftRows, inShow, mergeSteps, readShow, type Suggestion } from "@/lib/assistant";
+import { draftRows, inShow, mergeSteps, readShow, shortcuts, type Suggestion } from "@/lib/assistant";
 import { rowDrafts } from "@/lib/services/prep";
 import { nextSteps } from "@/lib/next-steps";
-import { AttentionList, SummaryTiles } from "@/components/assistant/Briefing";
+import { AttentionList, Shortcuts, SummaryTiles } from "@/components/assistant/Briefing";
 import { WatchlistCard } from "@/components/assistant/WatchlistCard";
-import { interviewsThisWeek, listWatchlist, loadSuggestions, newPriorityRoles } from "@/lib/services/assistant";
+import { hasOpenMatches, interviewsThisWeek, listWatchlist, loadSuggestions, newPriorityRoles } from "@/lib/services/assistant";
 import { byokEnabled, listAiConnections } from "@/lib/services/ai-connections";
 import { COLUMN_LABEL, listAwaitingConfirmation, listBoard } from "@/lib/services/applications";
 import { openTasks } from "@/lib/services/crm";
@@ -45,10 +45,11 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   if (!profile && !draft && active + board.closedTotal === 0) redirect("/profile");
 
   // Suggestions and the watchlist are a convenience: if they cannot be read, the page shows without them.
-  const [suggested, watchlist, newRoles] = await Promise.all([
+  const [suggested, watchlist, newRoles, anyMatch] = await Promise.all([
     loadSuggestions(c, board, profile?.id ?? null).catch((e) => { console.error("[assistant]", e instanceof Error ? e.message.slice(0, 200) : "unknown"); return [] as Suggestion[]; }),
     listWatchlist(c).catch(() => null),
     newPriorityRoles(c, profile?.id ?? null).catch(() => 0),
+    hasOpenMatches(c, profile?.id ?? null).catch(() => false),
   ]);
   const total = (col: string) => board.columns.find((x) => x.column === col)?.total ?? 0;
   const tiles = [
@@ -61,6 +62,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   const inList = one(sp.at) === "list" && !one(sp.err);
   const steps = mergeSteps(nextSteps(board.columns, tasks, todayInIndia()), suggested);
   const show = readShow(one(sp.show));
+  const chips = shortcuts(steps, anyMatch, STEPS_SHOWN);
   // Drafts for the rows on screen. Without them, those rows link to the job page as before.
   const drafts = await rowDrafts(c, draftRows(steps.filter((s) => inShow(s, show)).slice(0, STEPS_SHOWN)))
     .catch((e) => { console.error("[drafts]", e instanceof Error ? e.message.slice(0, 200) : "unknown"); return {}; });
@@ -75,6 +77,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
         <h1>{first ? `Hello, ${first}` : "Dashboard"}</h1>
         <p className="hint mt-1">{new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long" })}</p>
       </div>
+      <Shortcuts items={chips} />
       {!inList && <Flash ok={sp.ok} err={sp.err} />}
       {!profile && (
         <div className="notice notice-warn flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -87,7 +90,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_19rem] items-start">
         <div className="space-y-5 min-w-0">
           {(steps.length > 0 || active > 0) && (
-            <AttentionList steps={steps} show={show} drafts={drafts} ok={inList ? one(sp.ok) : null} undo={inList ? one(sp.undo) : null} max={STEPS_SHOWN} primary={!!profile} />
+            <AttentionList steps={steps} show={show} drafts={drafts} open={one(sp.open)} ok={inList ? one(sp.ok) : null} undo={inList ? one(sp.undo) : null} max={STEPS_SHOWN} primary={!!profile} />
           )}
           {profile && (
             <section aria-labelledby="matches-h" className="card">

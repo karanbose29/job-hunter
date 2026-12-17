@@ -95,3 +95,35 @@ test("a follow-up row shows its draft in place, with the gaps to fill and the li
   await expect(page.locator("#message-follow_up")).toHaveAttribute("open", "");
   await expect(page.locator("#message-thank_you")).not.toHaveAttribute("open");
 });
+
+test("the Draft a follow-up shortcut opens that row with its draft showing", async ({ page }) => {
+  const user = await newUser();
+  const client = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+  const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_TEST_SECRET_KEY, { auth: { persistSession: false } });
+  const { data: auth } = await client.auth.signInWithPassword(user);
+
+  const add = async (title: string, company: string, stage: string, days: number) => {
+    const r = await client.rpc("add_job", { p_title: title, p_company: company, p_location: null, p_source_url: null, p_compensation: null, p_description: "", p_request_id: crypto.randomUUID() });
+    expect(r.error).toBeNull();
+    const appId = r.data.application.id as string;
+    expect((await client.rpc("move_application", { p_application_id: appId, p_stage: stage, p_outcome: null, p_note: null })).error).toBeNull();
+    expect((await admin.from("applications").update({ stage_changed_at: new Date(Date.now() - days * 864e5).toISOString() }).eq("id", appId)).error).toBeNull();
+    return appId;
+  };
+  // An interview tomorrow comes first, so the follow-up is a later row and gets a chip.
+  const iv = await add("Strategy Manager", "Razorpay", "interviewing", 3);
+  expect((await client.rpc("set_interview_at", { p_application_id: iv, p_at: new Date(Date.now() + 20 * 3600e3).toISOString() })).error).toBeNull();
+  const fu = await add("Brand Manager", "Nykaa", "applied", 9);
+  const contact = await client.from("contacts").insert({ user_id: auth.user!.id, name: "Priya Shah", email: "priya@example.test" }).select("id").single();
+  expect((await client.from("application_contacts").insert({ user_id: auth.user!.id, application_id: fu, contact_id: contact.data!.id, role: "recruiter" })).error).toBeNull();
+
+  await signIn(page, user);
+  await page.goto("/dashboard");
+  const chips = page.getByRole("navigation", { name: "Shortcuts" }).getByRole("link");
+  await expect(chips).toHaveText([/^Draft a follow-up/, /^Add a job/]);
+  await chips.first().click();
+  await expect(page).toHaveURL(/open=follow_up-/);
+  const row = page.getByRole("listitem").filter({ hasText: "Follow up on your application" });
+  await expect(row).toContainText("Following up: Brand Manager application");
+  await expect(row.getByRole("link", { name: "Email Priya Shah" })).toBeVisible();
+});

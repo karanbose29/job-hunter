@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACTION_KEY, draftRows, inShow, mergeSteps, pillText, readShow, showCounts, suggestions, urgentLine, type AssistantApp, type Remembered, type WatchRole } from "@/lib/assistant";
+import { ACTION_KEY, draftRows, inShow, shortcuts, mergeSteps, pillText, readShow, showCounts, suggestions, urgentLine, type AssistantApp, type Remembered, type WatchRole } from "@/lib/assistant";
 import { indiaLocalInput } from "@/lib/dates";
 import { matchBucket } from "@/lib/fit/bucket";
 import type { Criterion, Match } from "@/lib/fit/match";
@@ -190,5 +190,32 @@ describe("rows that offer a draft", () => {
     );
     expect(draftRows(steps)).toHaveLength(2);
     expect(draftRows(steps)[0].job).toEqual(expect.objectContaining({ id: expect.any(String), title: expect.any(String) }));
+  });
+});
+
+describe("dashboard shortcuts", () => {
+  const labels = (xs: { label: string }[]) => xs.map((x) => x.label);
+  const busy = () => run([
+    app(1, { stage: "interviewing", interview_at: ago(0.5) }),
+    app(2, { followUps: 1, contacts: 1 }),
+    app(3, { stage: "interviewing", stage_changed_at: ago(2) }),
+  ]);
+
+  it("offers what is due, at most four, with Add a job always last", () => {
+    const steps = busy();
+    expect(steps[0]).toMatchObject({ type: "thank_you" });
+    const chips = shortcuts(steps, true, 12);
+    expect(labels(chips)).toEqual(["Prepare your best match", "Draft a follow-up", "Add your interview time", "Add a job"]);
+    expect(chips[1].href).toBe(`/dashboard?open=follow_up-${id(2)}#row-follow_up-${id(2)}`);
+    expect(chips[2].href).toBe(`/jobs/${id(103)}?tab=activity#interview`);
+  });
+
+  it("never repeats the first row, or one the list does not show", () => {
+    expect(labels(shortcuts(run([app(2, { followUps: 1, contacts: 1 })]), true, 12))).toEqual(["Prepare your best match", "Add a job"]);
+    expect(labels(shortcuts(busy(), false, 2))).toEqual(["Draft a follow-up", "Add a job"]);
+  });
+
+  it("leaves only Add a job on a quiet day", () => {
+    expect(shortcuts([], false, 12)).toEqual([{ label: "Add a job", href: "/jobs/new" }]);
   });
 });
