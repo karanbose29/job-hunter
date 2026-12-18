@@ -5,6 +5,7 @@ import type { Assessment } from "@/lib/fit/assess";
 import { getJobWithApplication } from "./applications";
 import { latestAssessment } from "./documents";
 import { getApprovedProfile } from "./profile";
+import { draftEditSignal, recordLearning } from "./learning";
 import { isUuid, must, UserError, type Ctx } from "./types";
 
 /** "verified": the candidate's own words. "inferred": drafted by an agent run, not yet checked by the candidate. */
@@ -52,10 +53,14 @@ export async function confirmInferredAnswer(ctx: Ctx, id: string, editedText: st
   const answer = editedText.trim();
   if (!answer) throw new UserError("Add the answer.");
   if (answer.length > 4000) throw new UserError("Keep the answer under 4,000 characters.");
+  const before = await ctx.supabase.from("saved_answers").select("answer").eq("id", id).eq("user_id", ctx.userId).eq("confidence", "inferred").maybeSingle();
   const res = await ctx.supabase.from("saved_answers").update({ answer, confidence: "verified" }).eq("id", id).eq("user_id", ctx.userId).select("id");
   if (res.error) dbError("confirm answer", res.error.message);
   if (!res.data?.length) throw new UserError("That answer no longer exists.");
   await trackEvent(ctx, "answer_verified");
+  // How much the candidate rewrote the agent's draft: a number only, never either text.
+  const signal = typeof before.data?.answer === "string" ? draftEditSignal("answer", before.data.answer, answer) : null;
+  if (signal) await recordLearning(ctx, null, [signal]);
 }
 
 export type InferredInsert = "added" | "exists" | "full";

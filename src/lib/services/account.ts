@@ -1,6 +1,6 @@
 import { maybe, type Ctx } from "./types";
 
-const TABLES = ["account_deletions", "accounts", "profile_versions", "cv_documents", "cv_upload_attempts", "jobs", "applications", "application_events", "notes", "assessments", "handoff_requests", "document_versions", "job_sources", "found_jobs", "saved_answers", "message_drafts", "contacts", "application_contacts", "tasks", "alert_settings", "alert_deliveries", "email_choices", "catalog_deliveries", "user_ai_connections", "inbound_verifications", "company_watchlist", "assistant_actions", "hunt_sort_rules", "user_messaging_links", "assistant_messages"] as const;
+const TABLES = ["account_deletions", "accounts", "profile_versions", "cv_documents", "cv_upload_attempts", "jobs", "applications", "application_events", "notes", "assessments", "handoff_requests", "document_versions", "job_sources", "found_jobs", "saved_answers", "message_drafts", "contacts", "application_contacts", "tasks", "alert_settings", "alert_deliveries", "email_choices", "catalog_deliveries", "user_ai_connections", "inbound_verifications", "company_watchlist", "assistant_actions", "hunt_sort_rules", "cv_parse_metrics", "learning_signals", "user_messaging_links", "assistant_messages"] as const;
 /** Tables whose rows have no created_at; ordered by this column instead. */
 const ORDER_BY: Record<string, string> = { account_deletions: "requested_at", found_jobs: "first_seen_at", catalog_deliveries: "delivered_at", inbound_verifications: "received_at" };
 const PAGE = 500;

@@ -213,7 +213,7 @@ The in-app messenger works with no setup: its answers come from rules over the c
 1. In Telegram, message @BotFather: `/newbot`, a name (Job Hunter) and a username ending in `bot`. Copy the token. Optionally `/setdescription`, `/setuserpic` (the logo mark) and `/setcommands` with `brief - What's due today`, `stalled - What's stalled`, `help - What I can answer`, `stop - Unlink this chat`. Keep the bot out of groups: `/setjoingroups` → Disable.
 2. Make a webhook secret: `openssl rand -hex 32`.
 3. Set, in Vercel (Production only, then redeploy) and in `.env.local` for a local try: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_USERNAME` (without @). `CRON_SECRET` must already be set (it is in Production): the bot reaches the database only through it.
-4. Apply migration `20261231190000_ask_job_hunter.sql` to production (dry run first) before merging the code.
+4. Apply migration `20261231200000_ask_job_hunter.sql` to production (dry run first) before merging the code.
 5. Register the webhook once, from a terminal (the token stays on your machine):
 
    ```

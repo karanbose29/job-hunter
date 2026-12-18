@@ -4,6 +4,7 @@ import { CV_FORMATS, CV_FORMATS_LABEL, draftProfileFromText, extractCvText, insp
 import { emptyProfile, preferencesSchema, profileDataSchema, type Preferences, type ProfileData } from "@/lib/profile";
 import { trackEvent } from "@/lib/analytics-server";
 import { listCvFiles } from "./account";
+import { recordCvCorrection } from "./learning";
 import { maybe, must, UserError, type Ctx } from "./types";
 
 export type ProfileVersion = {
@@ -190,6 +191,8 @@ export async function approveDraft(ctx: Ctx) {
   const res = await ctx.supabase.rpc("approve_profile_draft", { p_id: draft.id });
   if (res.error) throw new Error("approve profile: " + res.error.message);
   await trackEvent(ctx, "cv_saved", { from: draft.source_cv_id ? "upload" : "typed" });
+  // How well the CV reader did, from what the candidate changed: numbers and short labels only.
+  if (draft.source_cv_id) await recordCvCorrection(ctx, draft.source_cv_id, draft.data);
 }
 
 /**
