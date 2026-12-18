@@ -22,3 +22,10 @@ test("an admin runs the CV replay and sees the totals", async ({ page }) => {
   await expect(page.getByRole("region", { name: "CV replay" })).toContainText("run by an admin");
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/replay.png`, fullPage: true });
 });
+
+test("the nightly replay route reaches its own secret check, not the sign-in page", async ({ request }) => {
+  for (const path of ["/api/cron/cv-replay", "/api/cron/boards", "/api/cron/alerts"]) {
+    const res = await request.get(path, { maxRedirects: 0 });
+    expect(res.status(), path).toBe(401);
+  }
+});
