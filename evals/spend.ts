@@ -38,7 +38,7 @@ export const costOf = (model: EvalModel, t: Tokens) => (t.input * PRICES[model].
 /** The most one call can cost: a long prompt and every output token. */
 export const worstCall = (model: EvalModel, maxTokens: number) => (8000 * PRICES[model].in + maxTokens * PRICES[model].out) / 1e6;
 
-export const spentSoFar = () => (existsSync(LEDGER) ? (JSON.parse(readFileSync(LEDGER, "utf8")) as { usd: number }).usd : 0);
+export const spentSoFar = (ledger: string | null = LEDGER) => (ledger && existsSync(ledger) ? (JSON.parse(readFileSync(ledger, "utf8")) as { usd: number }).usd : 0);
 
 export class Meter {
   spent = 0;
@@ -46,9 +46,15 @@ export class Meter {
   input = 0;
   output = 0;
   thinking = 0;
-  readonly before = spentSoFar();
-  constructor(readonly model: EvalModel, readonly limit: number, readonly maxTokens: number, readonly total = TOTAL_USD) {
+  readonly before: number;
+  readonly total: number;
+  readonly ledger: string | null;
+  /** ledger null keeps no record (unit tests); otherwise runs/spent.json. */
+  constructor(readonly model: EvalModel, readonly limit: number, readonly maxTokens: number, opts: { total?: number; ledger?: string | null } = {}) {
     if (!(limit > 0 && limit <= MAX_USD)) throw new Error(`The limit must be above 0 and at most US$${MAX_USD} a run.`);
+    this.total = opts.total ?? TOTAL_USD;
+    this.ledger = opts.ledger === undefined ? LEDGER : opts.ledger;
+    this.before = spentSoFar(this.ledger);
   }
   /** Checked before each call, so neither this run nor all runs together can pass their limit. */
   canCall = () => {
@@ -60,7 +66,8 @@ export class Meter {
     this.calls++;
     this.spent += t ? costOf(this.model, t) : worstCall(this.model, this.maxTokens);
     if (t) { this.input += t.input; this.output += t.output; this.thinking += t.thinking; }
-    mkdirSync(path.dirname(LEDGER), { recursive: true });
-    writeFileSync(LEDGER, JSON.stringify({ usd: Number((this.before + this.spent).toFixed(6)), limit: this.total, updated: new Date().toISOString() }, null, 1) + "\n");
+    if (!this.ledger) return;
+    mkdirSync(path.dirname(this.ledger), { recursive: true });
+    writeFileSync(this.ledger,JSON.stringify({ usd: Number((this.before + this.spent).toFixed(6)), limit: this.total, updated: new Date().toISOString() }, null, 1) + "\n");
   }
 }
