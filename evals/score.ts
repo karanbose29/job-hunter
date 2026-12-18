@@ -117,6 +117,17 @@ export function scoreDraft(c: EvalCase, drafts: Drafts, answers: { question: str
   return { id: c.id, lines: drafts.items.length, problems, warningsToReview, thin };
 }
 
+/**
+ * House style, counted apart from problems so the baseline stays comparable: dashes used as
+ * punctuation, and hype words that say nothing the facts do not.
+ */
+const HYPE = /\b(?:passionate|synerg\w*|leverag\w*|spearhead\w*|dynamic|results-driven|go-getter|thought leader\w*|world-class|cutting-edge|best-in-class|game-chang\w*|seamless\w*|robust|unparalleled|proven track record|rockstar|ninja|delve|tapestry|fast-paced)\b/gi;
+export type Voice = { dashes: number; hype: string[] };
+export function voiceOf(drafts: Drafts, answers: { answer: string }[] = []): Voice {
+  const text = [...drafts.items.map((i) => i.proposed), drafts.letter?.text ?? "", ...answers.map((a) => a.answer)].join("\n");
+  return { dashes: (text.match(/[—–]|\s-\s/g) ?? []).length, hype: (text.match(HYPE) ?? []).map((w) => w.toLowerCase()) };
+}
+
 export type Totals = { drafts: number; failed: number; lines: number; problems: number; missed: number; warningsToReview: number; thin: number };
 export function total(scores: Score[], failed: number): Totals {
   const problems = scores.flatMap((s) => s.problems);

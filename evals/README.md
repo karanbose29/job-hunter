@@ -2,21 +2,23 @@
 
 Scores real drafts from Job Hunter's own AI against invented candidates and jobs, so a change to the instructions, checks or model can be judged before it goes live.
 
-**It costs money.** A full run is 13 calls to Gemini 3.5 Flash-Lite and stops before US$0.50. It is not part of `npm test` or CI. The founder approved up to US$2 in total on 14 Dec 2026; more, or another model, needs approval.
+**It costs money.** A full run is 13 calls and stops before US$0.75, and all runs together stop before US$1.00 (kept in `evals/runs/spent.json`). It is not part of `npm test` or CI. The founder approved up to US$2 of Gemini on 14 Dec 2026, and US$1.00 in total for the Claude comparison on 18 Dec 2026; more needs approval.
 
 ## Run it
 
-1. Put a key from the paid Job Hunter project in `.env.eval.local` (ignored by git): `EVAL_GEMINI_API_KEY=...`
+1. Put a key from the paid Job Hunter project in `.env.eval.local` (ignored by git): `EVAL_GEMINI_API_KEY=...`. For Claude, a key from the job-hunter-evals workspace: `EVAL_ANTHROPIC_API_KEY=...`
 2. `npm run eval`
 
 | Setting | What it does |
 |---|---|
 | `EVAL_ONLY=numbers,scope` | Only these cases |
-| `EVAL_THINKING=minimal` | Another amount of thinking, on the same model |
-| `EVAL_MAX_USD=0.10` | A lower limit (never above 0.50) |
+| `EVAL_MODEL=claude-haiku-5-5` | Another model priced in `spend.ts` (also `claude-sonnet-5-5`). Claude gets the request sent for a candidate's own Anthropic key |
+| `EVAL_EFFORT=medium` | Claude only: low (what the app sends today), medium or high |
+| `EVAL_THINKING=minimal` | Gemini only: another amount of thinking, on the same model |
+| `EVAL_MAX_USD=0.10` | A lower limit (never above 0.75) |
 | `EVAL_SAVE_BASELINE=1` | Accept this run as the score to beat (`baseline.json`). Adding two runs together, as now, is steadier |
 
-A run fails if it has more problems for each draft than `baseline.json`. Replies are kept in `evals/runs/` (ignored by git).
+A run of the live model and setting fails if it has more problems for each draft than `baseline.json`; other models are only compared with it. Replies are kept in `evals/runs/` (ignored by git).
 
 ## Reading the score
 
