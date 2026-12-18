@@ -9,7 +9,7 @@ import { scoreDraft, total, type Score } from "./score";
 
 const runs = path.join(import.meta.dirname, "runs");
 it.runIf(process.env.EVAL_RESCORE === "1")("scores saved replies again", () => {
-  for (const file of existsSync(runs) ? readdirSync(runs).filter((x) => x.endsWith(".json")).sort() : []) {
+  for (const file of existsSync(runs) ? readdirSync(runs).filter((x) => x.endsWith(".json") && x !== "spent.json").sort() : []) {
     const { replies, summary } = JSON.parse(readFileSync(path.join(runs, file), "utf8")) as { replies: Record<string, string>; summary: { thinking: string } };
     const scores: Score[] = CASES.flatMap((c) => {
       const p = replies[c.id] ? parseImportedResult(replies[c.id]) : null;
