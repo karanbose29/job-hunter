@@ -201,3 +201,29 @@ Migration `20261213100000_job_catalog.sql` adds `catalog_companies` (52 companie
 A posting is delivered when its title contains a wanted role as a phrase (from the approved preferences, or the profile headline when none are chosen), or has every word of the role and mentions at least three of the candidate's skills (shown as related); its place must be theirs or remote anywhere (eligibility shown as one to check), and nothing may rule it out. Their own place comes first, then the most skills. At most 200 a delivery and 500 open unsaved ones. Delivered postings land in the candidate's `found_jobs` (`from_catalog = true`), where saving, hiding, matching and alerts already work.
 
 To add a company: check that its public board lists roles in India, then insert a row into `catalog_companies` (a production change, so with the founder's approval). Set `active = false` to stop reading one.
+
+## Ask Job Hunter (in-app and Telegram)
+
+The in-app messenger works with no setup: its answers come from rules over the candidate's own board. Two parts are off until switched on:
+
+**AI answers** (paid, founder's approval needed). Questions no rule covers get the four shortcuts. With `ASSISTANT_AI_ENABLED=1` and Job Hunter's AI on, they go to the provider chosen on /admin instead: a compact summary only (stage counts, up to 10 job titles and companies, today's list, the watchlist), at most 400 output tokens and the least thinking. `assistant_ai_claim` allows 15 a day per candidate and counts each call in the same daily (100) and monthly (1,500) limits as Prepare; /admin's pause stops it too. Calls show on /admin's AI use as "Ask Job Hunter".
+
+**Telegram bot.**
+
+1. In Telegram, message @BotFather: `/newbot`, a name (Job Hunter) and a username ending in `bot`. Copy the token. Optionally `/setdescription`, `/setuserpic` (the logo mark) and `/setcommands` with `brief - What's due today`, `stalled - What's stalled`, `help - What I can answer`, `stop - Unlink this chat`. Keep the bot out of groups: `/setjoingroups` → Disable.
+2. Make a webhook secret: `openssl rand -hex 32`.
+3. Set, in Vercel (Production only, then redeploy) and in `.env.local` for a local try: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_USERNAME` (without @). `CRON_SECRET` must already be set (it is in Production): the bot reaches the database only through it.
+4. Apply migration `20261231190000_ask_job_hunter.sql` to production (dry run first) before merging the code.
+5. Register the webhook once, from a terminal (the token stays on your machine):
+
+   ```
+   curl -s "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
+     --data-urlencode "url=https://job-hunter.tech/api/webhooks/telegram" \
+     --data-urlencode "secret_token=$TELEGRAM_WEBHOOK_SECRET" \
+     --data-urlencode 'allowed_updates=["message"]'
+   ```
+
+   Check with `getWebhookInfo`. Telegram sends the secret in `X-Telegram-Bot-Api-Secret-Token`; anything else gets 401.
+
+Candidates link a chat from Settings › Ask Job Hunter in chat apps (`/account#channels`): Connect Telegram makes a one-time link valid 15 minutes, and Start in Telegram links it. `/stop` in the chat or Disconnect in Settings unlinks it. The daily briefing (off by default) goes out with the alerts cron at 09:00 India, once a day, only when something is due. Without the three variables the webhook answers `{"ok":true,"off":true}` and Settings shows Telegram as coming soon.
+
