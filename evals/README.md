@@ -46,3 +46,11 @@ The instructions were tuned on these same cases, so expect real drafts to do som
 ## When a real draft goes wrong
 
 Add an invented case to `cases.ts` that sets the same trap. Never copy a real CV, job application or draft here.
+
+# CV reader eval (free, in CI)
+
+`evals/cv-replay/fixtures.ts` holds 14 invented CVs in different layouts and file types, with what a person would take from each. `npm run eval:cv-replay` scores the reader on them (name, headline, dates, number of jobs, skills precision and recall) and fails below `evals/cv-replay/baseline.json`. It runs in `npm test`, so CI fails any change that makes the reader worse. Raise the baseline when the reader improves; never lower it to let a change through. No AI, no real CVs.
+
+On 18 Dec 2026: name 100%, headline 100%, dates 64.3%, jobs found 64.3%, skills precision 96.7%, recall 93.5%, overall 86.5%. The reader finds no jobs in the CV with no headings, the European CV (MM/YYYY dates), the old Word file and the table layout, and takes the fresher's Projects heading for a job.
+
+Each night `/api/cron/cv-replay` does the same with the CVs candidates uploaded, against the profile each first approved, and keeps only totals (/admin, Learning, CV replay).

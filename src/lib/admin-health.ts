@@ -17,6 +17,7 @@ export type AdminReads = {
   sources?: { error: unknown };
   learning?: { error: unknown };
   learningRules?: { error: unknown };
+  replay?: { error: unknown };
 };
 
 export function missingDbChanges(r: AdminReads): string[] {
@@ -36,5 +37,6 @@ export function missingDbChanges(r: AdminReads): string[] {
   if (r.sources?.error) out.push("job sources (admin sources)");
   if (r.learning?.error) out.push("CV reader accuracy and learning signals (learning signals)");
   if (r.learningRules?.error) out.push("the learning review queue and rules (learning rules)");
+  if (r.replay?.error) out.push("the nightly CV replay (CV replay runs)");
   return out;
 }
