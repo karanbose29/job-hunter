@@ -3,6 +3,7 @@ import { Inter } from "next/font/google";
 import Link from "next/link";
 import { AccountMenu } from "@/components/AccountMenu";
 import { AnalyticsUser } from "@/components/AnalyticsUser";
+import { AskJobHunter } from "@/components/AskJobHunter";
 import { sessionRecordingEnabled } from "@/lib/analytics";
 import { HostedAi } from "@/components/HostedAi";
 import { InstallBar } from "@/components/InstallBar";
@@ -72,8 +73,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           )}
           <HostedAi copy={ai}>{children}</HostedAi>
         </main>
+        {signedIn && !deleting && <AskJobHunter />}
         <footer className="border-t border-border">
-          <div className={`mx-auto w-full ${width} px-4 py-3 sm:py-5 text-xs leading-relaxed text-muted flex flex-wrap gap-x-6 gap-y-1`}>
+          <div className={`mx-auto w-full ${width} px-4 py-3 sm:py-5 ${signedIn && !deleting ? "pb-20 sm:pb-5 sm:pr-20" : ""} text-xs leading-relaxed text-muted flex flex-wrap gap-x-6 gap-y-1`}>
             <p className="mr-auto">Job Hunter helps you organise your search. It does not apply for you or promise interviews.</p>
             <p className="flex flex-wrap gap-x-4 gap-y-1">
               <Link href="/privacy" className="hover:underline">Privacy</Link>

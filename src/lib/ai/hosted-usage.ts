@@ -3,7 +3,7 @@ import { anonClient } from "@/lib/supabase/anon";
 import type { Provider } from "./providers";
 
 /** What a call on Job Hunter's AI was for, and the run units it took from the candidate's allowance. */
-export type AiKind = "prepare" | "adapt" | "cv_build" | "cv_improve" | "test";
+export type AiKind = "prepare" | "adapt" | "cv_build" | "cv_improve" | "test" | "assistant";
 export type Meter = { kind: AiKind; units: number };
 export type CallRecord = Meter & { provider: Provider; model: string; ok: boolean; input: number | null; output: number | null };
 

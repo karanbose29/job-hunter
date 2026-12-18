@@ -13,6 +13,9 @@ import { hostedCopy, hostedEnabled, hostedEngine } from "@/lib/ai/hosted";
 import { getHostedQuota } from "@/lib/services/hunt";
 import { disconnectAiKeyAction, hostedAiAction } from "./ai-actions";
 import { getEmailChoices, saveEmailChoices } from "@/lib/services/email-choices";
+import { getTelegramLink } from "@/lib/services/messaging";
+import { telegramEnabled } from "@/lib/telegram";
+import { TelegramChannel } from "@/components/assistant/TelegramChannel";
 
 const STOPPED = "We could not finish deleting your account. It stays locked, so nothing new is saved, and nothing is lost by trying again. Press Finish deleting, or email hello@job-hunter.tech if it keeps failing.";
 
@@ -47,8 +50,10 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
   const byok = byokEnabled();
   const [hostedOn, engine] = await Promise.all([hostedEnabled(), hostedEngine()]);
   const ai = hostedCopy(engine);
-  const [account, deletion, connections, hosted, emails] = await Promise.all([
+  const [account, deletion, connections, hosted, emails, telegram] = await Promise.all([
     getAccount(ctx), getDeletionState(ctx), byok ? listAiConnections(ctx) : Promise.resolve([]), hostedOn ? getHostedQuota(ctx, new Date(), engine.provider) : null, getEmailChoices(ctx),
+    // A convenience: the page shows without it.
+    getTelegramLink(ctx).catch(() => null),
   ]);
   const ends = trialEndsAt(account?.trial_started_at ?? null);
   const fmt = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
@@ -115,6 +120,13 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
           <AiKeyForm connected={connections.map((c) => c.provider)} />
           </div>
         </details>
+      )}
+      {!deletion && (
+        <div id="channels" className="card space-y-3 scroll-mt-4">
+          <h2>Ask Job Hunter in chat apps</h2>
+          <p className="hint">Ask what&apos;s due, what&apos;s stalled, or who you know at a company from your phone. Answers come from your own board. Job titles and company names go through Telegram; your CV never does.</p>
+          <TelegramChannel link={telegram} available={telegramEnabled()} />
+        </div>
       )}
       {!deletion && (
         <form id="emails" action={emailChoicesAction} className="card space-y-2">
