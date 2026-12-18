@@ -14,6 +14,11 @@ export function Logo({ compact = false }: { compact?: boolean }) {
   );
 }
 
+/** The mark alone, unchanged, for places too small for the wordmark (the Ask Job Hunter launcher). */
+export function LogoMark({ size = 28 }: { size?: number }) {
+  return <svg aria-hidden="true" viewBox="0 0 256 256" width={size} height={size} className="block flex-none"><Mark /></svg>;
+}
+
 const Mark = () => (
   <>
     <circle cx="128" cy="128" r="128" fill="#FF5F1F" />
