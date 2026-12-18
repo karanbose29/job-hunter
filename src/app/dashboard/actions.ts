@@ -4,6 +4,7 @@ import { runAction } from "@/lib/action";
 import { ACTION_KEY } from "@/lib/assistant";
 import { markFollowedUp } from "@/lib/services/applications";
 import { addToWatchlist, rememberChoice, removeFromWatchlist, undoChoice } from "@/lib/services/assistant";
+import { checkedIn, sendAsk, undoReferral } from "@/lib/services/referral-asks";
 
 async function ctx() {
   const { supabase, user } = await requireUser();
@@ -20,7 +21,9 @@ const plain = (to: string) => {
   const [path, query = ""] = to.split("?");
   const q = new URLSearchParams(query);
   q.delete("undo");
+  q.delete("unask");
   q.delete("at");
+  q.delete("open");
   const rest = q.toString();
   return rest ? `${path}?${rest}` : path;
 };
@@ -60,6 +63,33 @@ export async function completeSuggestionAction(fd: FormData) {
 export async function undoSuggestionAction(fd: FormData) {
   const c = await ctx();
   await runAction(plain(back(fd)), "Back on your list.", () => undoChoice(c, key(fd)), toList(back(fd)));
+}
+
+/** Back after a referral row's button: the message shows in the list, with Undo. */
+const toListUndoing = (to: string, token: string) => {
+  const [path, query = ""] = toList(to).split("?");
+  const q = new URLSearchParams(query);
+  q.set("unask", token);
+  return `${path}?${q.toString()}`;
+};
+
+export async function sentAskAction(fd: FormData) {
+  const c = await ctx();
+  let token = "";
+  await runAction(plain(back(fd)), "Marked as asked. If nothing changes in 7 days, a check-in shows here.",
+    async () => { token = await sendAsk(c, String(fd.get("job_id") ?? ""), String(fd.get("contact_id") ?? "")); }, undefined, () => toListUndoing(back(fd), token));
+}
+
+export async function checkedInAction(fd: FormData) {
+  const c = await ctx();
+  let token = "";
+  await runAction(plain(back(fd)), "Noted. When they answer, update it under People on the job.",
+    async () => { token = await checkedIn(c, String(fd.get("link_id") ?? "")); }, undefined, () => toListUndoing(back(fd), token));
+}
+
+export async function undoReferralAction(fd: FormData) {
+  const c = await ctx();
+  await runAction(plain(back(fd)), "Put back as it was.", () => undoReferral(c, String(fd.get("token") ?? "")), toList(back(fd)));
 }
 
 export async function watchCompanyAction(fd: FormData) {

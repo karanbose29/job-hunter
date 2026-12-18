@@ -127,3 +127,30 @@ test("the Draft a follow-up shortcut opens that row with its draft showing", asy
   await expect(row).toContainText("Following up: Brand Manager application");
   await expect(row.getByRole("link", { name: "Email Priya Shah" })).toBeVisible();
 });
+
+test("a saved job where the candidate knows someone suggests asking them, with the message in the row", async ({ page }) => {
+  const user = await newUser();
+  const client = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+  const { data: auth } = await client.auth.signInWithPassword(user);
+  const r = await client.rpc("add_job", { p_title: "Senior PM", p_company: "Swiggy", p_location: null, p_source_url: null, p_compensation: null, p_description: "", p_request_id: crypto.randomUUID() });
+  expect(r.error).toBeNull();
+  expect((await client.from("contacts").insert({ user_id: auth.user!.id, name: "Priya Shah", company: "Swiggy", relationship_strength: 3, how_we_know: "Worked together at Lumen", profile_url: "https://www.linkedin.com/in/priya-example" })).error).toBeNull();
+
+  await signIn(page, user);
+  await page.goto("/dashboard");
+  const row = page.getByRole("listitem").filter({ hasText: "Ask Priya Shah about this role" });
+  await expect(row).toContainText("Senior PM, Swiggy");
+  await row.getByText("Show draft").click();
+  await expect(row).toContainText("We worked together at Lumen. I'm interested in the Senior PM role at Swiggy.");
+  await expect(row.getByRole("link", { name: "Open their profile" })).toBeVisible();
+  await row.getByText("Email", { exact: true }).click();
+  await expect(row.getByRole("link", { name: "Open in my email app" })).toBeVisible();
+
+  await row.getByRole("button", { name: /I've sent it/ }).click();
+  const note = page.locator(".notice[role=status]");
+  await expect(note).toContainText("Marked as asked.");
+  await expect(page.getByText("Ask Priya Shah about this role")).toHaveCount(0);
+  await note.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator(".notice[role=status]")).toContainText("Put back as it was.");
+  await expect(page.getByText("Ask Priya Shah about this role", { exact: true })).toBeVisible();
+});

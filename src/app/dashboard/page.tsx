@@ -9,6 +9,8 @@ import { requireUser } from "@/lib/auth";
 import { todayInIndia } from "@/lib/dates";
 import { draftRows, inShow, mergeSteps, readShow, shortcuts, type Suggestion } from "@/lib/assistant";
 import { rowDrafts } from "@/lib/services/prep";
+import { pickFacts } from "@/lib/prep/drafts";
+import { isReferralUndo } from "@/lib/services/referral-asks";
 import { nextSteps } from "@/lib/next-steps";
 import { AttentionList, Shortcuts, SummaryTiles } from "@/components/assistant/Briefing";
 import { WatchlistCard } from "@/components/assistant/WatchlistCard";
@@ -90,7 +92,8 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_19rem] items-start">
         <div className="space-y-5 min-w-0">
           {(steps.length > 0 || active > 0) && (
-            <AttentionList steps={steps} show={show} drafts={drafts} open={one(sp.open)} ok={inList ? one(sp.ok) : null} undo={inList ? one(sp.undo) : null} max={STEPS_SHOWN} primary={!!profile} />
+            <AttentionList steps={steps} show={show} drafts={drafts} open={one(sp.open)} askProfile={profile && { full_name: profile.data.full_name, phone: profile.data.phone, facts: pickFacts(profile.data) }}
+              unask={inList && isReferralUndo(one(sp.unask)) ? one(sp.unask) : null} ok={inList ? one(sp.ok) : null} undo={inList ? one(sp.undo) : null} max={STEPS_SHOWN} primary={!!profile} />
           )}
           {profile && (
             <section aria-labelledby="matches-h" className="card">

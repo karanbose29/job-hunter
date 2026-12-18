@@ -379,6 +379,20 @@ export function buildReferralAsk(contact: Pick<GraphContact, "name" | "how_we_kn
   return { subject: `${role.title} at ${role.company}: ${contact.strength === 1 ? "a quick question" : "would you refer me?"}`, body, fact_ids: said.map((f) => f.id) };
 }
 
+/**
+ * A short check-in on a referral request that has had no answer. Nothing to fill in: it names only
+ * the role and the candidate.
+ */
+export function buildReferralCheckIn(contact: Pick<GraphContact, "name">, role: Pick<TargetRole, "title"> & { company: string }, profile: AskProfile | null, channel: AskChannel): Draft {
+  const me = profile?.full_name || "[your name]";
+  const body = [
+    `Hi ${firstName(contact.name)},`,
+    `Just checking in on my note about the ${role.title} role at ${role.company}. Completely fine if it's not a good time, or if a referral isn't possible.`,
+    channel === "email" ? ["Thank you,", me, profile?.phone].filter(Boolean).join("\n") : `Thanks,\n${me}`,
+  ].join("\n\n");
+  return { subject: `${role.title} at ${role.company}: checking in`, body, fact_ids: [] };
+}
+
 // ---------- warm paths ----------
 
 /** Where a referral request stands for one person and one of the candidate's jobs. */

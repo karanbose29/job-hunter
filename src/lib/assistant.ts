@@ -2,13 +2,14 @@ import { matchBucket, BUCKET_LABEL } from "@/lib/fit/bucket";
 import type { Match } from "@/lib/fit/match";
 import type { NextStep } from "@/lib/next-steps";
 import type { Application } from "@/lib/services/applications";
+import type { GraphContact } from "@/lib/referrals";
 
 /**
  * The dashboard's suggestions, worked out by rules from the board (no AI, no cost). Each has a key
  * naming what it is about and the moment it dates from, so a snoozed or dismissed suggestion stays
  * hidden until that moment moves on (a new follow-up clock, a new interview time).
  */
-export const ACTION_TYPES = ["interview_date", "interview_prep", "thank_you", "follow_up", "find_contact", "ghosted", "stalled_ready", "watchlist_role"] as const;
+export const ACTION_TYPES = ["interview_date", "interview_prep", "thank_you", "follow_up", "find_contact", "ghosted", "stalled_ready", "watchlist_role", "referral_ask", "referral_checkin"] as const;
 export type ActionType = (typeof ACTION_TYPES)[number];
 /** Suggestions whose row can show a message draft, and which one. */
 export const DRAFT_OF: Partial<Record<ActionType, "follow_up" | "thank_you">> = { follow_up: "follow_up", thank_you: "thank_you" };
@@ -23,7 +24,26 @@ export type Suggestion = NextStep & {
   done: string | null;
   /** The moment it is about, for the urgent line ("Urgent · Fri, 18 Dec, 2:00 pm"). */
   when?: string;
+  /** For a referral row: who to write to and about which role, for the message in the row. */
+  ask?: ReferralRow;
 };
+
+/** A role as a referral message names it. */
+export type AskRole = { title: string; company: string; roleId: string | null; url: string | null };
+export type ReferralRow = { kind: "ask" | "checkin"; contact: GraphContact; role: AskRole; jobId: string; linkId?: string };
+
+/**
+ * A card before the candidate applies, with the people they know at its employer (from Referrals)
+ * and the people already on the card.
+ */
+export type AskFact = {
+  applicationId: string; stage: Application["stage"]; job: { id: string } & AskRole;
+  known: GraphContact[];
+  people: { contactId: string; status: string | null }[];
+};
+/** A referral request marked sent, waiting for an answer. `on` is when it was sent (YYYY-MM-DD). */
+export type CheckFact = { linkId: string; applicationId: string; job: { id: string } & AskRole; contact: GraphContact; on: string };
+export type ReferralFacts = { asks: AskFact[]; checks: CheckFact[] };
 
 export type AssistantApp = Pick<Application, "id" | "stage" | "follow_up_from" | "stage_changed_at" | "next_action_due" | "interview_at" | "awaiting_confirmation"> & {
   job: { id: string; title: string; company: string };
@@ -45,6 +65,12 @@ export const PREP_WINDOW_DAYS = 7;
 export const THANK_YOU_HOURS = 24;
 export const WATCH_NEW_DAYS = 7;
 export const SNOOZE_DAYS = [3, 7] as const;
+/** A referral request with no answer for this long gets a check-in row. */
+export const CHECK_IN_DAYS = 7;
+/** Asking for a referral is worth suggesting until the candidate applies. */
+const ASK_STAGES = ["saved", "preparing"];
+/** Someone at that company has already been asked about this job. */
+const ASKED = ["asked", "agreed", "referred"];
 export const DISMISS_REASONS = ["Already done", "Recruiter asked me to wait", "Not interested any more", "Not relevant"] as const;
 
 const DAY = 864e5;
@@ -121,11 +147,52 @@ function forApp(a: AssistantApp, now: Date, today: string, state: (key: string) 
   return [];
 }
 
+const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
+
 /**
- * Every open suggestion, most pressing first: urgent, then high, then the rest; within each, in
- * the order the cards came. Snoozed, dismissed and done ones are left out.
+ * Referral rows. Ask: one per card before applying, naming the closest person the candidate knows
+ * there who has not been asked or turned it down, while no one has been asked about it. Check in:
+ * one per request marked sent a week or more ago and still only "Asked". Its key carries the date
+ * it was sent, so a new request after a snooze or dismissal is a new suggestion.
  */
-export function suggestions(apps: AssistantApp[], watch: WatchRole[], remembered: Remembered[], now: Date, today: string): Suggestion[] {
+export function referralSuggestions(facts: ReferralFacts, today: string): Suggestion[] {
+  const asks = facts.asks.flatMap((a): Suggestion[] => {
+    if (!ASK_STAGES.includes(a.stage) || a.people.some((p) => ASKED.includes(p.status ?? ""))) return [];
+    const out = new Set(a.people.filter((p) => p.status === "declined").map((p) => p.contactId));
+    const c = a.known.filter((k) => !out.has(k.id)).sort((x, y) => y.strength - x.strength || x.name.localeCompare(y.name))[0];
+    if (!c) return [];
+    const how = c.how_we_know.trim().replace(/\s+/g, " ").replace(/[.!?]$/, "");
+    return [{
+      id: `referral_ask-${a.applicationId}`, key: `referral_ask:${a.applicationId}`, type: "referral_ask", priority: "normal",
+      what: `Ask ${c.name} about this role`, about: `${a.job.title}, ${a.job.company}`,
+      reason: `${firstName(c.name)} works at ${a.job.company}${how ? ` (${how.slice(0, 80)})` : ""}. No one there has been asked about this job yet.`,
+      action: "Open Referrals", href: "/contacts", applicationId: a.applicationId, job: { id: a.job.id, title: a.job.title, company: a.job.company }, done: null,
+      ask: { kind: "ask", contact: c, role: a.job, jobId: a.job.id },
+    }];
+  });
+  const checks = facts.checks.flatMap((k): Suggestion[] => {
+    const waited = days(Date.parse(`${today}T00:00:00Z`) - Date.parse(`${k.on}T00:00:00Z`));
+    if (!(waited >= CHECK_IN_DAYS)) return [];
+    return [{
+      id: `referral_checkin-${k.linkId}`, key: `referral_checkin:${k.applicationId}:${k.on}`, type: "referral_checkin", priority: "normal",
+      what: `Check in with ${k.contact.name}`, about: `${k.job.title}, ${k.job.company}`,
+      reason: `You asked ${firstName(k.contact.name)} ${plural(waited, "day")} ago. No answer recorded in Job Hunter.`,
+      action: "Open job", href: `/jobs/${k.job.id}?tab=activity#people-h`, applicationId: k.applicationId, job: { id: k.job.id, title: k.job.title, company: k.job.company }, done: null,
+      ask: { kind: "checkin", contact: k.contact, role: k.job, jobId: k.job.id, linkId: k.linkId },
+    }];
+  });
+  return [...asks, ...checks];
+}
+
+/** Among the less pressing rows, these go last: nothing is waiting on them. */
+const LATER: ActionType[] = ["stalled_ready", "watchlist_role"];
+
+/**
+ * Every open suggestion, most pressing first: urgent, then high, then the rest (stalled cards and
+ * watchlist roles last); within each, in the order the cards came. Snoozed, dismissed and done ones
+ * are left out.
+ */
+export function suggestions(apps: AssistantApp[], watch: WatchRole[], remembered: Remembered[], now: Date, today: string, people: ReferralFacts = { asks: [], checks: [] }): Suggestion[] {
   const memory = new Map(remembered.map((r) => [r.action_key, r]));
   const state = (key: string) => stateOf(key, memory, now);
   const fresh = now.getTime() - WATCH_NEW_DAYS * DAY;
@@ -136,10 +203,11 @@ export function suggestions(apps: AssistantApp[], watch: WatchRole[], remembered
     return [{ id: `watchlist_role-${w.foundId}`, key: `watchlist_role:${w.foundId}`, type: "watchlist_role", priority: bucket === "priority" ? "high" : "normal",
       what: `New role at ${w.company}`, about: w.title, reason: `On your watchlist. ${BUCKET_LABEL[bucket]}.`, action: "See match", href: `/hunt#match-${w.foundId}`, foundJobId: w.foundId, done: null }];
   });
-  return [...apps.flatMap((a) => forApp(a, now, today, state)), ...roles]
+  const later = (s: Suggestion) => (LATER.includes(s.type) ? 1 : 0);
+  return [...apps.flatMap((a) => forApp(a, now, today, state)), ...referralSuggestions(people, today), ...roles]
     .filter((s) => state(s.key) === "open")
     .map((s, n) => ({ s, n }))
-    .sort((x, y) => ORDER[x.s.priority] - ORDER[y.s.priority] || x.n - y.n)
+    .sort((x, y) => ORDER[x.s.priority] - ORDER[y.s.priority] || later(x.s) - later(y.s) || x.n - y.n)
     .map(({ s }) => s);
 }
 
@@ -170,7 +238,7 @@ export const SHOWS = ["today", "waiting", "stalled", "watch"] as const;
 export type Show = (typeof SHOWS)[number];
 export const SHOW_LABEL: Record<Show, string> = { today: "Today", waiting: "Waiting for a reply", stalled: "Stalled", watch: "Watchlist" };
 const SHOW_TYPES: Record<Exclude<Show, "today">, ActionType[]> = {
-  waiting: ["follow_up", "find_contact", "ghosted"],
+  waiting: ["follow_up", "find_contact", "ghosted", "referral_checkin"],
   stalled: ["stalled_ready", "ghosted"],
   watch: ["watchlist_role"],
 };

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { ACTION_KEY, draftRows, inShow, shortcuts, mergeSteps, pillText, readShow, showCounts, suggestions, urgentLine, type AssistantApp, type Remembered, type WatchRole } from "@/lib/assistant";
+import { ACTION_KEY, draftRows, inShow, referralSuggestions, shortcuts, type AskFact, type CheckFact, mergeSteps, pillText, readShow, showCounts, suggestions, urgentLine, type AssistantApp, type Remembered, type WatchRole } from "@/lib/assistant";
 import { indiaLocalInput } from "@/lib/dates";
 import { matchBucket } from "@/lib/fit/bucket";
 import type { Criterion, Match } from "@/lib/fit/match";
 import type { NextStep } from "@/lib/next-steps";
 import { indiaDateTime } from "@/lib/services/applications";
+import { gapsIn } from "@/lib/prep/drafts";
+import { buildReferralAsk, buildReferralCheckIn, type GraphContact } from "@/lib/referrals";
 
 const NOW = new Date("2026-12-17T06:30:00Z"); // 12:00 in India
 const TODAY = "2026-12-17";
@@ -217,5 +219,60 @@ describe("dashboard shortcuts", () => {
 
   it("leaves only Add a job on a quiet day", () => {
     expect(shortcuts([], false, 12)).toEqual([{ label: "Add a job", href: "/jobs/new" }]);
+  });
+});
+
+describe("referral rows", () => {
+  const person = (n: number, over: Partial<GraphContact> = {}): GraphContact => ({
+    id: id(500 + n), name: `Person ${n} Shah`, title: "", company: "Swiggy", email: "", profile_url: "", how_we_know: "", strength: 2, ...over,
+  });
+  const role = { id: id(201), title: "Senior PM", company: "Swiggy", roleId: null, url: null };
+  const ask = (over: Partial<AskFact> = {}): AskFact => ({ applicationId: id(1), stage: "saved", job: role, known: [person(1)], people: [], ...over });
+  const check = (on: string, over: Partial<CheckFact> = {}): CheckFact => ({ linkId: id(900), applicationId: id(1), job: role, contact: person(1), on, ...over });
+  const rows = (asks: AskFact[], checks: CheckFact[] = []) => referralSuggestions({ asks, checks }, TODAY);
+
+  it("asks the closest person there, one row per job", () => {
+    const [r, ...rest] = rows([ask({ known: [person(1, { strength: 1 }), person(2, { strength: 3 }), person(3, { strength: 3, name: "Aarti Rao" })] })]);
+    expect(rest).toEqual([]);
+    expect(r).toMatchObject({ type: "referral_ask", key: `referral_ask:${id(1)}`, priority: "normal", what: "Ask Aarti Rao about this role", about: "Senior PM, Swiggy" });
+    expect(r.ask).toMatchObject({ kind: "ask", jobId: id(201) });
+    expect(ACTION_KEY.test(r.key)).toBe(true);
+    expect(rows([ask({ known: [person(2, { how_we_know: "We studied together at IIM." })] })])[0].reason)
+      .toBe("Person works at Swiggy (We studied together at IIM). No one there has been asked about this job yet.");
+  });
+
+  it("stops once anyone is asked, after applying, and skips people who said no", () => {
+    expect(rows([ask({ people: [{ contactId: id(999), status: "asked" }] })])).toEqual([]);
+    expect(rows([ask({ people: [{ contactId: id(999), status: "referred" }] })])).toEqual([]);
+    expect(rows([ask({ stage: "applied" })])).toEqual([]);
+    expect(rows([ask({ known: [] })])).toEqual([]);
+    expect(rows([ask({ people: [{ contactId: id(501), status: "declined" }] })])).toEqual([]);
+    expect(rows([ask({ known: [person(1), person(2)], people: [{ contactId: id(501), status: "declined" }, { contactId: id(502), status: "not_asked" }] })])[0].what).toBe("Ask Person 2 Shah about this role");
+  });
+
+  it("checks in a week after asking, keyed to that day", () => {
+    expect(rows([], [check("2026-12-11")])).toEqual([]);
+    const [r] = rows([], [check("2026-12-10")]);
+    expect(r).toMatchObject({ type: "referral_checkin", key: `referral_checkin:${id(1)}:2026-12-10`, what: "Check in with Person 1 Shah", reason: "You asked Person 7 days ago. No answer recorded in Job Hunter." });
+    expect(ACTION_KEY.test(r.key)).toBe(true);
+    expect(inShow(r, "waiting")).toBe(true);
+  });
+
+  it("sits below pressing rows and above stalled cards, and can be snoozed", () => {
+    const people = { asks: [ask()], checks: [] };
+    const all = suggestions([app(2), app(3, { stage: "preparing", stage_changed_at: ago(5) })], [], [], NOW, TODAY, people);
+    expect(all.map((s) => s.type)).toEqual(["follow_up", "referral_ask", "stalled_ready"]);
+    const snoozed = suggestions([], [], [{ action_key: `referral_ask:${id(1)}`, status: "snoozed", snooze_until: ahead(2) }], NOW, TODAY, people);
+    expect(snoozed).toEqual([]);
+  });
+
+  it("has nothing to fill in when the details are known", () => {
+    const profile = { full_name: "Asha Rao", phone: "", facts: [{ id: "f1", kind: "achievement", text: "Led checkout at Meesho" }] };
+    const c = person(1, { how_we_know: "Worked together at Lumen" });
+    for (const ch of ["linkedin", "email"] as const) {
+      expect(gapsIn(buildReferralCheckIn(c, role, profile as never, ch).body)).toEqual([]);
+      expect(gapsIn(buildReferralAsk(c, role, profile as never, ch).body)).toEqual([]);
+    }
+    expect(buildReferralCheckIn(c, role, profile as never, "email").subject).toBe("Senior PM at Swiggy: checking in");
   });
 });
