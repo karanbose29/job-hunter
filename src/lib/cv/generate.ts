@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { checkClaims, readFactIds } from "@/lib/ai/handoff";
 import { profileDataSchema, renumberFacts, type Fact, type ProfileData } from "@/lib/profile";
-import { addSkills, MAX_SKILL_LENGTH, MAX_SKILLS, skillsInCv } from "@/lib/skills";
+import { addSkills, MAX_SKILL_LENGTH, MAX_SKILLS, skillsFoundInCv } from "@/lib/skills";
 import { cvDate, type Intake } from "./intake";
 import { yearsFromRanges } from "./parse";
 
@@ -97,16 +97,10 @@ export function sourcesOf(intake: Intake): Sources {
   return { lines, roles };
 }
 
-// Tags that also name a department or an everyday activity: "made sales reports" does not say the
-// person sells. The profile page still suggests these, for the candidate to choose.
-const TOO_BROAD = new Set(["Strategy", "Leadership", "Governance", "Transformation", "Partnerships", "Negotiation", "Coaching", "Mentoring", "Operations", "Procurement", "Sourcing", "Logistics",
-  "Manufacturing", "Automation", "Accounting", "Treasury", "Audit", "Compliance", "Sales", "Pricing", "Renewals", "Onboarding", "Marketing", "Training", "Documentation", "Statistics",
-  "Dashboards", "AI", "Networking", "Accessibility", "Branding", "Litigation", "Recruiting", "Payroll", "Illustrator"]);
-
 /** Skills found without the AI: those typed, then the built-in tags the lines mention. The AI is asked only for others, which keeps its reply short. */
 export function knownSkills(intake: Intake, src: Sources): string[] {
   const typed = intake.mode === "guided" ? addSkills([], intake.skills.replace(/[;•|]/g, ",")) : [];
-  return addSkills(typed, skillsInCv(src.lines.map((l) => l.text).join("\n")).filter((s) => !TOO_BROAD.has(s)).join("\n"));
+  return addSkills(typed, skillsFoundInCv(src.lines.map((l) => l.text).join("\n")).join("\n"));
 }
 
 export const CV_SYSTEM_PROMPT =

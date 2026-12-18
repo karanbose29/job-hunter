@@ -271,3 +271,34 @@ describe("other formats: safety checks", () => {
     expect(out).toBe("Priya Shah\nCafé € 5k\nLine {braces}");
   });
 });
+
+describe("a CV with no skills section", () => {
+  // Invented: a senior CV with only Experience and Education, as many are.
+  const senior = [
+    "Ravi Menon", "ravi.menon@example.test", "",
+    "Experience",
+    "Chief Operating Officer, Tidewater Freight, Mumbai, 2019 - Present",
+    "Full P&L responsible for a 400-person logistics business",
+    "Ran vendor management and procurement across 12 warehouses",
+    "\u000e",
+    "Head of Operations, Kestrel Ports, Chennai, 2012 - 2019",
+    "Led change management for the move to SAP",
+    "", "Education", "MBA, Coastal Business School, 2010",
+  ].join("\n");
+
+  it("takes the skills its lines name, leaves out the too broad ones, and says so", () => {
+    const { data, warnings } = draftProfileFromText(senior, now);
+    expect(data.skills).toEqual(expect.arrayContaining(["P&L", "Vendor management", "Change management", "SAP"]));
+    for (const broad of ["Procurement", "Logistics", "Operations"]) expect(data.skills).not.toContain(broad);
+    expect(warnings.some((w) => /no skills section, so we added the \d+ skills its lines mention/.test(w))).toBe(true);
+  });
+  it("drops Word's field marks instead of keeping them as lines", () => {
+    const { data } = draftProfileFromText(senior, now);
+    expect(data.facts.some((f) => /[\u0000-\u0008\u000e-\u001f]/.test(f.text))).toBe(false);
+  });
+  it("still asks for skills when the lines name none", () => {
+    const { data, warnings } = draftProfileFromText("Meera Iyer\n\nExperience\nCaretaker, Sunrise Homes, Pune, 2019 - Present\nLooked after the garden\n", now);
+    expect(data.skills).toEqual([]);
+    expect(warnings).toContain("No skills section found. Add your key skills.");
+  });
+});

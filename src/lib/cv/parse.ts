@@ -3,6 +3,7 @@ import { Worker } from "node:worker_threads";
 import { unzipSync } from "fflate";
 import { emptyProfile, renumberFacts, type Fact, type ProfileData } from "@/lib/profile";
 import { PROJECTS_HEADING } from "@/lib/profile-display";
+import { MAX_SKILLS, skillsFoundInCv } from "@/lib/skills";
 
 import { CV_FORMATS, DOC_MIME, DOCX_MIME, ODT_MIME, PDF_MIME, RTF_MIME, TEXT_MIME, type CvMime } from "./formats";
 export * from "./formats";
@@ -349,6 +350,11 @@ function yearsStated(text: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
+/** Word's page, column and section breaks become line breaks; other control characters (field marks such as \x0E) are dropped. */
+export function cleanText(text: string): string {
+  return text.replace(/[\v\f]/g, "\n").replace(/[\x00-\x08\x0E-\x1F\x7F]/g, "");
+}
+
 export type DraftResult = { data: ProfileData; warnings: string[] };
 
 /**
@@ -358,7 +364,7 @@ export type DraftResult = { data: ProfileData; warnings: string[] };
 export function draftProfileFromText(text: string, now = new Date()): DraftResult {
   const warnings: string[] = [];
   const data = emptyProfile();
-  const lines = text.split("\n").map((l) => l.replace(/\s+/g, " ").trim());
+  const lines = cleanText(text).split("\n").map((l) => l.replace(/\s+/g, " ").trim());
 
   const email = text.match(EMAIL)?.[0] ?? "";
   data.email = email;
@@ -423,8 +429,12 @@ export function draftProfileFromText(text: string, now = new Date()): DraftResul
       if (s.length >= 2 && s.length <= 60) skills.add(s);
     }
   }
-  data.skills = [...skills].slice(0, 100);
-  if (data.skills.length === 0) warnings.push("No skills section found. Add your key skills.");
+  data.skills = [...skills].slice(0, MAX_SKILLS);
+  // Many CVs, often senior ones, have no skills section. The skills their lines name are taken instead, for the candidate to check.
+  if (data.skills.length === 0) {
+    data.skills = skillsFoundInCv(lines.join("\n")).slice(0, MAX_SKILLS);
+    warnings.push(data.skills.length ? `Your CV has no skills section, so we added ${data.skills.length === 1 ? "the skill" : `the ${data.skills.length} skills`} its lines mention. Remove any that do not fit, and add your other key skills.` : "No skills section found. Add your key skills.");
+  }
 
   // Facts: join wrapped bullet lines, keep each bullet or role line as one fact.
   const facts: Omit<Fact, "id">[] = [];

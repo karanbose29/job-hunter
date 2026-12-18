@@ -10,6 +10,7 @@ import { approveDraft, discardDraft, saveDraft, startManualDraft, updatePreferen
 import { recheckChannels, sourcesEnabled } from "@/lib/services/sources";
 import { UserError } from "@/lib/services/types";
 import { applyImprovement, previewImprovement, type ImprovePreview } from "@/lib/services/cv-improve";
+import { suggestSkills, type SkillSuggestions } from "@/lib/services/skill-suggest";
 import { huntFailure, setHostedAgreed } from "@/lib/services/hunt";
 
 async function ctx() {
@@ -101,6 +102,18 @@ export async function previewImprovementAction(input: unknown, opts: { useAi: bo
   try {
     if (opts?.agree === true) await setHostedAgreed(c, true);
     return { ok: true, preview: await previewImprovement(c, input, opts?.useAi === true) };
+  } catch (e) {
+    const { status, message } = huntFailure(e);
+    return { ok: false, status, message };
+  }
+}
+
+/** Skills from the AI for the profile being edited. Nothing is saved: the candidate chooses, then saves as usual. */
+export async function suggestSkillsAction(have: string[], opts: { agree?: boolean } = {}): Promise<{ ok: true; skills: SkillSuggestions } | { ok: false; status: number; message: string }> {
+  const c = await ctx();
+  try {
+    if (opts?.agree === true) await setHostedAgreed(c, true);
+    return { ok: true, skills: await suggestSkills(c, have) };
   } catch (e) {
     const { status, message } = huntFailure(e);
     return { ok: false, status, message };
