@@ -76,3 +76,29 @@ export function readRules(raw: unknown): LearningRules {
     skills: rows(r.skills, (x) => (x.action === "suppress" ? "not taken from CV text" : "looked for in CVs")),
   };
 }
+
+/** One night's (or one Run now's) CV replay: totals only. */
+export type ReplayRun = {
+  at: string; source: string; version: string; rules: number; cvs: number;
+  name: number | null; headline: number | null; dates: number | null; kept: number | null; found: number | null; overall: number | null;
+  byExt: [string, { n: number; overall: number | null }][];
+};
+const numOrNull = (v: unknown) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+
+export function readReplayRuns(raw: unknown): ReplayRun[] {
+  return (Array.isArray(raw) ? raw : []).filter((r): r is Record<string, unknown> => !!r && typeof r === "object" && typeof r.created_at === "string").map((r) => ({
+    at: r.created_at as string, source: String(r.run_source ?? ""), version: String(r.parser_version ?? ""),
+    rules: int(r.active_rules_count), cvs: int(r.profiles_evaluated),
+    name: numOrNull(r.name_accuracy_pct), headline: numOrNull(r.headline_accuracy_pct), dates: numOrNull(r.dates_accuracy_pct),
+    kept: numOrNull(r.skills_kept_pct), found: numOrNull(r.skills_found_pct), overall: numOrNull(r.overall_accuracy_pct),
+    byExt: Object.entries(r.by_file_ext && typeof r.by_file_ext === "object" ? (r.by_file_ext as Record<string, { n?: unknown; overall?: unknown }>) : {})
+      .map(([ext, v]) => [ext, { n: int(v?.n), overall: numOrNull(v?.overall) }] as [string, { n: number; overall: number | null }]),
+  }));
+}
+
+/** "+2.1 points", "−0.4 points" or "no change", between two runs' overall scores. */
+export function replayDelta(now: number | null, before: number | null): string | null {
+  if (now === null || before === null) return null;
+  const d = Math.round((now - before) * 10) / 10;
+  return d === 0 ? "no change" : `${d > 0 ? "+" : "−"}${Math.abs(d).toFixed(1)} points`;
+}

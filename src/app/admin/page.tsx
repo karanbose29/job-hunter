@@ -6,7 +6,7 @@ import { PanelShell } from "@/components/admin/PanelShell";
 import { PeopleTable } from "@/components/admin/PeopleTable";
 import { AiUse } from "@/components/admin/AiUse";
 import { LearningView } from "@/components/admin/LearningView";
-import { readLearning, readQueue, readQueueFilter, readRules } from "@/lib/admin-learning";
+import { readLearning, readQueue, readQueueFilter, readReplayRuns, readRules } from "@/lib/admin-learning";
 import { FunnelView } from "@/components/admin/FunnelView";
 import { InvitesView } from "@/components/admin/InvitesView";
 import { SourcesView } from "@/components/admin/SourcesView";
@@ -79,9 +79,9 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const funnelRes = funnelCall ? await funnelCall : null;
   const invitesRes = tab === "invites" ? await supabase.rpc("admin_list_invites") : null;
   const sourcesRes = tab === "sources" ? await supabase.rpc("admin_sources", { p_channels: channelUrls() }) : null;
-  const [learningRes, queueRes, rulesRes] = tab === "learning"
-    ? await Promise.all([supabase.rpc("admin_learning_summary", { p_days: 90 }), supabase.rpc("admin_learning_queue", { p_type: lFilter || null }), supabase.rpc("admin_list_learning_rules")])
-    : [null, null, null];
+  const [learningRes, queueRes, rulesRes, replayRes] = tab === "learning"
+    ? await Promise.all([supabase.rpc("admin_learning_summary", { p_days: 90 }), supabase.rpc("admin_learning_queue", { p_type: lFilter || null }), supabase.rpc("admin_list_learning_rules"), supabase.rpc("admin_cv_replay_runs", { p_limit: 14 })])
+    : [null, null, null, null];
   const s = (summary ?? { accounts: 0, with_credits: 0, calls_today: 0, calls_month: 0, paused: false }) as Summary;
   const log = (logRows ?? []) as LogRow[];
   const bank = splitBank((bankRows ?? []) as BankRow[]);
@@ -100,6 +100,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
     sources: { error: sourcesRes?.error ?? null },
     learning: { error: learningRes?.error ?? null },
     learningRules: { error: queueRes?.error ?? rulesRes?.error ?? null },
+    replay: { error: replayRes?.error ?? null },
   });
   if (missing.length) console.error("admin: database is behind the code", { missing });
   const engine = readEngine(engineRow);
@@ -195,7 +196,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
       {tab === "titles" && <Titles bank={bank} />}
       {tab === "bin" && <Bin bin={bin} />}
       {tab === "funnel" && (funnelRes && !funnelRes.error ? <FunnelView f={readFunnel(funnelRes.data)} batch={fBatch} source={fSource} batches={facets.batches} sources={facets.sources} posthog={posthogAppUrl()} /> : <p className="card">The funnel could not be read.</p>)}
-      {tab === "learning" && (learningRes && !learningRes.error ? <LearningView l={readLearning(learningRes.data)} queue={queueRes && !queueRes.error ? readQueue(queueRes.data) : null} rules={rulesRes && !rulesRes.error ? readRules(rulesRes.data) : null} filter={lFilter} here={here} /> : <p className="card">Learning could not be read.</p>)}
+      {tab === "learning" && (learningRes && !learningRes.error ? <LearningView l={readLearning(learningRes.data)} queue={queueRes && !queueRes.error ? readQueue(queueRes.data) : null} rules={rulesRes && !rulesRes.error ? readRules(rulesRes.data) : null} filter={lFilter} here={here} replay={replayRes && !replayRes.error ? readReplayRuns(replayRes.data) : null} /> : <p className="card">Learning could not be read.</p>)}
       {tab === "ai" && (usage ? <AiUse u={usage} current={engine ? `${engine.provider} ${engine.model}` : null} /> : <p className="card">AI use could not be read.</p>)}
     </section>
   );

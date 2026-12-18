@@ -69,3 +69,7 @@ A `found_jobs` row now comes from a followed board (`source_id`), the catalog (`
 - Both hold short labels an admin approved, nothing about anyone: anyone may read active rows; nobody writes them directly. `is_active` turns a rule off without deleting it.
 - `admin_learning_queue` lists labels from 3 or more people (bin and deleting accounts left out, labels already reviewed left out); `admin_review_learning` approves or ignores one, making its rule; `admin_list_learning_rules` and `admin_set_learning_rule` list and turn rules off or on. All admin only, all logged to `admin_log`.
 - The CV reader reads the active rules each time it drafts a profile (`loadReaderRules`), with no cache, so a change applies to the next upload on every server.
+
+## CV replay (migration 20261231210000_cv_replay_runs.sql)
+- `cv_replay_runs`: one row per nightly (or Run now) replay: source, app version, rules in use, CVs read, and percentages for name, headline, dates, skills kept, skills found and overall, with overall by file type. Numbers only; kept 400 days.
+- `cv_replay_batch(secret, after, limit)` pages through stored CV text with the first profile approved from each CV, leaving out the bin and deleting accounts. It needs the cron secret (`alert_cron_keys`), like the other nightly jobs; `cv_replay_record(secret, run)` keeps the totals. Admins read runs with `admin_cv_replay_runs`; nobody reads the table directly.

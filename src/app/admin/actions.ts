@@ -18,6 +18,7 @@ import { binAccount, purgeAccount, restoreAccount, type BinRow } from "@/lib/ser
 import { resendBatch } from "@/lib/alerts/email";
 import { readCatalogCompany } from "@/lib/services/catalog";
 import { anonClient } from "@/lib/supabase/anon";
+import { runCvReplay } from "@/lib/services/cv-replay";
 import { BOARD_RE, companyFromBoard, parseBoardInput } from "@/lib/sources/boards";
 import { siteOrigin } from "@/lib/site-origin";
 import {
@@ -55,6 +56,23 @@ async function reviewLearning(formData: FormData, approve: boolean) {
       if (/choose a section|give a short name|give the job board|label not found/.test(error.message)) throw new UserError(error.message.replace(/^./, (c) => c.toUpperCase()) + ".");
       throw new Error(error.message);
     }
+  });
+}
+
+/**
+ * Run the CV replay now, on the server, with the nightly job's secret: the admin sees only the totals.
+ * Useful right after approving rules.
+ */
+export async function runReplayAction(formData: FormData) {
+  await requireAdmin();
+  const secret = process.env.CRON_SECRET;
+  let summary = "";
+  await runAction(backFrom(formData), () => summary, async () => {
+    if (!secret) throw new UserError("CRON_SECRET is not set on this server, so the replay cannot read CVs.");
+    const run = await runCvReplay({ anon: anonClient(), secret, source: "manual_admin", budgetMs: 40_000 });
+    summary = run.evaluated === 0
+      ? "Replay done: no CVs with an approved profile to compare yet."
+      : `Replay done: ${run.evaluated} ${run.evaluated === 1 ? "CV" : "CVs"} read again, ${run.overall ?? 0}% overall${run.complete ? "" : " (stopped at the time limit)"}.`;
   });
 }
 

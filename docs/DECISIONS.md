@@ -156,3 +156,9 @@
 - Rules apply to the CV upload draft, the accuracy comparison and the skills picker. The landing preview and Build CV keep the built-in rules for now.
 - Roles typed under Other stay in `role_title_bank`, which already has its own review. "Ask Job Hunter" intents wait until there is an Ask box.
 - A bad rule is turned off, not deleted, and stops applying on the next read.
+
+## Learning signals, PR 3: replay eval (18 Dec 2026)
+- Two measures, both free and with no AI. In CI, 14 invented CVs with expected results; a change that scores below `evals/cv-replay/baseline.json` fails. Each night, the reader with today's rules reads every stored CV again and is compared with the profile the candidate first approved from it (later edits are not the reader's doing).
+- The nightly job uses the cron secret through database functions, as the alert and catalog jobs do, because the service-role key is not allowed in production. Run now on /admin runs the same job on the server, so an admin's session never receives CV text.
+- Only totals are kept (`cv_replay_runs`): percentages by part and by file type, the app version and how many rules were in use. Nothing is logged about any one CV.
+- The replay only measures; it changes no rule. Rules are still approved by hand.

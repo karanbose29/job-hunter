@@ -13,6 +13,7 @@
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
     "eval": "vitest run --config vitest.evals.config.ts",
+    "eval:cv-replay": "vitest run tests/unit/cv-replay.test.ts",
     "db:start": "supabase start",
     "db:reset": "supabase db reset",
     "test:e2e": "playwright test",

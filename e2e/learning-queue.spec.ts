@@ -28,13 +28,13 @@ test("an admin approves a heading from the learning queue and turns its rule off
   await expect(page.getByText(`Approved "${heading}". It applies to the next CV read.`)).toBeVisible();
   await expect(page.getByRole("region", { name: "To review" }).getByRole("listitem").filter({ hasText: heading })).toHaveCount(0);
 
-  await page.getByText("Rules in use").click();
+  await page.locator("summary", { hasText: "Rules in use" }).click();
   const rule = page.getByRole("listitem").filter({ hasText: `“${heading}”` });
   await expect(rule).toContainText("starts Skills");
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/rules.png`, fullPage: true });
   await rule.getByRole("button", { name: "Turn off" }).click();
   await expect(page.getByText("Rule turned off. It no longer applies.")).toBeVisible();
-  await page.getByText("Rules in use").click();
+  await page.locator("summary", { hasText: "Rules in use" }).click();
   await expect(page.getByRole("listitem").filter({ hasText: `“${heading}”` }).getByRole("button", { name: "Turn on" })).toBeVisible();
 
   await page.goto("/admin?tab=log");

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { SubmitButton } from "@/components/SubmitButton";
-import { approveLearningAction, ignoreLearningAction, setLearningRuleAction } from "@/app/admin/actions";
-import { FILE_NAMES, pct, QUEUE_FILTERS, SECTION_NAMES, SIGNAL_NAMES, type LearningRules, type LearningSummary, type QueueRow, type RuleRow } from "@/lib/admin-learning";
+import { approveLearningAction, ignoreLearningAction, runReplayAction, setLearningRuleAction } from "@/app/admin/actions";
+import baseline from "../../../evals/cv-replay/baseline.json";
+import { FILE_NAMES, pct, QUEUE_FILTERS, SECTION_NAMES, SIGNAL_NAMES, replayDelta, type LearningRules, type LearningSummary, type QueueRow, type ReplayRun, type RuleRow } from "@/lib/admin-learning";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 
@@ -9,11 +10,12 @@ const day = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "n
  * /admin's Learning tab: labels 3 or more people produced, to approve as rules or ignore; the rules,
  * to turn off or on; how often the CV reader's draft was kept, by file type; and the totals.
  */
-export function LearningView({ l, queue, rules, filter, here }: { l: LearningSummary; queue: QueueRow[] | null; rules: LearningRules | null; filter: string; here: string }) {
+export function LearningView({ l, queue, rules, filter, here, replay = null }: { l: LearningSummary; queue: QueueRow[] | null; rules: LearningRules | null; filter: string; here: string; replay?: ReplayRun[] | null }) {
   return (
     <div className="space-y-4">
       <Queue rows={queue} filter={filter} here={here} />
       <Rules rules={rules} here={here} />
+      <Replay runs={replay} here={here} />
       <section className="card space-y-3" aria-labelledby="acc-h">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="acc-h" className="text-base">CV reader accuracy</h2>
@@ -144,5 +146,54 @@ function Rules({ rules, here }: { rules: LearningRules | null; here: string }) {
         </ul>
       )}
     </details>
+  );
+}
+
+const fmt = (v: number | null) => (v === null ? "–" : `${v.toFixed(1)}%`);
+const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+
+/** The CV reader read again each night with the rules in use: is it getting better? Totals only. */
+function Replay({ runs, here }: { runs: ReplayRun[] | null; here: string }) {
+  const [last, before] = runs ?? [];
+  const delta = last ? replayDelta(last.overall, before?.overall ?? null) : null;
+  return (
+    <section className="card space-y-3" aria-labelledby="replay-h">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="replay-h" className="text-base">CV replay</h2>
+        <form>
+          <input type="hidden" name="back" value={here} />
+          <SubmitButton formAction={runReplayAction} className="btn">Run replay now</SubmitButton>
+        </form>
+      </div>
+      <p className="hint text-sm">Each night at 8:00 IST the CV reader, with the rules in use, reads again every stored CV and is compared with the profile its candidate first approved. Only these totals are kept. Invented CVs in CI score {(baseline.overall_score * 100).toFixed(1)}% at least.</p>
+      {runs === null ? <p className="hint">The replay runs could not be read.</p> : !last ? <p className="hint">No run yet. The first is tonight, or run one now.</p> : (
+        <>
+          <p className="tabular-nums">
+            <span className="text-2xl font-semibold">{fmt(last.overall)}</span>
+            {delta && <span className="hint"> {delta} since the run before</span>}
+          </p>
+          <p className="hint tabular-nums">{last.cvs} {last.cvs === 1 ? "CV" : "CVs"} · {last.rules} {last.rules === 1 ? "rule" : "rules"} in use · {last.source === "manual_admin" ? "run by an admin" : "nightly"} {when(last.at)}</p>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm tabular-nums sm:grid-cols-5">
+            {([["Name", last.name], ["Headline", last.headline], ["Dates", last.dates], ["Skills kept", last.kept], ["Skills found", last.found]] as const).map(([k, v]) => (
+              <div key={k}><dt className="hint">{k}</dt><dd>{fmt(v)}</dd></div>
+            ))}
+          </dl>
+          {last.byExt.length > 0 && (
+            <p className="text-sm tabular-nums">{last.byExt.map(([ext, v]) => `${FILE_NAMES[ext] ?? ext}: ${fmt(v.overall)} of ${v.n}`).join(" · ")}</p>
+          )}
+          {runs.length > 1 && (
+            <table className="w-full text-sm tabular-nums">
+              <caption className="sr-only">Recent runs</caption>
+              <thead><tr className="hint text-left"><th className="font-normal">Run</th><th className="font-normal">CVs</th><th className="font-normal">Rules</th><th className="font-normal">Overall</th></tr></thead>
+              <tbody>
+                {runs.slice(0, 7).map((r) => (
+                  <tr key={r.at} className="border-t border-border"><td>{when(r.at)}</td><td>{r.cvs}</td><td>{r.rules}</td><td>{fmt(r.overall)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
+      )}
+    </section>
   );
 }
