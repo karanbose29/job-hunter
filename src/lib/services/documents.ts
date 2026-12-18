@@ -7,6 +7,7 @@ import { getApprovedProfile } from "./profile";
 import { getJobWithApplication } from "./applications";
 import { keysetPage, type Page } from "./paging";
 import { assembleCv, type CvDocument, type WordingChange } from "@/lib/cv/assemble";
+import { draftEditSignal, recordLearning } from "./learning";
 import { isUuid, maybe, must, UserError, type Ctx } from "./types";
 
 export async function runAssessment(ctx: Ctx, jobId: string) {
@@ -253,6 +254,11 @@ export async function approveDocument(ctx: Ctx, docId: string, acceptedIdx: numb
   }
   must(await ctx.supabase.from("document_versions").update({ status: "approved", approved_at: new Date().toISOString(), content, claim_checks: claimChecks })
     .eq("id", docId).eq("user_id", ctx.userId).eq("status", "draft").select("id").single(), "approve document");
+  // How much the candidate rewrote the draft: a number only, never either text.
+  if ("text" in doc.content && "text" in content) {
+    const signal = draftEditSignal("cover letter", doc.content.text, content.text);
+    if (signal) await recordLearning(ctx, null, [signal]);
+  }
   return "approved";
 }
 

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { trackEvent } from "@/lib/analytics-server";
 import { safeEmployerUrl } from "@/lib/url";
 import { keysetPage, type Page } from "./paging";
+import { externalJobSignal, recordLearning } from "./learning";
 import { must, OUTCOMES, STAGES, UserError, type Ctx, type Outcome, type Stage } from "./types";
 
 export type Job = {
@@ -56,6 +57,11 @@ export async function addJob(ctx: Ctx, input: z.input<typeof jobInput>, requestI
   });
   if (res.error) throw new Error("add job: " + res.error.message);
   const out = res.data as { job: Job; application: Application; created: boolean };
+  // An employer from outside the catalog, so ones many candidates save can be added to it.
+  if (out.created) {
+    const signal = externalJobSignal(v.company, sourceUrl);
+    if (signal) await recordLearning(ctx, null, [signal]);
+  }
   return { job: out.job, application: out.application, created: out.created };
 }
 
