@@ -5,6 +5,8 @@ import { AutoSubmitSelect } from "@/components/admin/AutoSubmit";
 import { PanelShell } from "@/components/admin/PanelShell";
 import { PeopleTable } from "@/components/admin/PeopleTable";
 import { AiUse } from "@/components/admin/AiUse";
+import { LearningView } from "@/components/admin/LearningView";
+import { readLearning } from "@/lib/admin-learning";
 import { FunnelView } from "@/components/admin/FunnelView";
 import { InvitesView } from "@/components/admin/InvitesView";
 import { SourcesView } from "@/components/admin/SourcesView";
@@ -36,7 +38,7 @@ import {
 export const metadata = { title: "Admin · Job Hunter" };
 
 type Summary = { accounts: number; with_credits: number; calls_today: number; calls_month: number; paused: boolean; binned?: number };
-const TABS = { users: "Users", invites: "Invites", funnel: "Funnel", sources: "Sources", ai: "AI use", log: "Recent changes", titles: "Role titles", bin: "Bin" } as const;
+const TABS = { users: "Users", invites: "Invites", funnel: "Funnel", sources: "Sources", ai: "AI use", learning: "Learning", log: "Recent changes", titles: "Role titles", bin: "Bin" } as const;
 type Tab = keyof typeof TABS;
 const whenTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
@@ -75,6 +77,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const funnelRes = funnelCall ? await funnelCall : null;
   const invitesRes = tab === "invites" ? await supabase.rpc("admin_list_invites") : null;
   const sourcesRes = tab === "sources" ? await supabase.rpc("admin_sources", { p_channels: channelUrls() }) : null;
+  const learningRes = tab === "learning" ? await supabase.rpc("admin_learning_summary", { p_days: 90 }) : null;
   const s = (summary ?? { accounts: 0, with_credits: 0, calls_today: 0, calls_month: 0, paused: false }) as Summary;
   const log = (logRows ?? []) as LogRow[];
   const bank = splitBank((bankRows ?? []) as BankRow[]);
@@ -91,12 +94,13 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
     funnel: { error: funnelRes?.error ?? null },
     invites: { error: invitesRes?.error ?? null },
     sources: { error: sourcesRes?.error ?? null },
+    learning: { error: learningRes?.error ?? null },
   });
   if (missing.length) console.error("admin: database is behind the code", { missing });
   const engine = readEngine(engineRow);
   const keys = hostedKeysSet();
   const options = engineOptions(keys);
-  const count = { users: s.accounts, invites: null, funnel: null, sources: null, ai: null, log: null, titles: bank.pending.length, bin: bin.length };
+  const count = { users: s.accounts, invites: null, funnel: null, sources: null, ai: null, learning: null, log: null, titles: bank.pending.length, bin: bin.length };
   const usage = usageError ? null : readUsageSummary(usageRaw);
   const left = usage ? budgetLeft(usage.budget) : null;
 
@@ -186,6 +190,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
       {tab === "titles" && <Titles bank={bank} />}
       {tab === "bin" && <Bin bin={bin} />}
       {tab === "funnel" && (funnelRes && !funnelRes.error ? <FunnelView f={readFunnel(funnelRes.data)} batch={fBatch} source={fSource} batches={facets.batches} sources={facets.sources} posthog={posthogAppUrl()} /> : <p className="card">The funnel could not be read.</p>)}
+      {tab === "learning" && (learningRes && !learningRes.error ? <LearningView l={readLearning(learningRes.data)} /> : <p className="card">Learning could not be read.</p>)}
       {tab === "ai" && (usage ? <AiUse u={usage} current={engine ? `${engine.provider} ${engine.model}` : null} /> : <p className="card">AI use could not be read.</p>)}
     </section>
   );

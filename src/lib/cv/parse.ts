@@ -255,6 +255,30 @@ function looksLikeHeading(line: string, following: string[]): boolean {
     && following.length > 0 && !following.slice(0, 3).some((l) => HAS_RANGE.test(l));
 }
 
+const TITLE_WORD = /^(\p{Lu}[\p{L}&/-]*|and|of|the|in|my|&)$/u;
+
+/**
+ * Lines set like a section heading (in capitals, or 1 to 4 words in Title Case) that no rule here
+ * places, such as "Areas of Expertise": short labels for review, so the rules can learn them. Lines
+ * naming anything in `skip` (the candidate's name, employers, job titles) are left out. At most 10.
+ */
+export function unplacedHeadings(text: string, skip: string[]): string[] {
+  const lines = cleanText(text).split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const avoid = skip.map((s) => s.trim().toLowerCase()).filter((s) => s.length >= 3);
+  const out = new Map<string, string>();
+  lines.forEach((line, i) => {
+    const clean = line.replace(/:$/, "").trim();
+    const words = clean.split(" ");
+    const titled = words.length <= 4 && words.every((w) => TITLE_WORD.test(w)) && clean.length >= 4 && clean.length <= 45;
+    if (!(looksLikeHeading(clean, lines.slice(i + 1)) || (titled && i + 1 < lines.length && !/[\d|,;.@()]/.test(clean) && !ROLE_PART.test(clean) && !inCity(clean)))) return;
+    if (headingOf(clean, "header") || headingOf(clean, "other")) return;
+    const low = clean.toLowerCase();
+    if (avoid.some((a) => low.includes(a) || a.includes(low))) return;
+    if (!out.has(low)) out.set(low, clean);
+  });
+  return [...out.values()].slice(0, 10);
+}
+
 function monthIndex(token: string): number | null {
   const m = MONTHS[token.slice(0, 4).toLowerCase()] ?? MONTHS[token.slice(0, 3).toLowerCase()];
   return m ?? null;

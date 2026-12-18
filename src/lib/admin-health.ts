@@ -15,6 +15,7 @@ export type AdminReads = {
   funnel?: { error: unknown };
   invites?: { error: unknown };
   sources?: { error: unknown };
+  learning?: { error: unknown };
 };
 
 export function missingDbChanges(r: AdminReads): string[] {
@@ -32,5 +33,6 @@ export function missingDbChanges(r: AdminReads): string[] {
   if (r.funnel?.error) out.push("the candidate funnel (admin funnel)");
   if (r.invites?.error) out.push("invites and group links (beta invites)");
   if (r.sources?.error) out.push("job sources (admin sources)");
+  if (r.learning?.error) out.push("CV reader accuracy and learning signals (learning signals)");
   return out;
 }

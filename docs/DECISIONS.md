@@ -140,3 +140,11 @@
 - Word field marks (\x0E and similar) are dropped when a file is read, so they no longer become profile lines.
 - The Skills section offers "Find skills with AI" (prominent under 5 skills, "Suggest skills with AI" otherwise), on a draft and on an approved profile. It needs the same agreement as Improve CV, sends only the headline, experience lines and listed skills, and counts a quarter of a run (kind cv_improve, so no migration).
 - The reply is checked: a skill is added only when its words are in the candidate's own lines; anything else is only offered, first in the list with the AI's reason, and nothing is saved until the candidate saves.
+
+## Learning signals, PR 1: measure (18 Dec 2026)
+- Closed-loop learning starts by measuring, with no AI: `cv_parse_metrics` (per approved CV profile, numbers only) and `learning_signals` (short labels: missed headings, skills added off our list, skills removed, employers saved from outside the catalog, drafts rewritten 15% or more).
+- The parser's draft is overwritten on Save, so at approval the stored CV text (`cv_documents.extracted_text`) is read again with today's rules and compared with what was approved. No new copy of the CV is kept.
+- Labels are checked twice (`shortLabel` in code, `learning_label` in SQL): at most 6 words and 80 characters, no @, link or run of digits. The candidate's own name, employers and titles are never labels.
+- Writes only through `record_learning` for the signed-in candidate (no insert or update grants, so nobody can mark a label reviewed). Candidates read and export their own rows; rows are frozen during deletion and go with the account; 180 days at most.
+- `/admin?tab=learning` shows accuracy by file type and labels 3 or more people produced, leaving out accounts in the bin or being deleted. Reviewing them is PR 2. Roles typed under Other stay in `role_title_bank`.
+- Not built: "Ask Job Hunter" intents (there is no Ask box yet).
