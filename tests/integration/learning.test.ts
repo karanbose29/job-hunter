@@ -23,6 +23,8 @@ async function makeUser(): Promise<U> {
   if (s.error) throw s.error;
   return { client, userId: data.user.id };
 }
+// Letters only: labels with a run of digits are refused, and random hex sometimes has one.
+const word = () => randomUUID().replace(/[^a-f]/g, "").slice(0, 8).padEnd(6, "q");
 const record = (u: U, signals: object[], metrics: object | null = null) => u.client.rpc("record_learning", { p_metrics: metrics, p_signals: signals });
 type Ready = { type: string; labels: number };
 const readyOf = async (boss: U, type: string) => {
@@ -67,7 +69,7 @@ describe("learning signals", () => {
   });
 
   it("skip employers the catalog already has", async () => {
-    const tag = randomUUID().slice(0, 8);
+    const tag = word();
     sql(`insert into public.catalog_companies (provider, board, company) values ('greenhouse', 'lrn-${tag}', 'Lantern ${tag} Pvt Ltd')`);
     const u = await makeUser();
     const r = await record(u, [
@@ -79,8 +81,8 @@ describe("learning signals", () => {
   });
 
   it("show admins a label only once 3 people have it, leaving out accounts in the bin or being deleted", async () => {
-    const counted = `zircon ${randomUUID().slice(0, 8)}`;
-    const notYet = `basalt ${randomUUID().slice(0, 8)}`;
+    const counted = `zircon ${word()}`;
+    const notYet = `basalt ${word()}`;
     const before = await readyOf(boss, "cv_skill_added");
     const people = await Promise.all(Array.from({ length: 5 }, makeUser));
     for (const p of people.slice(0, 3)) await record(p, [{ type: "cv_skill_added", label: counted }]);
