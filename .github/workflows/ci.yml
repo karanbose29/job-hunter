@@ -48,6 +48,9 @@ jobs:
       - run: npm ci
       - name: Start local Supabase (applies every migration)
         run: npx supabase start
+        env:
+          # Supabase's images from GitHub's registry: the default (public.ecr.aws) refuses runners when busy.
+          SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
       - name: Write .env.local from the local stack
         run: |
           npx supabase status -o json > /tmp/sb.json
