@@ -17,6 +17,7 @@ import { sectionOf } from "@/lib/profile-display";
 import { getProfileState } from "@/lib/services/profile";
 import { currentRole, matchedPostings, missingKeywords } from "@/lib/services/cv-improve";
 import { currentEngine, getHostedQuota } from "@/lib/services/hunt";
+import { loadReaderRules } from "@/lib/services/learning-rules";
 import { sourcesEnabled } from "@/lib/services/sources";
 import { listSortRules } from "@/lib/services/sort-rules";
 import { SortedLower } from "@/components/profile/SortedLower";
@@ -55,7 +56,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
   };
 
   if (draft) {
-    const [engine, hosted] = await Promise.all([currentEngine(c), hostedEnabled().then((on) => (on ? getHostedQuota(c) : null))]);
+    const [engine, hosted, rules] = await Promise.all([currentEngine(c), hostedEnabled().then((on) => (on ? getHostedQuota(c) : null)), loadReaderRules(supabase)]);
     return (
       <section className="profile-page" aria-label="Your profile">
         <Flash ok={sp.ok} err={sp.err} />
@@ -70,6 +71,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
           discardAction={discardDraftAction}
           replaceCv={<ReplaceCv on="draft" hasApproved={!!approved} />}
           skillAi={aiFor(engine, hosted)}
+          skillRules={rules.skills}
         />
         </MoreRoles>
       </section>
@@ -79,7 +81,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
   if (approved) {
     const d = approved.data;
     const roles = rolesFor(approved.preferences, d);
-    const [engine, postings, hosted, rules] = await Promise.all([currentEngine(c), matchedPostings(c), hostedEnabled().then((on) => (on ? getHostedQuota(c) : null)), listSortRules(c).catch(() => null)]);
+    const [engine, postings, hosted, rules, readerRules] = await Promise.all([currentEngine(c), matchedPostings(c), hostedEnabled().then((on) => (on ? getHostedQuota(c) : null)), listSortRules(c).catch(() => null), loadReaderRules(supabase)]);
     const of = (s: ReturnType<typeof sectionOf>) => d.facts.filter((f) => sectionOf(f.kind) === s);
     return (
       <section className="profile-page" aria-label="Your profile">
@@ -93,7 +95,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
           />
           <MoreRoles titles={moreRoles}><LookingFor prefs={approved.preferences} findJobs={sourcesEnabled()} /></MoreRoles>
           {rules && <SortedLower rules={rules} />}
-          <SkillsSection skills={d.skills} lines={of("skills")} cvText={cvTextOf(d)} work={`${roles} ${d.headline}`} ai={aiFor(engine, hosted)} />
+          <SkillsSection skills={d.skills} lines={of("skills")} cvText={cvTextOf(d)} work={`${roles} ${d.headline}`} ai={aiFor(engine, hosted)} rules={readerRules.skills} />
           <div className="profile-sheet min-w-0">
             <div className="py-5">
               <p className="hint m-0">

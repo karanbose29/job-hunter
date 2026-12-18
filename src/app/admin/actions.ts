@@ -27,6 +27,50 @@ import {
 
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 
+/** Approve a learning label (making its rule) or ignore it. The database checks the admin and the label again. */
+export async function approveLearningAction(formData: FormData) {
+  await reviewLearning(formData, true);
+}
+
+export async function ignoreLearningAction(formData: FormData) {
+  await reviewLearning(formData, false);
+}
+
+async function reviewLearning(formData: FormData, approve: boolean) {
+  const { supabase } = await requireAdmin();
+  const type = String(formData.get("type") ?? "").slice(0, 40);
+  const label = String(formData.get("label") ?? "").slice(0, 80);
+  const display = String(formData.get("display") ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const section = String(formData.get("section") ?? "").slice(0, 20) || null;
+  const board = parseBoardInput(String(formData.get("board") ?? "").slice(0, 300));
+  const back = backFrom(formData);
+  await runAction(back, approve ? `Approved "${display || label}". It applies to the next CV read.` : `Ignored "${display || label}".`, async () => {
+    if (!type || !label) throw new Error("no label");
+    if (approve && type === "external_job_company" && !board) throw new UserError("Paste the company's Greenhouse, Lever or Ashby jobs link, or type provider:board, such as greenhouse:acme.");
+    const { error } = await supabase.rpc("admin_review_learning", {
+      p_type: type, p_label: label, p_approve: approve, p_display: display || null, p_section: section,
+      p_provider: board?.provider ?? null, p_board: board?.board ?? null,
+    });
+    if (error) {
+      if (/choose a section|give a short name|give the job board|label not found/.test(error.message)) throw new UserError(error.message.replace(/^./, (c) => c.toUpperCase()) + ".");
+      throw new Error(error.message);
+    }
+  });
+}
+
+/** Turn a learning rule off, or back on. */
+export async function setLearningRuleAction(formData: FormData) {
+  const { supabase } = await requireAdmin();
+  const kind = String(formData.get("kind") ?? "");
+  const id = String(formData.get("id") ?? "");
+  const on = formData.get("on") === "1";
+  await runAction(backFrom(formData), on ? "Rule turned on. It applies to the next CV read." : "Rule turned off. It no longer applies.", async () => {
+    if (!isId(id) || !["heading", "skill"].includes(kind)) throw new Error("bad rule");
+    const { error } = await supabase.rpc("admin_set_learning_rule", { p_kind: kind, p_id: id, p_active: on });
+    if (error) throw new Error(error.message);
+  });
+}
+
 /** The /admin link a form came from, without messages and minus `drop` keys; anything else is plain /admin. */
 function backFrom(formData: FormData, drop: string[] = []): string {
   const raw = String(formData.get("back") ?? "");

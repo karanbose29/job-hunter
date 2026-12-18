@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { suggestSkillsAction, updateSkillsAction } from "@/app/profile/actions";
 import { AgreeNotice } from "@/components/hunt/AgreeNotice";
 import type { Fact } from "@/lib/profile";
-import { addSkills, FEW_SKILLS, isBuiltIn, MAX_SKILL_LENGTH, MAX_SKILLS, SKILL_AREAS, skillsForWork, skillsInCv } from "@/lib/skills";
+import { addSkills, FEW_SKILLS, isBuiltIn, MAX_SKILL_LENGTH, MAX_SKILLS, NO_SKILL_RULES, SKILL_AREAS, skillsForWork, skillsInCv, type SkillRules } from "@/lib/skills";
 import { ListPicker, type ChoiceGroup } from "./ListPicker";
 import { SectionHead, SkillsView } from "./ProfileView";
 
@@ -19,14 +19,16 @@ export type SkillAi = { name: string; hosted: boolean; ask: boolean } | null;
  * ask it for skills: those its lines name are added for them to check, and others it suggests are
  * offered first in the list, each with its reason.
  */
-export function SkillPicker({ id, skills, cvText, work, onChange, startOpen, ai = null }: {
+export function SkillPicker({ id, skills, cvText, work, onChange, startOpen, ai = null, rules = NO_SKILL_RULES }: {
   id: string; skills: string[]; cvText: string; work: string; onChange: (skills: string[]) => void; startOpen?: boolean; ai?: SkillAi;
+  /** Skills an admin approved, to look for in the CV as well, and tags to stop offering. */
+  rules?: SkillRules;
 }) {
   // Worked out once, so lines do not move under the pointer as skills are chosen.
   const [groups, setGroups] = useState<ChoiceGroup[]>(() => {
     const seen = new Set<string>();
     const once = (list: string[]) => list.filter((s) => !seen.has(s) && seen.add(s)).map((name) => ({ name }));
-    const fromCv = skillsInCv(cvText);
+    const fromCv = skillsInCv(cvText, rules);
     return [
       { name: "Mentioned in your CV", choices: once(fromCv) },
       { name: "Often asked for in your kind of work", choices: once(skillsForWork(work, [...skills, ...fromCv]).filter((s) => !fromCv.includes(s)).slice(0, SHOWN)) },
@@ -97,7 +99,7 @@ export function SkillPicker({ id, skills, cvText, work, onChange, startOpen, ai 
 }
 
 /** Skills on an approved profile: edit them here and save, without reopening the rest. */
-export function SkillsSection({ skills, lines, cvText, work, ai = null }: { skills: string[]; lines: Pick<Fact, "kind" | "text">[]; cvText: string; work: string; ai?: SkillAi }) {
+export function SkillsSection({ skills, lines, cvText, work, ai = null, rules = NO_SKILL_RULES }: { skills: string[]; lines: Pick<Fact, "kind" | "text">[]; cvText: string; work: string; ai?: SkillAi; rules?: SkillRules }) {
   const [draft, setDraft] = useState<string[] | null>(null);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -130,7 +132,7 @@ export function SkillsSection({ skills, lines, cvText, work, ai = null }: { skil
       {open ? (
         <div className="fade-in">
           <label htmlFor="skills-add" className="sr-only">Add a skill</label>
-          <SkillPicker id="skills-add" skills={skills} cvText={cvText} work={work} ai={ai} onChange={(s) => { setDraft(s); setError(""); }} startOpen />
+          <SkillPicker id="skills-add" skills={skills} cvText={cvText} work={work} ai={ai} rules={rules} onChange={(s) => { setDraft(s); setError(""); }} startOpen />
           {error && <p role="alert" className="m-0 mt-3 text-sm text-bad">{error}</p>}
           <div className="flex gap-2 mt-4">
             <button type="button" className="btn btn-primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save skills"}</button>

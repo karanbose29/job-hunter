@@ -56,6 +56,10 @@ export function describeLog(r: LogRow): string {
     case "catalog_pause": return `Paused reading ${r.detail ?? "a company"}`;
     case "catalog_resume": return `Resumed reading ${r.detail ?? "a company"}`;
     case "catalog_sync": return `Read ${r.detail ?? "a company"}'s board now`;
+    case "learning_approve": return `Approved the learning label ${r.detail ?? ""}`;
+    case "learning_ignore": return `Ignored the learning label ${r.detail ?? ""}`;
+    case "learning_rule_on": return `Turned on the rule ${r.detail ?? ""}`;
+    case "learning_rule_off": return `Turned off the rule ${r.detail ?? ""}`;
     default: return r.action;
   }
 }

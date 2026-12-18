@@ -7,6 +7,7 @@ import { MONTHS, MonthYear } from "@/components/MonthYear";
 import { composeEducation, composeRole, describeRole, educationFields, groupEducation, groupExperience, isDatesLine, roleFields, sectionOf, tidyDate, type EducationFields, type RoleFields } from "@/lib/profile-display";
 import { PREF_FIELDS, PrefInput } from "./PrefInputs";
 import { SkillPicker, type SkillAi } from "./Skills";
+import type { SkillRules } from "@/lib/skills";
 import { EducationView, RoleRow, SectionHead, SkillsView } from "./ProfileView";
 
 /**
@@ -59,7 +60,7 @@ function Icon({ level }: { level: Check["level"] }) {
   );
 }
 
-export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fromCv, hasApproved, action, quietSave, discardAction, replaceCv, skillAi = null }: {
+export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fromCv, hasApproved, action, quietSave, discardAction, replaceCv, skillAi = null, skillRules }: {
   data: ProfileData;
   prefs: Preferences;
   warnings: string[];
@@ -68,6 +69,8 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
   hasApproved: boolean;
   /** The AI that can find skills, if any. */
   skillAi?: SkillAi;
+  /** Skills an admin approved from learning signals, for the picker. */
+  skillRules?: SkillRules;
   action: (formData: FormData) => Promise<void>;
   quietSave: (formData: FormData) => Promise<{ error?: string }>;
   discardAction: () => Promise<void>;
@@ -549,7 +552,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
             {savedNote("skills")}
             {editing === "skills" ? (
               <div className="fade-in">
-                <SkillPicker id="pf-skills" skills={skills} cvText={cvTextOf({ headline: about.headline, facts: kept })} work={`${prefs.desired_roles} ${about.headline}`} ai={skillAi}
+                <SkillPicker id="pf-skills" skills={skills} cvText={cvTextOf({ headline: about.headline, facts: kept })} work={`${prefs.desired_roles} ${about.headline}`} ai={skillAi} rules={skillRules}
                   onChange={(s) => { setSkills(s); touch(); }} />
                 {linesOf("skills").length > 0 && <div className="grid gap-2 mt-3">{linesOf("skills").map((l) => lineRow(l, "Skill statement"))}</div>}
                 {doneBar("skills")}

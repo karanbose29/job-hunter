@@ -3,7 +3,7 @@ import { Worker } from "node:worker_threads";
 import { unzipSync } from "fflate";
 import { emptyProfile, renumberFacts, type Fact, type ProfileData } from "@/lib/profile";
 import { PROJECTS_HEADING } from "@/lib/profile-display";
-import { MAX_SKILLS, skillsFoundInCv } from "@/lib/skills";
+import { MAX_SKILLS, NO_SKILL_RULES, skillsFoundInCv, withoutSuppressed, type SkillRules } from "@/lib/skills";
 
 import { CV_FORMATS, DOC_MIME, DOCX_MIME, ODT_MIME, PDF_MIME, RTF_MIME, TEXT_MIME, type CvMime } from "./formats";
 export * from "./formats";
@@ -165,6 +165,19 @@ export async function extractCvText(bytes: Uint8Array, mime: string, timeoutMs =
 }
 
 type Section = "header" | "summary" | "experience" | "education" | "skills" | "certifications" | "achievements" | "projects" | "other";
+export const RULE_SECTIONS = ["summary", "experience", "education", "skills", "certifications", "achievements", "projects", "other"] as const;
+export type RuleSection = (typeof RULE_SECTIONS)[number];
+
+/**
+ * Rules an admin approved from learning signals (/admin, Learning): headings to place, by their
+ * lower-case words, and skills to add or suppress. Read from the database on the server; with none,
+ * the reader works exactly as its built-in rules say.
+ */
+export type ReaderRules = { headings: Record<string, RuleSection>; skills: SkillRules };
+export const NO_RULES: ReaderRules = { headings: {}, skills: NO_SKILL_RULES };
+const headingKey = (line: string) => line.replace(/[:|]+$/, "").trim().toLowerCase().replace(/\s+/g, " ");
+const approvedHeading = (line: string, rules: ReaderRules): Section | null =>
+  line.length <= 80 ? rules.headings[headingKey(line)] ?? null : null;
 
 const HEADINGS: [Section, RegExp][] = [
   ["summary", /^(professional\s+)?(summary|profile|about( me)?|objective)$/i],
@@ -262,7 +275,7 @@ const TITLE_WORD = /^(\p{Lu}[\p{L}&/-]*|and|of|the|in|my|&)$/u;
  * places, such as "Areas of Expertise": short labels for review, so the rules can learn them. Lines
  * naming anything in `skip` (the candidate's name, employers, job titles) are left out. At most 10.
  */
-export function unplacedHeadings(text: string, skip: string[]): string[] {
+export function unplacedHeadings(text: string, skip: string[], rules: ReaderRules = NO_RULES): string[] {
   const lines = cleanText(text).split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
   const avoid = skip.map((s) => s.trim().toLowerCase()).filter((s) => s.length >= 3);
   const out = new Map<string, string>();
@@ -271,7 +284,7 @@ export function unplacedHeadings(text: string, skip: string[]): string[] {
     const words = clean.split(" ");
     const titled = words.length <= 4 && words.every((w) => TITLE_WORD.test(w)) && clean.length >= 4 && clean.length <= 45;
     if (!(looksLikeHeading(clean, lines.slice(i + 1)) || (titled && i + 1 < lines.length && !/[\d|,;.@()]/.test(clean) && !ROLE_PART.test(clean) && !inCity(clean)))) return;
-    if (headingOf(clean, "header") || headingOf(clean, "other")) return;
+    if (headingOf(clean, "header") || headingOf(clean, "other") || approvedHeading(clean, rules)) return;
     const low = clean.toLowerCase();
     if (avoid.some((a) => low.includes(a) || a.includes(low))) return;
     if (!out.has(low)) out.set(low, clean);
@@ -385,7 +398,7 @@ export type DraftResult = { data: ProfileData; warnings: string[] };
  * Build a draft profile from CV text with simple, explainable rules.
  * Everything is a draft the candidate must review; unknown fields stay empty.
  */
-export function draftProfileFromText(text: string, now = new Date()): DraftResult {
+export function draftProfileFromText(text: string, now = new Date(), rules: ReaderRules = NO_RULES): DraftResult {
   const warnings: string[] = [];
   const data = emptyProfile();
   const lines = cleanText(text).split("\n").map((l) => l.replace(/\s+/g, " ").trim());
@@ -407,7 +420,7 @@ export function draftProfileFromText(text: string, now = new Date()): DraftResul
   let contactSeen = false;
   const full = lines.filter(Boolean);
   full.forEach((line, i) => {
-    const h = headingOf(line, current) ?? (current !== "header" || contactSeen ? (headsSkillList(line, full[i + 1]) ? "skills" : null) : null);
+    const h = headingOf(line, current) ?? approvedHeading(line, rules) ?? (current !== "header" || contactSeen ? (headsSkillList(line, full[i + 1]) ? "skills" : null) : null);
     if (h) {
       cameFrom = current;
       current = h;
@@ -453,10 +466,10 @@ export function draftProfileFromText(text: string, now = new Date()): DraftResul
       if (s.length >= 2 && s.length <= 60) skills.add(s);
     }
   }
-  data.skills = [...skills].slice(0, MAX_SKILLS);
+  data.skills = withoutSuppressed([...skills], rules.skills).slice(0, MAX_SKILLS);
   // Many CVs, often senior ones, have no skills section. The skills their lines name are taken instead, for the candidate to check.
   if (data.skills.length === 0) {
-    data.skills = skillsFoundInCv(lines.join("\n")).slice(0, MAX_SKILLS);
+    data.skills = skillsFoundInCv(lines.join("\n"), rules.skills).slice(0, MAX_SKILLS);
     warnings.push(data.skills.length ? `Your CV has no skills section, so we added ${data.skills.length === 1 ? "the skill" : `the ${data.skills.length} skills`} its lines mention. Remove any that do not fit, and add your other key skills.` : "No skills section found. Add your key skills.");
   }
 

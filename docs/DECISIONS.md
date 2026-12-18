@@ -148,3 +148,11 @@
 - Writes only through `record_learning` for the signed-in candidate (no insert or update grants, so nobody can mark a label reviewed). Candidates read and export their own rows; rows are frozen during deletion and go with the account; 180 days at most.
 - `/admin?tab=learning` shows accuracy by file type and labels 3 or more people produced, leaving out accounts in the bin or being deleted. Reviewing them is PR 2. Roles typed under Other stay in `role_title_bank`.
 - Not built: "Ask Job Hunter" intents (there is no Ask box yet).
+
+## Learning signals, PR 2: review and rules (18 Dec 2026)
+- Admins review labels on /admin, Learning. A label shows only once 3 or more people who count produced it, enforced in SQL. Nothing becomes a rule without a click, and every click is in Recent changes.
+- Approving a heading asks for its section; an added skill can be renamed; a removed skill is suppressed; a missing company needs its job board and joins the catalog; a rewritten draft is only marked seen.
+- Rules live in two small tables the CV reader reads at every draft. We chose no cache: on Vercel a cache cleared on approve only clears on one server copy, and the read is two tiny queries per upload.
+- Rules apply to the CV upload draft, the accuracy comparison and the skills picker. The landing preview and Build CV keep the built-in rules for now.
+- Roles typed under Other stay in `role_title_bank`, which already has its own review. "Ask Job Hunter" intents wait until there is an Ask box.
+- A bad rule is turned off, not deleted, and stops applying on the next read.

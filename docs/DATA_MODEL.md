@@ -63,3 +63,9 @@ A `found_jobs` row now comes from a followed board (`source_id`), the catalog (`
 - `cv_parse_metrics`: one row per approved CV-based profile: file type, whether the name, headline and dates were kept, skills drafted / kept / removed / added, roles typed in. No text.
 - `learning_signals`: `signal_type`, `normalized_label` (short, lower case), `raw_display_label`, `source_meta` (file_ext, host, provider, board, kind, edit_ratio only), `status` (new / approved / ignored, set only by admins in PR 2).
 - Both: own-row select for candidates, no direct writes; `record_learning` writes, `admin_learning_summary` reads totals; deleted with the account; kept 180 days.
+
+## Learning rules (migration 20261231200000_learning_rules.sql)
+- `parser_heading_aliases`: a CV heading (lower case) and the parser section it starts. `skill_dictionary_rules`: a skill to find (`add`) or a tag to stop taking from CV text (`suppress`).
+- Both hold short labels an admin approved, nothing about anyone: anyone may read active rows; nobody writes them directly. `is_active` turns a rule off without deleting it.
+- `admin_learning_queue` lists labels from 3 or more people (bin and deleting accounts left out, labels already reviewed left out); `admin_review_learning` approves or ignores one, making its rule; `admin_list_learning_rules` and `admin_set_learning_rule` list and turn rules off or on. All admin only, all logged to `admin_log`.
+- The CV reader reads the active rules each time it drafts a profile (`loadReaderRules`), with no cache, so a change applies to the next upload on every server.
