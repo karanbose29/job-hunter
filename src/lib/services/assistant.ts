@@ -6,6 +6,7 @@ import { nextSteps } from "@/lib/next-steps";
 import { openTasks } from "./crm";
 import { companyKey } from "@/lib/referrals";
 import { listColumns, type Board, type BoardCard } from "./applications";
+import { referralFacts } from "./referral-asks";
 import { isUuid, maybe, must, UserError, type Ctx } from "./types";
 
 /** At most this many companies on a watchlist (the database holds the same limit). */
@@ -70,11 +71,14 @@ async function remembered(ctx: Ctx, now: Date): Promise<Remembered[]> {
  */
 export async function loadSuggestions(ctx: Ctx, board: Board, profileVersionId: string | null, now = new Date()): Promise<Suggestion[]> {
   const cards = board.columns.filter((c) => ["preparing", "followup", "interviewing"].includes(c.column)).flatMap((c) => c.cards);
+  const active = board.columns.filter((c) => ["saved", "preparing", "applied", "followup", "interviewing"].includes(c.column)).flatMap((c) => c.cards);
   const watch = await listWatchlist(ctx);
-  const [apps, roles, memory] = await Promise.all([
+  const [apps, roles, memory, people] = await Promise.all([
     appFacts(ctx, cards), watchedRoles(ctx, profileVersionId, new Set(watch.map((w) => w.company_normalized)), now), remembered(ctx, now),
+    // Referral rows are a convenience on top: without them the rest still shows.
+    referralFacts(ctx, active, now).catch((e) => { console.error("[referral rows]", e instanceof Error ? e.message.slice(0, 200) : "unknown"); return { asks: [], checks: [] }; }),
   ]);
-  return suggestions(apps, roles, memory, now, todayInIndia(now));
+  return suggestions(apps, roles, memory, now, todayInIndia(now), people);
 }
 
 export type Choice = { key: string; status: "snoozed" | "dismissed" | "completed"; days?: number; reason?: string };

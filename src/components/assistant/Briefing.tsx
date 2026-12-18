@@ -2,7 +2,9 @@ import Link from "next/link";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ACTION_KEY, inShow, SHOW_LABEL, SHOWS, showCounts, urgentLine, type Shortcut, type Show, type Suggestion } from "@/lib/assistant";
 import type { NextStep } from "@/lib/next-steps";
-import { undoSuggestionAction } from "@/app/dashboard/actions";
+import { undoReferralAction, undoSuggestionAction } from "@/app/dashboard/actions";
+import type { AskProfile } from "@/lib/referrals";
+import { AskDone, AskPreview } from "./AskPreview";
 import type { RowDraft } from "@/lib/services/prep";
 import { DraftPreview } from "./DraftPreview";
 import { SuggestionControls } from "./SuggestionControls";
@@ -41,13 +43,20 @@ export function SummaryTiles({ tiles }: { tiles: Tile[] }) {
 }
 
 /** A flash from a snooze, dismissal or "done", with Undo when it can be taken back. */
-function Confirm({ ok, undo, back }: { ok: string; undo: string | null; back: string }) {
+function Confirm({ ok, undo, unask, back }: { ok: string; undo: string | null; unask: string | null; back: string }) {
   return (
     <div role="status" className="notice notice-ok flex flex-wrap items-center gap-x-3 gap-y-1 my-2">
       <span className="flex-1">{ok}</span>
       {undo && (
         <form action={undoSuggestionAction}>
           <input type="hidden" name="key" value={undo} />
+          <input type="hidden" name="back" value={back} />
+          <SubmitButton className="card-link !min-h-9 font-semibold">Undo</SubmitButton>
+        </form>
+      )}
+      {!undo && unask && (
+        <form action={undoReferralAction}>
+          <input type="hidden" name="token" value={unask} />
           <input type="hidden" name="back" value={back} />
           <SubmitButton className="card-link !min-h-9 font-semibold">Undo</SubmitButton>
         </form>
@@ -62,8 +71,12 @@ type Step = NextStep | Suggestion;
  * Needs your attention: every open suggestion and next step, most pressing first, with chips that
  * narrow it down. The chips are links, so the list works without script. One orange button: the top row's.
  */
-export function AttentionList({ steps, show, ok, undo, max, primary, drafts = {}, open = null }: {
+export function AttentionList({ steps, show, ok, undo, unask = null, max, primary, drafts = {}, open = null, askProfile = null }: {
   steps: Step[]; show: Show; ok: string | null; undo: string | null; max: number;
+  /** Undo for a referral row's button, already checked by the page. */
+  unask?: string | null;
+  /** What referral messages say about the candidate. */
+  askProfile?: AskProfile | null;
   /** A row whose draft starts open (from the "Draft a follow-up" shortcut). */
   open?: string | null;
   /** Message drafts for the rows that offer one, by suggestion key. */
@@ -85,7 +98,7 @@ export function AttentionList({ steps, show, ok, undo, max, primary, drafts = {}
           </Link>
         ))}
       </nav>
-      {ok && <Confirm ok={ok} undo={undoKey} back={back} />}
+      {ok && <Confirm ok={ok} undo={undoKey} unask={unask} back={back} />}
       {shown.length === 0 ? <p className="hint mt-2 mb-1">Nothing here. You are up to date.</p> : (
         <ul className="divide-y divide-[var(--line)]">
           {shown.slice(0, max).map((s, n) => {
@@ -101,9 +114,11 @@ export function AttentionList({ steps, show, ok, undo, max, primary, drafts = {}
                 <p className="hint text-sm break-words">{s.about}</p>
                 {reason && <p className="hint text-sm break-words">{reason}</p>}
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1.5">
-                  {draft && own && s.job ? <DraftPreview draft={draft} jobId={s.job.id} label={`${s.what}, ${s.about}`} primary={n === 0 && primary} open={open === s.id} /> : (
+                  {own && s.ask ? <AskPreview row={s.ask} rowId={s.id} profile={askProfile} label={`${s.what}, ${s.about}`} primary={n === 0 && primary} open={open === s.id} />
+                    : draft && own && s.job ? <DraftPreview draft={draft} jobId={s.job.id} label={`${s.what}, ${s.about}`} primary={n === 0 && primary} open={open === s.id} /> : (
                     <Link href={s.href} className={`btn ${n === 0 && primary ? "btn-primary" : ""}`}>{s.action}<span className="sr-only">: {s.what}, {s.about}</span></Link>
                   )}
+                  {own && s.ask && <AskDone row={s.ask} back={back} label={`${s.what}, ${s.about}`} />}
                   {own && <SuggestionControls s={s} back={back} />}
                 </div>
               </li>
