@@ -134,3 +134,9 @@
 - Sync now reads one company at once with the morning run's own record functions and `CRON_SECRET`; candidates get new matches at the next morning run. Refused while a check of that company is under way (unless it started over 5 minutes ago).
 - Failures are counted (`fail_streak`), never acted on: nothing pauses itself, so nothing disappears for candidates without the founder seeing it.
 - Candidates' own boards are shown by company with follower counts (and "Add to list"); Job Hunter's suggested feeds by name with follower counts; feeds and Google Alerts candidates added themselves only as totals, because a feed address can be personal. The privacy notice says what admins see.
+
+## Skills from a CV with no skills section (18 Dec 2026)
+- Many senior CVs have only Experience and Education. When no skills section is found, the draft takes the built-in skills its lines name (less the too-broad ones, as Build CV does) and says so; the candidate removes any that do not fit.
+- Word field marks (\x0E and similar) are dropped when a file is read, so they no longer become profile lines.
+- The Skills section offers "Find skills with AI" (prominent under 5 skills, "Suggest skills with AI" otherwise), on a draft and on an approved profile. It needs the same agreement as Improve CV, sends only the headline, experience lines and listed skills, and counts a quarter of a run (kind cv_improve, so no migration).
+- The reply is checked: a skill is added only when its words are in the candidate's own lines; anything else is only offered, first in the list with the AI's reason, and nothing is saved until the candidate saves.

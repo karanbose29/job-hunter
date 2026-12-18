@@ -51,6 +51,7 @@ export default async function PrivacyPage() {
             <li>We ask you before the first draft and keep the date you agreed and which company you agreed to. You can turn it off on the Settings page at any time; nothing is sent after that.</li>
             <li>Only when you ask for a draft, we send {ai.to} your approved profile facts, headline, years of experience and skills, the job&apos;s details, and any new screening questions. If you choose to adapt an earlier application, we also send its CV wording, its cover note, and that job&apos;s title and company. We do not add your name, email or phone number, but anything you wrote inside a fact is sent as it is. We do not send your CV file.</li>
             <li>If you ask us to improve your CV, we send {ai.to} your experience lines, your skills and the answers you type there, also without your name, email or phone number.</li>
+            <li>If you ask us to find skills for your profile, we send {ai.to} your headline, your experience lines and the skills you have listed, also without your name, email or phone number.</li>
             <li>If you use your free CV build, we send {ai.to} the work history, results, skills and target job you type, or the profile or CV text you paste or read from a file. We take out your name, email, phone number and links first. You see and can edit that text before you press Build.</li>
             <li>{ai.terms} {ai.where}</li>
             <li>
@@ -73,6 +74,7 @@ export default async function PrivacyPage() {
         <li>To prepare an application we send that provider your approved profile facts, headline, years of experience and skills, the job&apos;s details, and any new screening questions. If you choose to adapt an earlier application, we also send its CV wording, its cover note, and that job&apos;s title and company. We do not add your name, email or phone number, but anything you wrote inside a fact is sent as it is.</li>
         <li>To build your CV we send that provider the work history, results, skills and target job you type, or the profile or CV text you paste or read from a file, without your name, email, phone number and links.</li>
         <li>To improve your CV we send your experience lines, your skills and the answers you type there, also without your name, email or phone number.</li>
+        <li>To find skills we send your headline, your experience lines and the skills you have listed, also without your name, email or phone number.</li>
         <li>The provider handles what it receives under its own terms, and bills you for it. On Gemini&apos;s free tier, Google may use it to improve its products. OpenRouter passes it on to the company that runs the model you choose.</li>
         <li>When you remove a key, or delete your account, the stored key is deleted straight away. An encrypted copy may stay in Supabase&apos;s backups until they expire, so you can also cancel the key itself with the provider.</li>
       </ul>
@@ -123,7 +125,7 @@ export default async function PrivacyPage() {
       <ul className="list-disc pl-5 space-y-1">
         <li>We do not sell your data, or share it with employers, recruiters or our partners unless you ask us to for a particular job or offer.</li>
         <li>We do not show ads from advertising networks, and they cannot track you on Job Hunter.</li>
-        <li>We do not send your data to any AI provider unless you {hosted ? "agree to use Job Hunter's AI or connect your own key, and then" : "connect your own key and"} ask us to prepare an application or build or improve your CV. If you copy a request into your own AI app (such as ChatGPT, Claude or Gemini), that app&apos;s own terms and privacy settings apply to what you paste there.</li>
+        <li>We do not send your data to any AI provider unless you {hosted ? "agree to use Job Hunter's AI or connect your own key, and then" : "connect your own key and"} ask us to prepare an application, build or improve your CV, or find skills for it. If you copy a request into your own AI app (such as ChatGPT, Claude or Gemini), that app&apos;s own terms and privacy settings apply to what you paste there.</li>
         {recording ? (
           <li>We do not use advertising cookies. Apart from the cookies that keep you signed in, PostHog stores an identifier in your browser, as described above. If you pick the light or dark theme, that choice is saved in your browser only.</li>
         ) : (

@@ -191,7 +191,8 @@ export async function extractText(bytes, ext, limits) {
     } else {
       return { status: "failed", text: "", reason: "Unsupported file type" };
     }
-    text = text.replace(/\u0000/g, "").replace(/\r\n?/g, "\n").slice(0, limits.maxTextChars);
+    // Word page and section breaks become line breaks; other control characters, such as its field marks, are dropped.
+    text = text.replace(/\r\n?/g, "\n").replace(/[\v\f]/g, "\n").replace(/[\x00-\x08\x0E-\x1F\x7F]/g, "").slice(0, limits.maxTextChars);
     if (text.replace(/\s+/g, "").length < 40) return { status: "no_text", text: "" };
     return { status: "parsed", text };
   } catch (e) {

@@ -76,3 +76,28 @@ test("a candidate with no AI key agrees once, prepares a job and can turn it off
   await page.goto("/privacy#job-hunter-ai");
   await expect(page.getByRole("heading", { name: "If you use Job Hunter's AI" })).toBeVisible();
 });
+
+test("a profile with few skills offers to find more with the AI, and asks before anything is sent", async ({ page }) => {
+  const u = await newUser();
+  const client = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, opts);
+  const user_id = (await client.auth.signInWithPassword(u)).data.user!.id;
+  expect((await admin.from("profile_versions").insert({
+    user_id, version: 1, status: "approved", approved_at: new Date().toISOString(), preferences: { desired_roles: "Operations Head", locations: "Pune" },
+    data: { full_name: "Ravi Example", headline: "Operations Head", location: "Pune", skills: ["SAP"], facts: [{ id: "F1", kind: "achievement", text: "Ran vendor management for 12 warehouses" }] },
+  })).error).toBeNull();
+
+  await signIn(page, u);
+  await page.goto("/profile");
+  await page.getByRole("button", { name: "Edit skills" }).click();
+  const box = page.getByTestId("skills-ai");
+  await expect(box).toContainText("Only 1 skill so far.");
+  await expect(box).toContainText("without your name, email or phone number");
+  // Nothing is sent before the candidate agrees: "Not now" closes the question and calls nothing.
+  await box.getByRole("button", { name: "Find skills with AI" }).click();
+  const agree = page.getByRole("group", { name: "Agree to AI drafting" });
+  await expect(agree.getByRole("button", { name: "Agree and find skills" })).toBeVisible();
+  await expect(agree).toContainText("finding skills in your CV lines");
+  await agree.getByRole("button", { name: "Not now" }).click();
+  await expect(agree).toHaveCount(0);
+  expect((await client.from("accounts").select("hosted_ai_agreed_at").single()).data!.hosted_ai_agreed_at).toBeNull();
+});

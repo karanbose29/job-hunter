@@ -47,7 +47,15 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
   const { supabase, user } = await requireUser();
   const [{ draft, approved }, moreRoles] = await Promise.all([getProfileState({ supabase, userId: user.id }), approvedRoleTitles({ supabase })]);
 
+  const c = { supabase, userId: user.id };
+  // Who would find skills: the same AI as Improve CV, named as the page names it.
+  const aiFor = (engine: Awaited<ReturnType<typeof currentEngine>>, hosted: { agreed: boolean } | null) => engine && {
+    name: `${engine.kind === "hosted" ? "Job Hunter's AI" : "your own AI key"} (${engine.kind === "hosted" ? hostedCopy(engine).name : engineName(engine.provider, engine.model)})`,
+    hosted: engine.kind === "hosted", ask: !hosted?.agreed,
+  };
+
   if (draft) {
+    const [engine, hosted] = await Promise.all([currentEngine(c), hostedEnabled().then((on) => (on ? getHostedQuota(c) : null))]);
     return (
       <section className="profile-page" aria-label="Your profile">
         <Flash ok={sp.ok} err={sp.err} />
@@ -61,6 +69,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
           quietSave={saveDraftQuietAction}
           discardAction={discardDraftAction}
           replaceCv={<ReplaceCv on="draft" hasApproved={!!approved} />}
+          skillAi={aiFor(engine, hosted)}
         />
         </MoreRoles>
       </section>
@@ -69,7 +78,6 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
 
   if (approved) {
     const d = approved.data;
-    const c = { supabase, userId: user.id };
     const roles = rolesFor(approved.preferences, d);
     const [engine, postings, hosted, rules] = await Promise.all([currentEngine(c), matchedPostings(c), hostedEnabled().then((on) => (on ? getHostedQuota(c) : null)), listSortRules(c).catch(() => null)]);
     const of = (s: ReturnType<typeof sectionOf>) => d.facts.filter((f) => sectionOf(f.kind) === s);
@@ -80,12 +88,12 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
           <div className="min-w-0 grid gap-4 content-start">
           <ImproveCv
             keywords={missingKeywords(d, postings, `${roles} ${d.headline}`)} current={currentRole(d)} target={roles.slice(0, 200)}
-            ai={engine && { name: `${engine.kind === "hosted" ? "Job Hunter's AI" : "your own AI key"} (${engine.kind === "hosted" ? hostedCopy(engine).name : engineName(engine.provider, engine.model)})`, hosted: engine.kind === "hosted" }}
+            ai={aiFor(engine, hosted)}
             ask={!hosted?.agreed}
           />
           <MoreRoles titles={moreRoles}><LookingFor prefs={approved.preferences} findJobs={sourcesEnabled()} /></MoreRoles>
           {rules && <SortedLower rules={rules} />}
-          <SkillsSection skills={d.skills} lines={of("skills")} cvText={cvTextOf(d)} work={`${roles} ${d.headline}`} />
+          <SkillsSection skills={d.skills} lines={of("skills")} cvText={cvTextOf(d)} work={`${roles} ${d.headline}`} ai={aiFor(engine, hosted)} />
           <div className="profile-sheet min-w-0">
             <div className="py-5">
               <p className="hint m-0">

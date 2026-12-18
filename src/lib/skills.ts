@@ -81,3 +81,17 @@ export function skillsForWork(work: string, known: string[]): string[] {
     .slice(0, 3);
   return [...new Set((ranked.length ? ranked.map((x) => x.a) : SKILL_AREAS.slice(0, 1)).flatMap((a) => a.skills))];
 }
+
+// Tags that also name a department or an everyday activity: "made sales reports" does not say the
+// person sells. The profile page still suggests these, for the candidate to choose.
+export const TOO_BROAD = new Set(["Strategy", "Leadership", "Governance", "Transformation", "Partnerships", "Negotiation", "Coaching", "Mentoring", "Operations", "Procurement", "Sourcing", "Logistics",
+  "Manufacturing", "Automation", "Accounting", "Treasury", "Audit", "Compliance", "Sales", "Pricing", "Renewals", "Onboarding", "Marketing", "Training", "Documentation", "Statistics",
+  "Dashboards", "AI", "Networking", "Accessibility", "Branding", "Litigation", "Recruiting", "Payroll", "Illustrator"]);
+
+/** Fewer skills than this and the profile offers to look for more with the AI. */
+export const FEW_SKILLS = 5;
+
+/** Built-in tags a CV's text says the person has: those it mentions, less the ones too broad to take from a passing mention. */
+export function skillsFoundInCv(cvText: string): string[] {
+  return skillsInCv(cvText).filter((s) => !TOO_BROAD.has(s));
+}
