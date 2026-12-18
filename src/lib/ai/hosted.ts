@@ -19,6 +19,11 @@ export const HOSTED = {
   // Building a CV only rewords the candidate's own lines and each sentence is checked against them,
   // so it uses the least thinking this model has. It cannot be turned off completely.
   cvThinkingLevel: "MINIMAL",
+  // Claude, when chosen on /admin. On evals/cases.ts (18 Dec 2026) Haiku 5.5 had no problems the eval scores in 26
+  // drafts at medium and 2 in 13 at low, for about US$0.002 a package. A candidate's own key stays low.
+  claudeEffort: "medium",
+  // Building a CV only rewords, as above.
+  cvClaudeEffort: "low",
   maxTokens: 12_000,
   timeoutMs: 60_000,
 } as const;
