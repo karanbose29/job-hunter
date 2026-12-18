@@ -71,7 +71,8 @@ function failureFor(status: number, body: string): ByokFailure {
 }
 
 type Built = { url: string; init: RequestInit };
-type Prompt = { systemPrompt: string; userPrompt: string; jsonSchema?: Record<string, unknown>; maxTokens: number; json: boolean; thinkingLevel?: string; noThinking?: boolean };
+export type ClaudeEffort = "low" | "medium" | "high";
+type Prompt = { systemPrompt: string; userPrompt: string; jsonSchema?: Record<string, unknown>; maxTokens: number; json: boolean; thinkingLevel?: string; noThinking?: boolean; effort?: ClaudeEffort };
 
 /** Only Flash-Lite models take a thinking budget of 0; others refuse it or think anyway. */
 const canSkipThinking = (provider: Provider, model: string) => provider === "gemini" && /flash-lite/.test(model);
@@ -139,7 +140,8 @@ export function buildRequest(provider: Provider, model: string, apiKey: string, 
             system: p.json ? `${p.systemPrompt}\n\nReply with only one JSON object and no other text.` : p.systemPrompt,
             messages: [{ role: "user", content: p.userPrompt }],
             output_config: {
-              effort: "low",
+              // Low unless asked: a candidate's own key is billed to them. Job Hunter's AI asks for more.
+              effort: p.effort ?? "low",
               ...(p.json && p.jsonSchema ? { format: { type: "json_schema", schema: p.jsonSchema } } : {}),
             },
           }),
@@ -281,6 +283,8 @@ type CompletionInput = {
   thinkingLevel?: string;
   /** Ask Gemini Flash-Lite not to think, as thinking is billed as output. Ignored by other models. */
   noThinking?: boolean;
+  /** Claude only: how much the model reasons first. Low when not set. */
+  effort?: ClaudeEffort;
 };
 
 /**
@@ -298,7 +302,7 @@ export async function runByokCompletion(input: CompletionInput & { userId: strin
  * claim names). The caller claims the run first: that is what limits spending, and checks consent.
  */
 export async function runHostedCompletion(
-  input: Pick<CompletionInput, "systemPrompt" | "userPrompt" | "maxTokens" | "thinkingLevel" | "noThinking"> & { engine?: HostedEngine; meter?: Meter },
+  input: Pick<CompletionInput, "systemPrompt" | "userPrompt" | "maxTokens" | "thinkingLevel" | "noThinking" | "effort"> & { engine?: HostedEngine; meter?: Meter },
   deps: Pick<ByokDeps, "fetcher"> & { record?: typeof recordHostedCall } = {},
 ): Promise<ByokCompletion> {
   const engine = input.engine ?? await hostedEngine();
@@ -316,6 +320,8 @@ export async function runHostedCompletion(
     // Thinking levels are Gemini's; other providers use their own defaults.
     thinkingLevel: gemini && !input.noThinking ? input.thinkingLevel ?? HOSTED.thinkingLevel : undefined,
     noThinking: input.noThinking,
+    // Claude: medium unless the caller asks for less. Rewording lines (noThinking) needs the least.
+    effort: engine.provider === "anthropic" ? input.effort ?? (input.noThinking ? "low" : HOSTED.claudeEffort) : undefined,
     maxTokens: input.maxTokens ?? HOSTED.maxTokens, timeoutMs: HOSTED.timeoutMs,
   }, engine.model, key, deps);
   } catch (e) {
@@ -329,7 +335,7 @@ export async function runHostedCompletion(
 async function complete(input: CompletionInput, model: string, apiKey: string, deps: ByokDeps): Promise<ByokCompletion> {
   const ask = (noThinking: boolean) => sendWithRetry(input.provider, buildRequest(input.provider, model, apiKey, {
     systemPrompt: input.systemPrompt, userPrompt: input.userPrompt, jsonSchema: input.jsonSchema,
-    maxTokens: input.maxTokens ?? 8000, json: true, thinkingLevel: input.thinkingLevel, noThinking,
+    maxTokens: input.maxTokens ?? 8000, json: true, thinkingLevel: input.thinkingLevel, noThinking, effort: input.effort,
   }), apiKey, input.timeoutMs ?? 25_000, deps.fetcher ?? fetch);
   const noThinking = !!input.noThinking && canSkipThinking(input.provider, model);
   const reply = await ask(noThinking).catch((e) => {

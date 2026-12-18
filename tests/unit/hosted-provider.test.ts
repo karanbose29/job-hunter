@@ -78,6 +78,24 @@ describe("calling the chosen provider", () => {
     expect(String(init!.body)).not.toContain("thinking");
     expect(JSON.parse(String(init!.body)).model).toBe("claude-haiku-5-5");
   });
+  it("asks Claude for medium effort on applications, and low for rewording lines", async () => {
+    vi.stubEnv("HOSTED_AI_ENABLED", "1");
+    vi.stubEnv("HOSTED_ANTHROPIC_API_KEY", "synthetic-anthropic-key-123456");
+    const fetcher = vi.fn<typeof fetch>(async () => ok({ model: "claude-haiku-5-5", content: [{ type: "text", text: REPLY }] }));
+    const engine = { provider: "anthropic", model: "claude-haiku-5-5" } as const;
+    await runHostedCompletion({ systemPrompt: "S", userPrompt: "U", engine }, { fetcher });
+    await runHostedCompletion({ systemPrompt: "S", userPrompt: "U", engine, noThinking: true }, { fetcher });
+    await runHostedCompletion({ systemPrompt: "S", userPrompt: "U", engine, effort: "low" }, { fetcher });
+    const efforts = fetcher.mock.calls.map(([, init]) => JSON.parse(String(init!.body)).output_config.effort);
+    expect(efforts).toEqual(["medium", "low", "low"]);
+  });
+  it("sends no Claude effort to Gemini", async () => {
+    vi.stubEnv("HOSTED_AI_ENABLED", "1");
+    vi.stubEnv("HOSTED_GEMINI_API_KEY", "synthetic-gemini-key-123456");
+    const fetcher = vi.fn<typeof fetch>(async () => ok({ candidates: [{ content: { parts: [{ text: REPLY }] } }] }));
+    await runHostedCompletion({ systemPrompt: "S", userPrompt: "U", engine: HOSTED_DEFAULT, effort: "high" }, { fetcher });
+    expect(String(fetcher.mock.calls[0][1]!.body)).not.toContain("effort");
+  });
   it("refuses a provider whose key is not set, even when another key is", async () => {
     vi.stubEnv("HOSTED_AI_ENABLED", "1");
     vi.stubEnv("HOSTED_GEMINI_API_KEY", "synthetic-gemini-key-123456");

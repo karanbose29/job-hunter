@@ -80,7 +80,7 @@ describe("the one free build", () => {
     expect(await buildCv(ctx, { intake: guided }, deps)).toMatchObject({ status: "built", by: "hosted" });
     expect(a.free_cv_builds_used).toBe(1);
     expect(deps.complete).not.toHaveBeenCalled();
-    expect(deps.completeHosted).toHaveBeenCalledWith(expect.objectContaining({ thinkingLevel: "MINIMAL" }));
+    expect(deps.completeHosted).toHaveBeenCalledWith(expect.objectContaining({ thinkingLevel: "MINIMAL", effort: "low" }));
     expect(a.drafts).toHaveLength(1);
     expect(a.drafts[0]).toMatchObject({ p_data: { full_name: "Asha Example", headline: "Product Manager" }, p_preferences: { desired_roles: "Senior product manager, fintech" }, p_source_cv_id: null });
   });
