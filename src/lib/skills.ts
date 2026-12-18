@@ -66,9 +66,20 @@ export const AMBIGUOUS_SKILLS = new Set(["R", "Go", "Excel", "Swift", "Spark", "
 /** The words of a profile to look for skills in. */
 export const cvTextOf = (p: { headline: string; facts: { text: string }[] }) => [p.headline, ...p.facts.map((f) => f.text)].join("\n");
 
-/** Built-in tags the candidate's own CV text mentions and their list does not have yet. */
-export function skillsInCv(cvText: string): string[] {
-  return skillsIn(cvText, BUILT_IN_SKILLS.filter((s) => !AMBIGUOUS_SKILLS.has(s)));
+/**
+ * Skills an admin approved from learning signals (/admin, Learning): ones to look for as well as the
+ * built-in tags, and tags to stop taking from CV text. Read from the database on the server; empty
+ * when there are none, so everything works as before.
+ */
+export type SkillRules = { add: string[]; suppress: string[] };
+export const NO_SKILL_RULES: SkillRules = { add: [], suppress: [] };
+const suppressed = (rules: SkillRules) => new Set(rules.suppress.map((s) => s.trim().toLowerCase()));
+
+/** Built-in tags (and approved ones) the candidate's own CV text mentions, less any suppressed. */
+export function skillsInCv(cvText: string, rules: SkillRules = NO_SKILL_RULES): string[] {
+  const off = suppressed(rules);
+  const extra = rules.add.filter((s) => !BUILT_IN_SKILLS.some((b) => b.toLowerCase() === s.toLowerCase()));
+  return skillsIn(cvText, [...BUILT_IN_SKILLS.filter((s) => !AMBIGUOUS_SKILLS.has(s)), ...extra]).filter((s) => !off.has(s.toLowerCase()));
 }
 
 /** Built-in tags for the kind of work the candidate does or wants, closest area first. */
@@ -92,6 +103,12 @@ export const TOO_BROAD = new Set(["Strategy", "Leadership", "Governance", "Trans
 export const FEW_SKILLS = 5;
 
 /** Built-in tags a CV's text says the person has: those it mentions, less the ones too broad to take from a passing mention. */
-export function skillsFoundInCv(cvText: string): string[] {
-  return skillsInCv(cvText).filter((s) => !TOO_BROAD.has(s));
+export function skillsFoundInCv(cvText: string, rules: SkillRules = NO_SKILL_RULES): string[] {
+  return skillsInCv(cvText, rules).filter((s) => !TOO_BROAD.has(s));
 }
+
+/** Leave out skills an admin suppressed: tags candidates keep removing. */
+export const withoutSuppressed = (skills: string[], rules: SkillRules = NO_SKILL_RULES) => {
+  const off = suppressed(rules);
+  return skills.filter((s) => !off.has(s.trim().toLowerCase()));
+};

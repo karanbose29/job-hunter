@@ -16,6 +16,7 @@ export type AdminReads = {
   invites?: { error: unknown };
   sources?: { error: unknown };
   learning?: { error: unknown };
+  learningRules?: { error: unknown };
 };
 
 export function missingDbChanges(r: AdminReads): string[] {
@@ -34,5 +35,6 @@ export function missingDbChanges(r: AdminReads): string[] {
   if (r.invites?.error) out.push("invites and group links (beta invites)");
   if (r.sources?.error) out.push("job sources (admin sources)");
   if (r.learning?.error) out.push("CV reader accuracy and learning signals (learning signals)");
+  if (r.learningRules?.error) out.push("the learning review queue and rules (learning rules)");
   return out;
 }

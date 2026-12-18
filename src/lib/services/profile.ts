@@ -5,6 +5,7 @@ import { emptyProfile, preferencesSchema, profileDataSchema, type Preferences, t
 import { trackEvent } from "@/lib/analytics-server";
 import { listCvFiles } from "./account";
 import { recordCvCorrection } from "./learning";
+import { loadReaderRules } from "./learning-rules";
 import { maybe, must, UserError, type Ctx } from "./types";
 
 export type ProfileVersion = {
@@ -146,7 +147,8 @@ export async function uploadCv(ctx: Ctx, file: File): Promise<UploadOutcome> {
   const current = await getProfileState(ctx);
   const prefs = current.approved?.preferences ?? preferencesSchema.parse({});
   if (cv.text !== null) {
-    const draft = draftProfileFromText(cv.text);
+    // With the rules an admin approved from learning signals, so a new one applies to this upload.
+    const draft = draftProfileFromText(cv.text, new Date(), await loadReaderRules(ctx.supabase));
     await writeDraft(ctx, draft.data, prefillFromCv(prefs, draft.data), draft.warnings, cv.id);
     return { status: "parsed", message: "We read your CV and drafted a profile. Check every field before approving." };
   }

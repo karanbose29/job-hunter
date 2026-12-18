@@ -1,10 +1,11 @@
 import "server-only";
-import { CV_FORMATS, draftProfileFromText, unplacedHeadings } from "@/lib/cv/parse";
+import { CV_FORMATS, draftProfileFromText, NO_RULES, unplacedHeadings, type ReaderRules } from "@/lib/cv/parse";
 import { profileDataSchema, type ProfileData } from "@/lib/profile";
 import { groupExperience } from "@/lib/profile-display";
 import { isBuiltIn } from "@/lib/skills";
 import { parseBoardInput } from "@/lib/sources/boards";
 import { isUnnamed } from "@/lib/unnamed";
+import { loadReaderRules } from "./learning-rules";
 import type { Ctx } from "./types";
 
 /**
@@ -44,7 +45,7 @@ export const fileExtOf = (mime: string | null | undefined) => (mime && mime in C
  * worth reviewing. `cvText` is used only to find headings the reader could not place; only those
  * short headings leave this function.
  */
-export function cvCorrection(drafted: ProfileData, approved: ProfileData, cvText: string, fileExt: string): { metrics: CvMetrics; signals: Signal[] } {
+export function cvCorrection(drafted: ProfileData, approved: ProfileData, cvText: string, fileExt: string, rules: ReaderRules = NO_RULES): { metrics: CvMetrics; signals: Signal[] } {
   const roles = (d: ProfileData) => groupExperience(d.facts).flatMap((g) => (g.role ? [g.role] : []));
   const draftedRoles = roles(drafted);
   const approvedRoles = roles(approved);
@@ -76,7 +77,7 @@ export function cvCorrection(drafted: ProfileData, approved: ProfileData, cvText
     return s ? [{ type, label: s.toLowerCase(), display: s, meta: { file_ext: fileExt, ...meta } }] : [];
   };
   const signals = [
-    ...unplacedHeadings(cvText, skip).flatMap((h) => signal("cv_heading_unmatched", h)),
+    ...unplacedHeadings(cvText, skip, rules).flatMap((h) => signal("cv_heading_unmatched", h)),
     // Skills on our list are learned already; others are worth adding to it.
     ...added.filter((s) => !isBuiltIn(s)).slice(0, 20).flatMap((s) => signal("cv_skill_added", s)),
     ...removed.slice(0, 20).flatMap((s) => signal("cv_skill_removed", s)),
@@ -142,7 +143,8 @@ export async function recordCvCorrection(ctx: Ctx, cvId: string, approvedData: u
     const text = cv.data?.extracted_text as string | null | undefined;
     if (cv.error || !text) return;
     const approved = profileDataSchema.parse(approvedData);
-    const { metrics, signals } = cvCorrection(draftProfileFromText(text).data, approved, text, fileExtOf(cv.data?.mime_type as string | null));
+    const rules = await loadReaderRules(ctx.supabase);
+    const { metrics, signals } = cvCorrection(draftProfileFromText(text, new Date(), rules).data, approved, text, fileExtOf(cv.data?.mime_type as string | null), rules);
     await recordLearning(ctx, metrics, signals);
   } catch (e) {
     console.error("[learning not recorded]", e instanceof Error ? e.message.slice(0, 200) : "unknown");
