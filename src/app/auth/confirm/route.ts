@@ -2,9 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { PROVIDERS, isProvider } from "@/lib/auth-providers";
-import { JOIN_COOKIE, readJoinCookie } from "@/lib/beta";
-import { INVITE_COOKIE, normaliseInviteCode } from "@/lib/invites";
-import { trackEvent } from "@/lib/analytics-server";
+import { afterProviderSignIn } from "@/lib/auth/after-provider";
 
 // Landing page for the links in Supabase's emails (sign-up confirmation and password reset),
 // and the return from Google or LinkedIn sign-in (`via=<provider>`, with a PKCE `code`).
@@ -35,25 +33,11 @@ export async function GET(request: NextRequest) {
   if (ok) {
     const response = NextResponse.redirect(here(request, isReset ? "/reset-password" : "/profile"));
     if (!isReset) {
-      // An account made in the last hour is a sign-up; an older one is just signing in again.
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user && Date.now() - new Date(user.created_at).getTime() < 60 * 60 * 1000) {
-        await trackEvent({ supabase, userId: user.id }, "signup_completed", { via: isProvider(params.get("via")) ? String(params.get("via")) : "email" });
-      }
-    }
-    // A beta /join link's group reaches Google and LinkedIn accounts here (email sign-ups carried it
-    // already). Kept only on an account made in the last day; the cookie has done its job either way.
-    const source = readJoinCookie(request.cookies.get(JOIN_COOKIE)?.value);
-    if (source) {
-      await supabase.rpc("claim_join_source", { p_source: source });
-      response.cookies.delete(JOIN_COOKIE);
-    }
-    // The same for a beta invite: its bonus, once, for an account made in the last day (email
-    // sign-ups used it already, so this changes nothing for them).
-    const invite = normaliseInviteCode(request.cookies.get(INVITE_COOKIE)?.value);
-    if (invite) {
-      await supabase.rpc("redeem_invite", { p_code: invite });
-      response.cookies.delete(INVITE_COOKIE);
+      const via = isProvider(params.get("via")) ? String(params.get("via")) : "email";
+      await afterProviderSignIn(supabase, {
+        get: (name) => request.cookies.get(name)?.value,
+        delete: (name) => response.cookies.delete(name),
+      }, via);
     }
     return response;
   }
