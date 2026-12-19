@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterSignIn, isPlace, isUnnamed, nameLater, readShared, UNNAMED_COMPANY } from "@/lib/share";
+import { afterSignIn, isPlace, isUnnamed, nameLater, readShared, shareKind, UNNAMED_COMPANY } from "@/lib/share";
 
 // Synthetic share wordings in the shapes apps commonly use; no real postings.
 describe("Share to Job Hunter: reading what was shared", () => {
@@ -113,5 +113,46 @@ describe("LinkedIn's 'at Company — City | LinkedIn Jobs' title, and saving a b
     expect(nameLater("https://careers.example.com/roles/abc")).toEqual({ title: "Job from careers.example.com", company: UNNAMED_COMPANY });
     expect(nameLater("not a link")).toBeNull();
     expect(isUnnamed(UNNAMED_COMPANY)).toBe(true);
+  });
+});
+
+describe("Naukri and iimjobs links, read from the link's own words (invented jobs, real link shapes)", () => {
+  const naukri = (slug: string) => `https://www.naukri.com/job-listings-${slug}?utmcampaign=androidjd&utmsource=share&src=sharedjd`;
+  it("splits a Naukri link into title, company and city", () => {
+    expect(readShared({ url: naukri("group-chief-executive-officer-lotus-hr-services-mumbai-all-areas-15-to-24-years-161226000001") }))
+      .toMatchObject({ title: "Group Chief Executive Officer", company: "Lotus HR Services", location: "Mumbai" });
+    expect(readShared({ url: naukri("chief-information-officer-kestrel-consulting-services-hyderabad-20-to-30-years-111226000002") }))
+      .toMatchObject({ title: "Chief Information Officer", company: "Kestrel Consulting Services", location: "Hyderabad" });
+    // A country before the city belongs to the company's name.
+    expect(readShared({ url: naukri("managing-director-md-banyan-careers-india-bengaluru-23-to-30-years-181126000003") }))
+      .toMatchObject({ title: "Managing Director MD", company: "Banyan Careers India", location: "Bengaluru" });
+    expect(readShared({ url: naukri("director-md-peacock-hr-technologies-bengaluru-20-to-30-years-201126000004") }))
+      .toMatchObject({ title: "Director MD", company: "Peacock HR Technologies", location: "Bengaluru" });
+    // Two-word cities and several cities.
+    expect(readShared({ url: naukri("senior-product-manager-saffron-pay-navi-mumbai-pune-5-to-8-years-101226000005") }))
+      .toMatchObject({ title: "Senior Product Manager", company: "Saffron Pay", location: "Navi Mumbai, Pune" });
+  });
+
+  it("keeps the whole title when no role word can be found, and takes nothing from other Naukri pages", () => {
+    expect(readShared({ url: naukri("operations-excellence-bengaluru-3-to-6-years-101226000006") })).toMatchObject({ title: "Operations Excellence", company: "", location: "Bengaluru" });
+    expect(readShared({ url: "https://www.naukri.com/mnjuser/inbox" })).toMatchObject({ title: "", notAJob: "Naukri" });
+  });
+
+  it("takes only the title from an iimjobs link, without the years asked for", () => {
+    expect(readShared({ url: "https://www.iimjobs.com/j/vice-president-fund-origination-aif-15-20-yrs-1753000" }))
+      .toMatchObject({ title: "Vice President Fund Origination AIF", company: "", location: "" });
+    expect(readShared({ url: "https://www.iimjobs.com/j/business-development-role-sme-ipo-banking-finance-1753001" }))
+      .toMatchObject({ title: "Business Development Role SME IPO Banking Finance", company: "" });
+  });
+
+  it("still finds nothing in LinkedIn's bare app links", () => {
+    expect(readShared({ url: "https://www.linkedin.com/jobs/view/4477000001/" })).toMatchObject({ title: "", company: "", location: "" });
+  });
+
+  it("counts shares by site and how much was filled, never the words", () => {
+    expect(shareKind(readShared({ url: naukri("chief-information-officer-kestrel-consulting-services-hyderabad-20-to-30-years-111226000002") }))).toEqual({ site: "naukri", filled: "both" });
+    expect(shareKind(readShared({ url: "https://www.iimjobs.com/j/vice-president-fund-origination-aif-15-20-yrs-1753000" }))).toEqual({ site: "iimjobs", filled: "title" });
+    expect(shareKind(readShared({ url: "https://www.linkedin.com/jobs/view/4477000001/" }))).toEqual({ site: "linkedin", filled: "none" });
+    expect(shareKind(readShared({ url: "https://www.linkedin.com/feed/" }))).toEqual({ site: "linkedin", filled: "not_a_job" });
   });
 });

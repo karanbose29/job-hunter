@@ -19,6 +19,14 @@ const NAMED: Named[] = [
 const RAW = ALL.flatMap((c) => c.cities.flatMap((x) => x.places.flatMap((p) => (p.raw ? [{ re: p.raw, id: p.id, country: c.name }] : []))));
 const COUNTRY_NAMES = ALL.flatMap((c) => [c.name, ...c.also].map((n) => ({ text: flat(n), country: c.name })));
 
+/** Whether these words are exactly one known place's name ("navi mumbai", "delhi ncr"), and whether a country's. */
+export function placeName(s: string): "city" | "country" | null {
+  const f = flat(s);
+  if (f.trim() === "") return null;
+  if (NAMED.some((n) => n.text === f)) return "city";
+  return COUNTRY_NAMES.some((n) => n.text === f) ? "country" : null;
+}
+
 const US_STATES = "alabama alaska arizona arkansas california colorado connecticut delaware florida georgia hawaii idaho illinois indiana iowa kansas kentucky louisiana maine maryland massachusetts michigan minnesota mississippi missouri montana nebraska nevada ohio oklahoma oregon pennsylvania tennessee texas utah vermont virginia washington wisconsin wyoming".split(" ");
 const INDIA_STATES = ["karnataka", "maharashtra", "haryana", "uttar pradesh", "tamil nadu", "telangana", "gujarat", "west bengal", "kerala", "rajasthan", "punjab", "andhra pradesh", "madhya pradesh", "bihar", "odisha", "goa", "assam", "jharkhand", "uttarakhand"];
 /** Cities left off the list that still place a job in India, for "Anywhere in India". */

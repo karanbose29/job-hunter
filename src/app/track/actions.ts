@@ -1,6 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { nameLater } from "@/lib/share";
+import { nameLater, UNNAMED_COMPANY } from "@/lib/share";
+import { trackEvent } from "@/lib/analytics-server";
 import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
 import {
@@ -26,11 +27,16 @@ export async function addJobAction(formData: FormData) {
   await runAction("/jobs/new", "Job saved to your board.", async () => {
     // A job shared as a bare link may be saved before it is named; it gets a stand-in title and company.
     const later = !get("title").trim() && !get("company").trim() ? nameLater(get("source_url")) : null;
+    // A title read from a link that has no company (iimjobs) may be saved and the company added later.
+    const unnamed = !later && get("title").trim() && !get("company").trim() && get("source_url").trim() ? UNNAMED_COMPANY : null;
     const { job } = await addJob(c, {
-      title: later?.title ?? get("title"), company: later?.company ?? get("company"), location: get("location"), source_url: get("source_url"),
+      title: later?.title ?? get("title"), company: later?.company ?? unnamed ?? get("company"), location: get("location"), source_url: get("source_url"),
       compensation: get("compensation"), description: get("description"),
     }, get("request_id"));
     jobId = job.id;
+    // From the share page: which site, and how much was filled in for the candidate (never the words).
+    const from = get("from_share").match(/^(linkedin|naukri|iimjobs|other|none):(both|title|none|not_a_job)$/);
+    if (from) await trackEvent(c, "share_saved", { site: from[1], filled: from[2], named: !later && !unnamed });
   }, undefined, () => `/jobs/${jobId}`);
 }
 

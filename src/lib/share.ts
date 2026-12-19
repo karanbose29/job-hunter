@@ -12,7 +12,7 @@ export type Shared = {
 /** Text longer than this, shared with a title, is the posting itself (selected on the page), not a line naming the job. */
 const DESCRIPTION_FROM = 300;
 
-import { wantedPlaces } from "@/lib/fit/places";
+import { placeName, wantedPlaces } from "@/lib/fit/places";
 import { UNNAMED_COMPANY } from "@/lib/unnamed";
 export { UNNAMED_COMPANY, isUnnamed } from "@/lib/unnamed";
 
@@ -118,22 +118,72 @@ export function readShared(p: { title?: string; text?: string; url?: string; com
 
 const SMALL = new Set(["a", "an", "and", "at", "for", "in", "of", "on", "or", "the", "to", "with"]);
 const words = (slug: string) => slug.split("-").filter(Boolean).map((w, i) =>
-  /^(?:[ivx]+|ii|iii|sde|vp|ux|ui|ai|ml|qa|hr|it|b2b|b2c|saas|api|sql|cto|cfo|ceo|coo|cmo|cpo)$/i.test(w) ? w.toUpperCase()
+  /^(?:[ivx]+|ii|iii|sde|vp|avp|svp|evp|ux|ui|ai|ml|qa|hr|it|b2b|b2c|saas|api|sql|cto|cfo|ceo|coo|cmo|cpo|cio|cxo|md|gm|ca|aif|ipo|sme|ncr|bfsi|fmcg|erp|sap|seo)$/i.test(w) ? w.toUpperCase()
   : i > 0 && SMALL.has(w.toLowerCase()) ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 
+/** The last word of a job title: what the person is, as against the company's name after it. */
+const ROLE_END = /^(?:officer|director|md|ceo|cfo|coo|cto|cio|cmo|cpo|cxo|president|vp|avp|svp|evp|head|lead|manager|gm|engineer|developer|architect|analyst|scientist|designer|consultant|specialist|executive|associate|assistant|coordinator|administrator|accountant|auditor|advisor|adviser|partner|principal|chairman|chairperson|founder|cofounder|owner|controller|strategist|writer|editor|recruiter|officer|representative|agent|trainer|teacher|professor|lecturer|nurse|doctor|pharmacist|technician|operator|supervisor|intern|trainee|fresher|sde|tester|qa|programmer|marketer|planner|buyer|secretary|clerk|counsellor|counselor|therapist|attorney|lawyer|advocate|ca|cs)$/i;
+const NO_LINK = { title: "", company: "", location: "" };
+
+/** Places at the end of a run of slug words, read right to left: "bengaluru", "mumbai all areas", "delhi ncr". */
+function placesAtEnd(ws: string[]): { rest: string[]; location: string } {
+  const found: string[] = [];
+  let end = ws.length;
+  outer: while (end > 0) {
+    if (ws.slice(Math.max(0, end - 2), end).join(" ") === "all areas") { end -= 2; continue; }
+    for (const n of [3, 2, 1]) {
+      if (end - n < 1) continue;
+      const phrase = ws.slice(end - n, end).join(" ");
+      const kind = placeName(phrase);
+      if (!kind) continue;
+      // A country before a city ends a company's name ("Flexi Careers India"), unless it is the only place.
+      if (kind === "country" && found.length) continue;
+      found.unshift(words(ws.slice(end - n, end).join("-"))); end -= n; continue outer;
+    }
+    break;
+  }
+  return { rest: ws.slice(0, end), location: found.join(", ") };
+}
+
 /**
- * Title and company from a LinkedIn job link of the form /jobs/view/senior-product-manager-at-acme-pay-4123456789,
- * read from the address itself; the page is never opened. Blank for a link with only a number.
+ * Title, company and city from a job link's own words, for the sites that put them there; the page
+ * is never opened. Blank when the link has only a number (LinkedIn's app) or is from another site.
+ * - LinkedIn (browser): /jobs/view/senior-product-manager-at-acme-pay-4123456789
+ * - Naukri: /job-listings-{title}-{company}-{city}-{years}-to-{years}-years-{id}. Where the title ends
+ *   is a best guess: at its last role word ("Officer", "Director", "MD").
+ * - iimjobs: /j/{title, sometimes with the company first}-{id}. Only the title is taken.
  */
-export function fromLink(url: string): { title: string; company: string } {
+export function fromLink(url: string): { title: string; company: string; location: string } {
   let u: URL;
-  try { u = new URL(url); } catch { return { title: "", company: "" }; }
+  try { u = new URL(url); } catch { return NO_LINK; }
   const host = u.hostname.replace(/^www\./, "");
-  if (!(host === "linkedin.com" || host.endsWith(".linkedin.com"))) return { title: "", company: "" };
-  const m = decodeURIComponent(u.pathname).match(/^\/jobs\/view\/([a-z0-9-]+?)-\d{6,}\/?$/i);
-  const at = m ? m[1].lastIndexOf("-at-") : -1;
-  if (!m || at <= 0) return { title: "", company: "" };
-  return { title: words(m[1].slice(0, at)).slice(0, 300), company: words(m[1].slice(at + 4)).slice(0, 300) };
+  let path: string;
+  try { path = decodeURIComponent(u.pathname).toLowerCase(); } catch { return NO_LINK; }
+  const cut = (s: string) => s.slice(0, 300);
+  if (host === "linkedin.com" || host.endsWith(".linkedin.com")) {
+    const m = path.match(/^\/jobs\/view\/([a-z0-9-]+?)-\d{6,}\/?$/);
+    const at = m ? m[1].lastIndexOf("-at-") : -1;
+    if (!m || at <= 0) return NO_LINK;
+    return { title: cut(words(m[1].slice(0, at))), company: cut(words(m[1].slice(at + 4))), location: "" };
+  }
+  if (host === "naukri.com" || host.endsWith(".naukri.com")) {
+    const m = path.match(/^\/job-listings-([a-z0-9-]+?)-(\d{1,2})-to-(\d{1,2})-years?-\d{6,}\/?$/) ?? path.match(/^\/job-listings-([a-z0-9-]+?)-\d{6,}\/?$/);
+    if (!m) return NO_LINK;
+    const { rest, location } = placesAtEnd(m[1].split("-").filter(Boolean));
+    // The title ends at its last role word with a company still after it.
+    let end = -1;
+    for (let i = 0; i < rest.length - 1; i++) if (ROLE_END.test(rest[i])) end = i;
+    if (end < 0) return { title: cut(words(rest.join("-"))), company: "", location: cut(location) };
+    return { title: cut(words(rest.slice(0, end + 1).join("-"))), company: cut(words(rest.slice(end + 1).join("-"))), location: cut(location) };
+  }
+  if (host === "iimjobs.com" || host.endsWith(".iimjobs.com")) {
+    const m = path.match(/^\/j\/([a-z0-9-]+?)-\d{5,}\/?$/);
+    if (!m) return NO_LINK;
+    // "15-20-yrs" is the experience asked for, not part of the title.
+    const slug = m[1].replace(/-\d{1,2}-\d{1,2}-yrs?\b/g, "").replace(/-\d{1,2}-yrs?\b/g, "");
+    return { title: cut(words(slug)), company: "", location: "" };
+  }
+  return NO_LINK;
 }
 
 /**
@@ -174,4 +224,13 @@ export function afterSignIn(next: unknown): string | null {
   if (typeof next !== "string" || next.length > 6000) return null;
   // The path must be exactly /share; whatever follows "?" cannot change where this goes.
   return /^\/share(?:\?[^\r\n]*)?$/.test(next) ? next : null;
+}
+
+/** For counting shares, by site and by how much was filled in for the candidate; never the words. */
+export function shareKind(s: Shared): { site: string; filled: string } {
+  let host = "";
+  try { host = new URL(s.source_url).hostname.replace(/^www\./, ""); } catch { /* no link */ }
+  const site = /(^|\.)linkedin\.com$/.test(host) ? "linkedin" : /(^|\.)naukri\.com$/.test(host) ? "naukri" : /(^|\.)iimjobs\.com$/.test(host) ? "iimjobs" : host ? "other" : "none";
+  const filled = s.notAJob ? "not_a_job" : s.title && s.company ? "both" : s.title ? "title" : "none";
+  return { site, filled };
 }
