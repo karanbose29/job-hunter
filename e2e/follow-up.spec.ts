@@ -24,7 +24,7 @@ test("candidates drag a card into Follow up, pick its date, and see every date t
   await signIn(page, u);
   await page.goto("/track");
   const card = () => page.getByRole("article", { name: "Head of Growth" });
-  await expect(col(page, "Follow up")).toContainText("You can also drag a card here.");
+  await expect(col(page, "Follow up")).toContainText("To move one here now, drag it, or choose Follow up in its menu.");
 
   // Drag from Saved into Follow up: it is applied, and due today. Undo puts it back.
   await card().dragTo(col(page, "Follow up"));
