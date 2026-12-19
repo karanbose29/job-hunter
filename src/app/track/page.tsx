@@ -19,7 +19,7 @@ const EMPTY: Record<Column, string> = {
   saved: "No saved jobs.",
   preparing: "Nothing in progress.",
   applied: "No applications waiting.",
-  followup: "Nothing to chase yet. Cards arrive here 7 days after you apply, or on the date you choose. You can also drag a card here.",
+  followup: "Nothing to chase yet. Cards arrive here 7 days after you apply, or on the date you choose. To move one here now, drag it, or choose Follow up in its menu.",
   interviewing: "No interviews yet.",
   offer: "No offers yet.",
   on_hold: "No one has gone quiet.",
