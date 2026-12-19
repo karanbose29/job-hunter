@@ -34,11 +34,21 @@ export type AlertSite = (typeof ALERT_SITES)[number]["id"];
 
 const phrase = (s: string) => { const t = s.replace(/["()]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80); return t && `"${t}"`; };
 
+/** Cities job pages name two ways: an alert for "Bengaluru" alone misses every page that says "Bangalore". */
+const CITY_SPELLINGS = [["Bengaluru", "Bangalore"], ["Gurugram", "Gurgaon"]];
+
+const cityPhrase = (city: string) => {
+  const names = CITY_SPELLINGS.find((n) => n.some((x) => x.toLowerCase() === city.trim().toLowerCase()));
+  return names ? `(${names.map(phrase).join(" OR ")})` : phrase(city);
+};
+
 /** The Google search for an alert, such as `"Product Manager" "Pune" (site:a OR site:b)`. */
 export function alertQuery(o: { role: string; city?: string; company?: string; sites: readonly AlertSite[] }): string {
   const paths = ALERT_SITES.filter((s) => o.sites.includes(s.id)).flatMap((s) => s.paths.map((p) => `site:${p}`));
   // Google finds nothing for a single site in brackets.
   const where = paths.length > 1 ? `(${paths.join(" OR ")})` : paths[0] ?? "";
-  return [phrase(o.company ?? ""), phrase(o.role), phrase(o.city ?? ""), where].filter(Boolean).join(" ");
+  return [phrase(o.company ?? ""), phrase(o.role), cityPhrase(o.city ?? ""), where].filter(Boolean).join(" ");
 }
+/** The id of the Google Alert section on /sources, so a company with no job board can be sent there. */
+export const ALERT_SECTION = "google-alert";
 export const alertUrl = (query: string) => `https://www.google.com/alerts?q=${encodeURIComponent(query)}`;

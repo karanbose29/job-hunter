@@ -225,6 +225,10 @@ describe("channels", () => {
   it("builds Google Alert searches from choices", () => {
     expect(alertQuery({ role: 'Product "Manager"', city: "Pune", sites: ["wellfound", "cutshort"] })).toBe('"Product Manager" "Pune" (site:wellfound.com/jobs OR site:cutshort.io/job)');
     expect(alertQuery({ role: "Product Manager", sites: ["wellfound"] })).toBe('"Product Manager" site:wellfound.com/jobs');
+    // Pages say Bangalore as often as Bengaluru: either choice looks for both.
+    expect(alertQuery({ role: "COO", city: "Bengaluru", sites: ["instahyre"] })).toBe('"COO" ("Bengaluru" OR "Bangalore") site:instahyre.com');
+    expect(alertQuery({ role: "COO", city: "gurgaon", sites: ["instahyre"] })).toBe('"COO" ("Gurugram" OR "Gurgaon") site:instahyre.com');
+    expect(alertQuery({ company: "Zepto", role: "", sites: ["instahyre"] })).toBe('"Zepto" site:instahyre.com');
     expect(alertUrl('"A & B" site:x')).toBe("https://www.google.com/alerts?q=%22A%20%26%20B%22%20site%3Ax");
   });
 });
