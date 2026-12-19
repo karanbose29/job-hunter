@@ -3,17 +3,20 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { followUpCard, moveCard, roundCard } from "@/app/track/actions";
+import { followUpCard, followUpDateCard, moveCard, roundCard } from "@/app/track/actions";
 import { ConfirmSubmitted } from "@/components/ConfirmBanner";
 import { Icon } from "@/components/Icon";
+import { addDays } from "@/lib/dates";
 import { isUnnamed } from "@/lib/unnamed";
 
 /**
  * The Track board. Cards move by drag and drop, or with each card's ⋯ menu (keyboard and touch).
  * A move shows at once, saves in the background, and can be undone; if saving fails the card
  * goes back and the error is shown. The whole board fits the screen: seven columns, or two rows on
- * a narrower one, and a long column scrolls inside itself; phones show one stage at a time. Follow up is not a stage you move cards into: Applied cards
- * show there by themselves 7 days after they were applied or last followed up.
+ * a narrower one, and a long column scrolls inside itself; phones show one stage at a time.
+ * Follow up holds Applied cards whose follow-up date has come: 7 days after applying or the last
+ * follow-up, or the date the candidate chose. Moving a card there (drag, or the ⋯ menu, which asks
+ * for a date) sets that date; moving it back to Applied puts the date 7 days out.
  */
 
 export type Column = "saved" | "preparing" | "applied" | "followup" | "interviewing" | "offer" | "on_hold";
@@ -23,17 +26,25 @@ export type CardData = {
   stage: Stored; column: Column;
   nextAction: string | null; nextDue: string | null; overdue: boolean;
   round: string | null; appliedAt: string | null; followedUpAt: string | null; daysSinceFollowUpClock: number | null;
+  /** Applied cards: the follow-up date (YYYY-MM-DD), whether the candidate chose it, and earlier dates, newest first. */
+  followUpDue: string | null; followUpChosen: boolean;
+  earlierFollowUps: { shown: { due: string; status: FollowUpStatusName }[]; more: number };
   quietDays: number | null; fit: { have: number; of: number } | null; docsToReview: number; needsConfirm: boolean; confirmed: boolean;
+};
+type FollowUpStatusName = "upcoming" | "due" | "missed" | "followed_up" | "changed" | "moved_on";
+const STATUS_TEXT: Record<FollowUpStatusName, string> = {
+  upcoming: "upcoming", due: "due today", missed: "missed", followed_up: "followed up", changed: "changed", moved_on: "card moved on",
 };
 export type ColumnData = { column: Column; label: string; empty: string; total: number; cards: CardData[] };
 
-const MOVE_TO: { to: Stored | "closed"; label: string }[] = [
-  { to: "saved", label: "Saved" }, { to: "preparing", label: "Ready" }, { to: "applied", label: "Applied" },
+type Target = Column | "closed";
+const MOVE_TO: { to: Column; label: string }[] = [
+  { to: "saved", label: "Saved" }, { to: "preparing", label: "Ready" }, { to: "applied", label: "Applied" }, { to: "followup", label: "Follow up…" },
   { to: "interviewing", label: "Interviewing" }, { to: "offer", label: "Offer" }, { to: "on_hold", label: "Ghosted" },
 ];
 const fmt = (d: string) => new Date(d.length === 10 ? `${d}T12:00:00` : d).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 
-export function TrackBoard({ columns: fromServer }: { columns: ColumnData[] }) {
+export function TrackBoard({ columns: fromServer, today }: { columns: ColumnData[]; today: string }) {
   const router = useRouter();
   const [columns, setColumns] = useState(fromServer);
   const [seen, setSeen] = useState(fromServer);
@@ -46,6 +57,7 @@ export function TrackBoard({ columns: fromServer }: { columns: ColumnData[] }) {
   const [overCol, setOverCol] = useState<Column | null>(null);
   const [closing, setClosing] = useState<CardData | null>(null);
   const [rounding, setRounding] = useState<CardData | null>(null);
+  const [dating, setDating] = useState<CardData | null>(null);
   const focusAfter = useRef<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -107,20 +119,47 @@ export function TrackBoard({ columns: fromServer }: { columns: ColumnData[] }) {
     router.refresh();
   }
 
-  function request(card: CardData, to: Stored | "closed") {
+  /**
+   * Choose a card's follow-up date. Today or earlier shows it in Follow up, a later date in Applied.
+   * A card from another stage moves to Applied with it. Undo puts back the stage or the date it had.
+   */
+  async function setDate(card: CardData, due: string, isUndo = false) {
+    const target: Column = due <= today ? "followup" : "applied";
+    const moved: CardData = {
+      ...card, stage: "applied", column: target, followUpDue: due, followUpChosen: true,
+      appliedAt: card.appliedAt ?? new Date().toISOString(), daysSinceFollowUpClock: target === "followup" ? card.daysSinceFollowUpClock ?? 0 : null,
+    };
+    place(moved, target);
+    setPhoneCol(target);
+    focusAfter.current = `[data-move="${card.id}"]`;
+    const res = await followUpDateCard(card.id, due);
+    if (!res.ok) { place(card, card.column); say(res.error); return; }
+    const when = due === today ? "today" : due < today ? `since ${fmt(due)}` : `on ${fmt(due)}`;
+    const text = isUndo ? "Change undone." : target === "followup" ? `${card.title}, ${card.company}: in Follow up, due ${when}.` : `${card.title}, ${card.company}: follow up ${when}. It shows in Follow up then.`;
+    const undo = isUndo ? undefined
+      : card.stage !== "applied" ? () => void move({ ...moved }, card.stage, undefined, undefined, true)
+      : card.followUpDue ? () => void setDate(moved, card.followUpDue!, true) : undefined;
+    say(text, undo);
+    router.refresh();
+  }
+
+  function request(card: CardData, to: Target) {
     setMenu(null);
     if (to === "closed") { setClosing(card); return; }
-    if (to === card.stage) return;
+    if (to === "followup") { setDating(card); return; }
+    if (to === card.column) return;
+    // Back from Follow up to Applied: not now, check again in 7 days.
+    if (to === "applied" && card.stage === "applied") { void setDate(card, addDays(today, 7)); return; }
     void move(card, to);
   }
 
-  // Drag and drop (mouse). Follow up is not a drop target.
+  // Drag and drop (mouse). A card dropped in Follow up is due today; its date can then be changed.
   function onDrop(col: Column) {
     const card = dragId ? find(dragId) : null;
     setDragId(null); setOverCol(null);
-    if (!card || col === "followup" || col === card.column) return;
-    if (col === "applied" && card.stage === "applied") return;
-    void move(card, col);
+    if (!card || col === card.column) return;
+    if (col === "followup") { void setDate(card, today); return; }
+    request(card, col);
   }
 
   return (
@@ -133,8 +172,8 @@ export function TrackBoard({ columns: fromServer }: { columns: ColumnData[] }) {
       <div className="board">
         {columns.map((c) => (
           <section key={c.column} id={`col-${c.column}`} tabIndex={-1} data-col={c.column} aria-labelledby={`h-${c.column}`}
-            className={`board-col ${phoneCol === c.column ? "current" : ""} ${dragId && overCol === c.column ? "drop" : ""} ${dragId && c.column === "followup" ? "nodrop" : ""}`}
-            onDragOver={(e) => { if (dragId && c.column !== "followup") { e.preventDefault(); setOverCol(c.column); } }}
+            className={`board-col ${phoneCol === c.column ? "current" : ""} ${dragId && overCol === c.column ? "drop" : ""}`}
+            onDragOver={(e) => { if (dragId) { e.preventDefault(); setOverCol(c.column); } }}
             onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOverCol(null); }}
             onDrop={(e) => { e.preventDefault(); onDrop(c.column); }}>
             <h2 id={`h-${c.column}`} className="board-col-head">{c.label} <span>{c.total}</span></h2>
@@ -153,11 +192,14 @@ export function TrackBoard({ columns: fromServer }: { columns: ColumnData[] }) {
                   ) : (
                     <p className="text-[13px] text-secondary">{card.company}{card.location ? ` · ${card.location}` : ""}</p>
                   )}
-                  <Details card={card} />
+                  <Details card={card} today={today} />
                   {card.nextAction && (
                     <p className={card.overdue ? "text-bad" : ""}>
                       Next: {card.nextAction}{card.nextDue ? `, ${card.overdue ? "overdue since" : "by"} ${fmt(card.nextDue)}` : ""}
                     </p>
+                  )}
+                  {card.followUpDue && (
+                    <button type="button" className="card-link" data-date={card.id} onClick={() => setDating(card)}>Change date<span className="sr-only"> for following up on {card.title}</span></button>
                   )}
                   {card.column === "followup" && (
                     <button type="button" className="btn" onClick={() => followedUp(card)}>Followed up<span className="sr-only"> with {card.company}, {card.title}</span></button>
@@ -190,6 +232,11 @@ export function TrackBoard({ columns: fromServer }: { columns: ColumnData[] }) {
         </div>
       )}
       {closing && <CloseDialog card={closing} onDone={(r) => { const c = closing; setClosing(null); focusAfter.current = `[data-move="${c.id}"]`; if (r) void move(c, "closed", r.outcome, r.note); }} />}
+      {dating && <FollowUpDialog card={dating} today={today} onDone={(due) => {
+        const c = dating; setDating(null);
+        focusAfter.current = due ? `[data-move="${c.id}"]` : c.followUpDue ? `[data-date="${c.id}"]` : `[data-move="${c.id}"]`;
+        if (due) void setDate(c, due);
+      }} />}
       {rounding && <RoundDialog card={rounding} onDone={async (round) => {
         const c = rounding; setRounding(null); focusAfter.current = `[data-round="${c.id}"]`;
         if (round === null) return;
@@ -203,23 +250,37 @@ export function TrackBoard({ columns: fromServer }: { columns: ColumnData[] }) {
 }
 
 /** What is known about the card, one short line each. */
-function Details({ card }: { card: CardData }) {
+function Details({ card, today }: { card: CardData; today: string }) {
   const due = card.column === "followup" && card.daysSinceFollowUpClock !== null;
+  const { shown, more } = card.earlierFollowUps;
   return (
     <>
       {due && <p>{card.followedUpAt ? "Followed up" : "Applied"} {card.daysSinceFollowUpClock} days ago</p>}
+      {shown.length > 0 && (
+        <p data-testid="earlier-follow-ups">
+          Earlier: {shown.map((d) => `${fmt(d.due)}, ${STATUS_TEXT[d.status]}`).join("; ")}
+          {more > 0 && <> <Link href={`/jobs/${card.jobId}?tab=activity#follow-up-h`} className="link">and {more} more<span className="sr-only"> follow-up dates for {card.title}</span></Link></>}
+        </p>
+      )}
       {!due && card.stage === "applied" && card.appliedAt && <p>Applied {fmt(card.appliedAt)}</p>}
+      {card.followUpDue && card.column === "applied" && (
+        <p data-testid="follow-up-date">Follow up by {fmt(card.followUpDue)}{card.followUpChosen ? " (your date)" : ""}</p>
+      )}
       {card.stage === "interviewing" && card.round && <p className="font-medium !text-foreground">{card.round}</p>}
       {card.confirmed && <p>Submission confirmed by you</p>}
       {card.docsToReview > 0 && <p>{card.docsToReview === 1 ? "1 document to review" : `${card.docsToReview} documents to review`}</p>}
       {card.fit && <p>Fit: {card.fit.have} of {card.fit.of} requirements</p>}
-      {due && <p className="tag tag-warn card-due"><Icon name="clock" size={13} />Follow-up due</p>}
+      {card.column === "followup" && card.followUpDue && (
+        <p className="tag tag-warn card-due" data-testid="follow-up-date">
+          <Icon name="clock" size={13} />{card.followUpDue < today ? `Overdue since ${fmt(card.followUpDue)}` : "Follow-up due today"}
+        </p>
+      )}
     </>
   );
 }
 
 function MoveMenu({ card, open, onOpen, onClose, onPick }: {
-  card: CardData; open: boolean; onOpen: () => void; onClose: () => void; onPick: (to: Stored | "closed") => void;
+  card: CardData; open: boolean; onOpen: () => void; onClose: () => void; onPick: (to: Target) => void;
 }) {
   const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
@@ -266,7 +327,7 @@ function MoveMenu({ card, open, onOpen, onClose, onPick }: {
         <div ref={pop} role="menu" aria-label={`Move ${card.title}`} className="pop-menu" onKeyDown={onKey}>
           <p className="text-xs text-muted px-2.5 pt-1.5 pb-1 m-0">Move to</p>
           {MOVE_TO.map((m) => {
-            const here = m.to === card.stage;
+            const here = m.to === card.column;
             return (
               <button key={m.to} type="button" role="menuitem" data-col={m.to} aria-disabled={here || undefined}
                 onClick={() => { if (!here) onPick(m.to); }}>
@@ -306,6 +367,59 @@ function CloseDialog({ card, onDone }: { card: CardData; onDone: (r: { outcome: 
         </div>
         <div className="flex gap-2 mt-4">
           <button className="btn btn-primary">Close application</button>
+          <button type="button" className="btn" onClick={() => ref.current?.close()}>Cancel</button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+/** Quick choices for a follow-up date, in days from today. */
+const QUICK = [{ days: 0, label: "Today" }, { days: 1, label: "Tomorrow" }, { days: 3, label: "In 3 days" }, { days: 7, label: "In a week" }, { days: 14, label: "In 2 weeks" }];
+
+function FollowUpDialog({ card, today, onDone }: { card: CardData; today: string; onDone: (due: string | null) => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const sent = useRef(false);
+  const [pick, setPick] = useState(card.followUpDue && card.followUpDue >= today ? "other" : "0");
+  const [other, setOther] = useState(card.followUpDue && card.followUpDue >= today ? card.followUpDue : "");
+  const [error, setError] = useState("");
+  useEffect(() => { ref.current?.showModal(); }, []);
+  return (
+    <dialog ref={ref} className="sheet-dialog" aria-labelledby="fu-title" onClose={() => { if (!sent.current) onDone(null); }}>
+      <form noValidate onSubmit={(e) => {
+        e.preventDefault();
+        const due = pick === "other" ? other : addDays(today, Number(pick));
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) { setError("Pick a date."); return; }
+        if (due < today) { setError("Pick today or a later date."); return; }
+        if (due > addDays(today, 365)) { setError("Pick a date within a year."); return; }
+        sent.current = true; onDone(due); ref.current?.close();
+      }}>
+        <h2 id="fu-title" className="text-[17px] font-semibold mb-1">When will you follow up?</h2>
+        <p className="hint mb-3">{card.title}, {card.company}{card.stage !== "applied" ? ". This also moves it to Applied." : ""}</p>
+        <fieldset className="grid gap-2">
+          <legend className="label">Follow-up date</legend>
+          {QUICK.map((q) => (
+            <label key={q.days} className="choice">
+              <input type="radio" name="when" value={String(q.days)} checked={pick === String(q.days)} onChange={() => { setPick(String(q.days)); setError(""); }} />
+              <span>{q.label}<span className="hint">, {fmt(addDays(today, q.days))}</span></span>
+            </label>
+          ))}
+          <label className="choice">
+            <input type="radio" name="when" value="other" checked={pick === "other"} onChange={() => setPick("other")} />
+            <span>Another date</span>
+          </label>
+        </fieldset>
+        {pick === "other" && (
+          <div className="mt-2">
+            <label htmlFor="fu-date" className="label">Date</label>
+            <input id="fu-date" type="date" className="input" min={today} max={addDays(today, 365)} value={other}
+              aria-invalid={!!error || undefined} aria-describedby={error ? "fu-err" : undefined}
+              onChange={(e) => { setOther(e.target.value); setError(""); }} />
+          </div>
+        )}
+        {error && <p id="fu-err" role="alert" className="text-bad text-sm mt-2">{error}</p>}
+        <div className="flex gap-2 mt-4">
+          <button className="btn btn-primary">Save date</button>
           <button type="button" className="btn" onClick={() => ref.current?.close()}>Cancel</button>
         </div>
       </form>

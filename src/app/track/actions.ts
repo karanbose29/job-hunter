@@ -5,10 +5,11 @@ import { trackEvent } from "@/lib/analytics-server";
 import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
 import {
-  addJob, addNote, answerConfirmation, markFollowedUp, moveStage, recordExternalOpen, reopen, setInterviewAt, setInterviewRound, setNextAction,
+  addJob, addNote, answerConfirmation, markFollowedUp, moveStage, recordExternalOpen, reopen, setFollowUpDate, setInterviewAt, setInterviewRound, setNextAction,
   type ConfirmationAnswer,
 } from "@/lib/services/applications";
 import { UserError } from "@/lib/services/types";
+import { addDays, todayInIndia } from "@/lib/dates";
 
 async function ctx() {
   const { supabase, user } = await requireUser();
@@ -91,6 +92,23 @@ export async function followUpCard(applicationId: string): Promise<Result> {
     return { ok: true };
   } catch (e) { return fail(e); }
 }
+/** Choose a card's follow-up date (YYYY-MM-DD). Moves it to Applied first if it is not there yet. */
+export async function followUpDateCard(applicationId: string, due: string): Promise<Result> {
+  try {
+    await setFollowUpDate(await ctx(), applicationId, due);
+    revalidatePath("/track");
+    return { ok: true };
+  } catch (e) { return fail(e); }
+}
+
+/** The job page's follow-up date form: a quick choice (days from today) or a picked date. */
+export async function followUpDateAction(formData: FormData) {
+  const c = await ctx();
+  const quick = String(formData.get("quick") ?? "");
+  const due = /^\d{1,3}$/.test(quick) ? addDays(todayInIndia(), Number(quick)) : String(formData.get("due") ?? "");
+  await runAction(back(formData, "/track"), "Follow-up date saved.", async () => { await setFollowUpDate(c, String(formData.get("application_id")), due); });
+}
+
 export async function roundCard(applicationId: string, round: string): Promise<Result> {
   try {
     await setInterviewRound(await ctx(), applicationId, round);

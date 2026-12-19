@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { trackEvent } from "@/lib/analytics-server";
+import { todayInIndia } from "@/lib/dates";
 import { safeEmployerUrl } from "@/lib/url";
 import { keysetPage, type Page } from "./paging";
 import { externalJobSignal, recordLearning } from "./learning";
@@ -16,6 +17,8 @@ export type Application = {
   confirm_snoozed_until: string | null; created_at: string; updated_at: string;
   close_outcome: Outcome | null; interview_round: string | null; followed_up_at: string | null;
   stage_changed_at: string; follow_up_from: string;
+  /** The date the candidate chose to follow up, if any; and the day the card shows in Follow up (migration 20270102100000). */
+  follow_up_chosen_on: string | null; follow_up_due_on: string;
   /** When the next interview is, as the candidate entered it (migration 20261231160000). */
   interview_at?: string | null;
 };
@@ -119,12 +122,12 @@ export async function getJobWithApplication(ctx: Ctx, jobId: string) {
 /** Cards shown per column on the board; every card is reachable from its stage list. */
 export const COLUMN_LIMIT = 50;
 export const LIST_PAGE = 50;
-/** An Applied card with no follow-up for this long shows in Follow up. */
+/** With no date chosen, an Applied card shows in Follow up this many days after it was applied or last followed up. */
 export const FOLLOW_UP_DAYS = 7;
 /** A card with no change for this long gets a suggestion to move it to Ghosted. */
 export const QUIET_DAYS = 30;
 
-/** Board columns: the stored stages, with Follow up (Applied cards past the follow-up clock) after Applied. */
+/** Board columns: the stored stages, with Follow up (Applied cards whose follow-up date has come) after Applied. */
 export const COLUMNS = ["saved", "preparing", "applied", "followup", "interviewing", "offer", "on_hold"] as const;
 export type Column = (typeof COLUMNS)[number];
 export const COLUMN_LABEL: Record<Column, string> = {
@@ -137,12 +140,9 @@ const CARD = "*, job:jobs(id,title,company,location,assessments(result,created_a
 export type Sort = "due" | "updated" | "added";
 export const SORTS: Record<Sort, string> = { due: "Next action due", updated: "Last updated", added: "Date added" };
 
-/** The moment before which an Applied card is due a follow-up. */
-export const followUpCutoff = (now = new Date()) => new Date(now.getTime() - FOLLOW_UP_DAYS * 864e5).toISOString();
-
-/** Which board column a card shows in. */
-export function columnOf(c: Pick<Application, "stage" | "follow_up_from">, now = new Date()): Column | "closed" {
-  if (c.stage === "applied" && c.follow_up_from <= followUpCutoff(now)) return "followup";
+/** Which board column a card shows in. An Applied card shows in Follow up from its follow-up date (India's calendar). */
+export function columnOf(c: Pick<Application, "stage" | "follow_up_due_on">, now = new Date()): Column | "closed" {
+  if (c.stage === "applied" && c.follow_up_due_on <= todayInIndia(now)) return "followup";
   return c.stage;
 }
 
@@ -153,9 +153,9 @@ export function isQuiet(c: Pick<Application, "stage" | "updated_at">, now = new 
 
 // Restrict a query to one board column.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function inColumn(q: any, col: Column | "closed", cutoff: string) {
-  if (col === "applied") return q.eq("stage", "applied").gt("follow_up_from", cutoff);
-  if (col === "followup") return q.eq("stage", "applied").lte("follow_up_from", cutoff);
+function inColumn(q: any, col: Column | "closed", today: string) {
+  if (col === "applied") return q.eq("stage", "applied").gt("follow_up_due_on", today);
+  if (col === "followup") return q.eq("stage", "applied").lte("follow_up_due_on", today);
   return q.eq("stage", col);
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -169,9 +169,9 @@ export type Board = { columns: { column: Column; cards: BoardCard[]; total: numb
 
 /** The board: each column's first cards in the chosen order, with totals. Closed cards are counted, not shown. */
 export async function listBoard(ctx: Ctx, sort: Sort = "due", now = new Date()): Promise<Board> {
-  const cutoff = followUpCutoff(now);
+  const today = todayInIndia(now);
   const columns = await Promise.all(COLUMNS.map(async (column) => {
-    const res = await sorted(inColumn(ctx.supabase.from("applications").select(CARD, { count: "exact" }).eq("user_id", ctx.userId), column, cutoff), sort).limit(COLUMN_LIMIT);
+    const res = await sorted(inColumn(ctx.supabase.from("applications").select(CARD, { count: "exact" }).eq("user_id", ctx.userId), column, today), sort).limit(COLUMN_LIMIT);
     if (res.error) throw new Error(`load ${column}: ` + res.error.message);
     return { column, cards: (res.data ?? []) as BoardCard[], total: (res.count as number | null) ?? 0 };
   }));
@@ -182,9 +182,9 @@ export async function listBoard(ctx: Ctx, sort: Sort = "due", now = new Date()):
 
 /** Only some columns of the board, for pages that need a few (Hunt's summary pill). Closed is not counted. */
 export async function listColumns(ctx: Ctx, only: Column[], now = new Date()): Promise<Board> {
-  const cutoff = followUpCutoff(now);
+  const today = todayInIndia(now);
   const columns = await Promise.all(only.map(async (column) => {
-    const res = await sorted(inColumn(ctx.supabase.from("applications").select(CARD, { count: "exact" }).eq("user_id", ctx.userId), column, cutoff), "due").limit(COLUMN_LIMIT);
+    const res = await sorted(inColumn(ctx.supabase.from("applications").select(CARD, { count: "exact" }).eq("user_id", ctx.userId), column, today), "due").limit(COLUMN_LIMIT);
     if (res.error) throw new Error(`load ${column}: ` + res.error.message);
     return { column, cards: (res.data ?? []) as BoardCard[], total: (res.count as number | null) ?? 0 };
   }));
@@ -195,11 +195,11 @@ export async function listColumns(ctx: Ctx, only: Column[], now = new Date()): P
 export async function listStage(ctx: Ctx, column: string, cursor?: unknown, dir?: unknown, now = new Date()): Promise<Page<BoardCard> & { total: number }> {
   if (!([...COLUMNS, "closed"] as readonly string[]).includes(column)) throw new UserError("Unknown stage.");
   const col = column as Column | "closed";
-  const cutoff = followUpCutoff(now);
-  const count = await inColumn(ctx.supabase.from("applications").select("id", { count: "exact", head: true }).eq("user_id", ctx.userId), col, cutoff);
+  const today = todayInIndia(now);
+  const count = await inColumn(ctx.supabase.from("applications").select("id", { count: "exact", head: true }).eq("user_id", ctx.userId), col, today);
   if (count.error) throw new Error("count stage: " + count.error.message);
   const page = await keysetPage<BoardCard>("updated_at", LIST_PAGE, cursor, dir, ({ or, ascending, limit }) => {
-    let q = inColumn(ctx.supabase.from("applications").select(CARD).eq("user_id", ctx.userId), col, cutoff);
+    let q = inColumn(ctx.supabase.from("applications").select(CARD).eq("user_id", ctx.userId), col, today);
     if (or) q = q.or(or);
     return q.order("updated_at", { ascending }).order("id", { ascending }).limit(limit);
   }, "load stage");
@@ -259,6 +259,61 @@ export async function markFollowedUp(ctx: Ctx, appId: string) {
   if (app.stage !== "applied") throw new UserError("Only applications in Applied can be marked as followed up.");
   const res = await ctx.supabase.rpc("mark_followed_up", { p_application_id: appId });
   if (res.error) throw new Error("mark followed up: " + res.error.message);
+}
+
+/** One follow-up date a card has had, and how it ended. */
+export type FollowUpDate = {
+  id: string; application_id: string; due_on: string; set_by: "auto" | "you"; set_at: string;
+  ended_at: string | null; ended_how: "followed_up" | "changed" | "left_applied" | null;
+};
+export type FollowUpStatus = "upcoming" | "due" | "missed" | "followed_up" | "changed" | "moved_on";
+
+/**
+ * How a follow-up date turned out, as of `today` (YYYY-MM-DD in India). A date that passed without
+ * a follow-up is missed, whether it is still open or was changed after it passed.
+ */
+export function followUpStatus(d: Pick<FollowUpDate, "due_on" | "ended_at" | "ended_how">, today: string): FollowUpStatus {
+  if (d.ended_how === "followed_up") return "followed_up";
+  if (!d.ended_at) return d.due_on > today ? "upcoming" : d.due_on === today ? "due" : "missed";
+  if (todayInIndia(new Date(d.ended_at)) > d.due_on) return "missed";
+  return d.ended_how === "changed" ? "changed" : "moved_on";
+}
+export const FOLLOW_UP_STATUS_LABEL: Record<FollowUpStatus, string> = {
+  upcoming: "Upcoming", due: "Due today", missed: "Missed", followed_up: "Followed up", changed: "Changed", moved_on: "Card moved on",
+};
+
+/** Each card's follow-up dates, newest first. */
+export async function listFollowUpDates(ctx: Ctx, appIds: string[]): Promise<Map<string, FollowUpDate[]>> {
+  const out = new Map<string, FollowUpDate[]>();
+  if (appIds.length === 0) return out;
+  const res = await ctx.supabase.from("follow_up_dates").select("*").eq("user_id", ctx.userId).in("application_id", appIds)
+    .order("set_at", { ascending: false }).order("id", { ascending: false }).limit(2000);
+  if (res.error) throw new Error("load follow-up dates: " + res.error.message);
+  for (const d of (res.data ?? []) as FollowUpDate[]) out.set(d.application_id, [...(out.get(d.application_id) ?? []), d]);
+  return out;
+}
+
+/** The latest a follow-up date can be chosen, in days from today. */
+export const FOLLOW_UP_MAX_DAYS = 365;
+
+/**
+ * Choose when to follow up. A card not yet in Applied moves there first; today puts it in Follow up
+ * now, a later date puts it in Applied until then. Every date is kept on the card.
+ */
+export async function setFollowUpDate(ctx: Ctx, appId: string, due: string, now = new Date()) {
+  const d = validDate(due);
+  if (!d) throw new UserError("Choose a follow-up date.");
+  if (d === "invalid") throw new UserError("That date does not exist. Pick a date from the calendar.");
+  const today = todayInIndia(now);
+  const days = (Date.parse(d) - Date.parse(today)) / 864e5;
+  // Earlier dates are allowed only to undo a change, so they cannot be picked, but they save.
+  if (days > FOLLOW_UP_MAX_DAYS || days < -FOLLOW_UP_MAX_DAYS) throw new UserError("Choose a date within a year.");
+  const app = await getApp(ctx, appId);
+  if (app.stage === "closed") throw new UserError("Reopen this application before setting a follow-up date.");
+  const res = await ctx.supabase.rpc("set_follow_up_date", { p_application_id: appId, p_due: d });
+  if (res.error) throw new Error("set follow-up date: " + res.error.message);
+  if (app.stage !== "applied") await trackEvent(ctx, "application_marked_applied", { how: "moved" });
+  return res.data as Application;
 }
 
 /** Set or clear the current interview round, e.g. "Round 2: CEO" (up to 40 characters). */
