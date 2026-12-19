@@ -43,9 +43,9 @@ export async function prepareJobAction(jobId: string, opts: { provider?: string;
   return r;
 }
 
-export async function runBatchAction(limit?: number): Promise<ActionResult<BatchSummary>> {
+export async function runBatchAction(limit?: number, sort?: string): Promise<ActionResult<BatchSummary>> {
   const c = await ctx();
-  const r = await attempt(() => runBatchHunt(c, { limit: typeof limit === "number" ? limit : undefined }));
+  const r = await attempt(() => runBatchHunt(c, { limit: typeof limit === "number" ? limit : undefined, sort: sort === "pay" ? "pay" : "fit" }));
   if (r.ok) revalidatePath("/track");
   return r;
 }

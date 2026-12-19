@@ -18,7 +18,8 @@ import { getApprovedProfile } from "@/lib/services/profile";
 import { assessFit, fitScore } from "@/lib/fit/assess";
 import { FitDetails, fitTone } from "@/components/FitDetails";
 import { CloseFilters } from "@/components/CloseFilters";
-import { Icon } from "@/components/Icon";
+import { FilterChip, SortChip } from "@/components/FilterChip";
+import { SORTS, homeCurrency, postingText, readSort } from "@/lib/fit/order";
 import { NEW_WITHIN, WORK_MODES, locationOptions, readQuickFilters } from "@/lib/sources/job-filters";
 import { addSourceAction, checkSourceAction, dismissAction, followChannelAction, removeSourceAction, saveFoundAction } from "./actions";
 
@@ -45,7 +46,8 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
   const show = (SHOW.find((s) => s.key === one("show"))?.key ?? "open") as NonNullable<FeedFilter["show"]>;
   const match = MATCHES.find((m) => m.key && m.key === one("match"))?.key || undefined;
   const quick = readQuickFilters(sp);
-  const filter: FeedFilter = { q: one("q"), source: one("source"), show, match, ...quick };
+  const sort = readSort(one("sort"));
+  const filter: FeedFilter = { q: one("q"), source: one("source"), show, match, sort, ...quick };
   // Jobs for you and matching are conveniences: if they cannot run (for example during account
   // deletion), the list still shows.
   const log = (what: string) => (e: unknown) => console.error(`[${what}]`, e instanceof Error ? e.message.replace(/[0-9a-f-]{36}/gi, "<id>") : "unknown");
@@ -88,7 +90,7 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
   const bySource = new Map(sources.map((s) => [s.id, s]));
   const here = (() => {
     const q = new URLSearchParams();
-    for (const k of ["q", "source", "show", "match", "mode", "days", "company", "page", "page_dir"]) { const v = one(k); if (v) q.set(k, v); }
+    for (const k of ["q", "source", "show", "match", "sort", "mode", "days", "company", "page", "page_dir"]) { const v = one(k); if (v) q.set(k, v); }
     for (const c of quick.city) q.append("city", c);
     const s = q.toString();
     return s ? `/sources?${s}` : "/sources";
@@ -121,6 +123,7 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
           </div>
           <CloseFilters />
           <div className="filter-chips" role="group" aria-label="Filters">
+            <SortChip sort={sort} options={SORTS} />
             <FilterChip label="Location" value={quick.city.join(", ")}>
               {locationOptions([...quick.city, ...cities]).map((c) => (
                 <label key={c} className="filter-option"><input type="checkbox" name="city" value={c} defaultChecked={quick.city.includes(c)} />{c}</label>
@@ -165,6 +168,9 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
             </p>
           )}
         </form>
+        {sort === "pay" && feed.rows.length > 0 && (
+          <p className="hint text-sm">Pay in {profile ? homeCurrency(profile.preferences) : "INR"} comes first, highest yearly figure first, then pay in other currencies (not converted), then jobs that do not state pay.</p>
+        )}
         {matching.stale > 0 && <p className="hint text-sm">{matching.stale} jobs are still being matched. Reload to see them.</p>}
         {feed.rows.length === 0 ? (
           filtered ? <p className="card hint">No jobs match this search or filter.</p>
@@ -272,12 +278,11 @@ function SourceRow({ s, roles, profileSince }: { s: JobSource; roles: string; pr
 function FoundRow({ f, source, back, profile }: { f: FoundJob; source?: JobSource; back: string; profile: Awaited<ReturnType<typeof getApprovedProfile>> }) {
   // The same fit check a saved job gets, worked out here and not stored: plain wording comparison, no AI.
   const fit = profile ? assessFit(profile.data, profile.preferences, {
-    title: f.title, company: f.company, location: f.location,
-    description: f.catalog_jobs?.details || [f.department, f.summary].filter(Boolean).join("\n"),
+    title: f.title, company: f.company, location: f.location, description: postingText(f),
   }) : null;
   const score = fit ? fitScore(fit) : null;
   const credit = channelByUrl(source?.feed_url);
-  const facts = [f.location, f.workplace ? WORKPLACE[f.workplace] : "", f.employment_type, f.department, f.compensation].filter(Boolean);
+  const facts = [f.location, f.workplace ? WORKPLACE[f.workplace] : "", f.employment_type, f.department].filter(Boolean);
   return (
     <li className="card space-y-2">
       <div className="flex flex-wrap items-baseline gap-x-3">
@@ -300,6 +305,7 @@ function FoundRow({ f, source, back, profile }: { f: FoundJob; source?: JobSourc
           {score && <FitDetails result={fit} level={4} />}
         </div>
       )}
+      <PayLine f={f} />
       {f.summary && <p className="text-sm hint line-clamp-3">{f.summary}</p>}
       {f.gone_at && <p className="text-sm notice notice-warn">{source?.feed_url ? "No longer in this feed since" : "No longer listed on the board since"} {date(f.gone_at)}.</p>}
       <div className="flex flex-wrap items-center gap-2">
@@ -329,23 +335,14 @@ function FoundRow({ f, source, back, profile }: { f: FoundJob; source?: JobSourc
   );
 }
 
-/**
- * One quick filter: a chip that opens its choices, with Apply sending the whole form. Plain
- * <details> elements sharing a name, so one opens at a time and it works before scripts load. On a
- * phone the choices rise from the bottom of the screen, and tapping outside them closes it.
- */
-function FilterChip({ label, value, children }: { label: string; value?: string; children: React.ReactNode }) {
+/** The posted pay as the employer wrote it, or that none is stated. Pay in another currency is never converted. */
+function PayLine({ f }: { f: Pick<FoundJob, "compensation" | "pay_currency" | "pay_home"> }) {
   return (
-    <details name="job-filter" className="filter-chip">
-      <summary className={value ? "chip chip-set" : "chip"}>
-        {value ? <><span className="sr-only">{label}: </span><span className="truncate max-w-[12rem]">{value}</span></> : label}
-        <Icon name="chevronDown" size={14} />
-      </summary>
-      <fieldset className="filter-panel">
-        <legend className="filter-panel-title">{label}</legend>
-        <div className="space-y-1">{children}</div>
-        <button className="btn btn-primary w-full justify-center mt-3">Apply</button>
-      </fieldset>
-    </details>
+    <p className="text-sm" data-testid="card-pay">
+      <span className="text-secondary">Pay: </span>
+      {f.compensation
+        ? <><span className="font-medium">{f.compensation}</span>{f.pay_home === false && f.pay_currency && <span className="hint"> · in {f.pay_currency}, not converted</span>}</>
+        : <span className="hint">Not stated</span>}
+    </p>
   );
 }

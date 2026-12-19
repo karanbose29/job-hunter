@@ -31,6 +31,11 @@ import { sourcesEnabled } from "@/lib/services/sources";
 import type { Ctx } from "@/lib/services/types";
 import { markAppliedAction, skipMatchAction, startHandoffAction } from "./actions";
 import { SkipNote } from "@/components/hunt/SkipNote";
+import { CloseFilters } from "@/components/CloseFilters";
+import { SortChip } from "@/components/FilterChip";
+import { fitTone } from "@/components/FitDetails";
+import { HUNT_SORTS, fitLabel, readSort } from "@/lib/fit/order";
+import type { HuntSort } from "@/lib/services/hunt";
 import { skippedJob } from "@/lib/services/sort-rules";
 import { isUuid } from "@/lib/services/types";
 
@@ -47,6 +52,7 @@ export default async function HuntPage({ searchParams }: PageProps<"/hunt">) {
   const c = { supabase, userId: user.id };
   const view = VIEWS.find((v) => v === sp.view) ?? "matches";
   const picked = typeof sp.job === "string" ? sp.job : null;
+  const sort = readSort(sp.sort, HUNT_SORTS) as HuntSort;
   const byok = byokEnabled();
 
   const [{ approved: profile, draft }, ready, tracked, ownQuota, connections, hostedQuota] = await Promise.all([
@@ -59,7 +65,7 @@ export default async function HuntPage({ searchParams }: PageProps<"/hunt">) {
   const quota = hosted ?? ownQuota;
   const ask = !!hosted && !hosted.agreed;
   const canAdapt = !!engine && quota.remaining >= ADAPT_RUN && !!profile;
-  const [queue, briefing] = await Promise.all([listQueue(c, profile?.id ?? null, canAdapt && view === "matches" ? profile.data : undefined), briefingSteps(c, profile?.id ?? null)]);
+  const [queue, briefing] = await Promise.all([listQueue(c, profile?.id ?? null, canAdapt && view === "matches" ? profile.data : undefined, { sort, fitFor: profile }), briefingSteps(c, profile?.id ?? null)]);
   const pill = pillText(briefing);
   // Just skipped a match: the message comes with Undo and an optional reason.
   const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : null);
@@ -104,10 +110,11 @@ export default async function HuntPage({ searchParams }: PageProps<"/hunt">) {
           quota={{ cap: quota.cap, remaining: quota.remaining, resets: new Date(quota.resetsAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", timeZone: "UTC" }) }}
           matches={queue.matches}
           main={view === "matches" && !picked && agentCanRun}
+          sort={sort}
         />
       )}
       {skipped ? <SkipNote ok={one(sp.ok)!} foundId={skipped} job={skippedFor} ruleId={skippedRule} /> : <Flash ok={sp.ok} err={sp.err} />}
-      {view === "matches" && <Matches c={c} profile={profile} queue={queue} picked={picked} automatic={automatic} ask={ask} agentCanRun={agentCanRun} />}
+      {view === "matches" && <Matches c={c} profile={profile} queue={queue} picked={picked} automatic={automatic} ask={ask} agentCanRun={agentCanRun} sort={sort} />}
       {view === "ready" && <Ready c={c} profile={profile} ready={ready} picked={picked} automatic={automatic} ask={ask} />}
     </section>
   );
@@ -115,7 +122,7 @@ export default async function HuntPage({ searchParams }: PageProps<"/hunt">) {
 
 // ---------- Today's matches ----------
 
-async function Matches({ c, profile, queue, picked, automatic, ask, agentCanRun }: { c: Ctx; profile: Profile | null; queue: Awaited<ReturnType<typeof listQueue>>; picked: string | null; automatic: boolean; ask: boolean; agentCanRun: boolean }) {
+async function Matches({ c, profile, queue, picked, automatic, ask, agentCanRun, sort }: { c: Ctx; profile: Profile | null; queue: Awaited<ReturnType<typeof listQueue>>; picked: string | null; automatic: boolean; ask: boolean; agentCanRun: boolean; sort: HuntSort }) {
   const [byHand, known] = await Promise.all([
     profile && picked ? getJobWithApplication(c, picked) : null,
     contactsAt(c, queue.items.map((i) => i.company)),
@@ -133,6 +140,16 @@ async function Matches({ c, profile, queue, picked, automatic, ask, agentCanRun 
             back={`/hunt?view=matches&job=${byHand.job.id}`} next={`/hunt?view=ready&job=${byHand.job.id}`} />
         </section>
       )}
+      {queue.matches > 1 && (
+        <form method="get" action="/hunt" className="space-y-1">
+          <input type="hidden" name="view" value="matches" />
+          <CloseFilters />
+          <div className="filter-chips" role="group" aria-label="Order">
+            <SortChip sort={sort} options={HUNT_SORTS} />
+          </div>
+          {sort === "pay" && <p className="hint text-sm">Pay in your currency comes first, highest yearly figure first, then pay in other currencies (not converted), then jobs that do not state pay.</p>}
+        </form>
+      )}
       {queue.items.length === 0 ? (
         <div className="card space-y-2">
           <p>Nothing is waiting to be prepared.</p>
@@ -145,7 +162,7 @@ async function Matches({ c, profile, queue, picked, automatic, ask, agentCanRun 
           {queue.items.map((i, n) => <QueueCard key={i.foundId ?? i.jobId} i={i} known={known} automatic={automatic} ask={ask} canPrepare={!!profile} main={n === 0 && !byHand && !agentCanRun} />)}
         </ul>
       )}
-      {queue.matches > shown && <p className="hint">The best {shown} of {queue.matches} matches are shown. <Link href="/sources?match=fits" className="link">See the rest in Jobs</Link></p>}
+      {queue.matches > shown && <p className="hint">The best {shown} of {queue.matches} matches are shown. <Link href={`/sources?match=fits&sort=${sort}`} className="link">See the rest in Jobs</Link></p>}
     </div>
   );
 }
@@ -176,6 +193,14 @@ function QueueCard({ i, known, automatic, ask, canPrepare, main }: { i: QueueIte
         </div>
       )}
       {i.match ? <MatchLine m={i.match} /> : <p className="hint">You saved this job. It has no drafts yet.</p>}
+      <p className="text-sm flex flex-wrap gap-x-4 gap-y-1">
+        <span data-testid="card-fit"><span className="text-secondary">Fit: </span>{i.fitPct !== null
+          ? <><span className={`font-semibold ${fitTone(i.fitPct)}`}>{i.fitPct}%</span> <span className="font-semibold">{fitLabel(i.fitPct)}</span></>
+          : <span className="hint">Not checked</span>}</span>
+        <span data-testid="card-pay"><span className="text-secondary">Pay: </span>{i.pay
+          ? <><span className="font-medium">{i.pay}</span>{i.payForeign && <span className="hint"> · in {i.payForeign}, not converted</span>}</>
+          : <span className="hint">Not stated</span>}</span>
+      </p>
       <div className="flex flex-wrap items-center gap-2">
         {canPrepare && (automatic || i.donorPackage) && (
           <PrepareButton foundId={i.foundId} jobId={i.jobId} title={i.title} main={main} donor={i.donorPackage} fresh={automatic} ask={ask} />)}

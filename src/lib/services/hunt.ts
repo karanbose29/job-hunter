@@ -7,6 +7,7 @@ import { HOSTED_DEFAULT, hostedEnabled, hostedEngine, readEngine, type HostedEng
 import type { Provider } from "@/lib/ai/providers";
 import { extractRequirements } from "@/lib/fit/assess";
 import type { Match } from "@/lib/fit/match";
+import type { SortKey } from "@/lib/fit/order";
 import type { Fact } from "@/lib/profile";
 import { anonClient } from "@/lib/supabase/anon";
 import { trackEvent } from "@/lib/analytics-server";
@@ -16,7 +17,7 @@ import { createHandoffRequest, factLabelCleaner, importExternalResult, type Adap
 import { addInferredAnswer, listAnswers, type InferredInsert, type SavedAnswer } from "./prep";
 import { getApprovedProfile } from "./profile";
 import { rulesFor, type SortRule } from "@/lib/sort-rules";
-import { saveFound } from "./sources";
+import { SORT_COLUMNS, saveFound } from "./sources";
 import { listSortRules } from "./sort-rules";
 import { UserError, isUuid, type Ctx } from "./types";
 
@@ -319,7 +320,7 @@ export type HuntDeps = {
   saveFound?: (ctx: Ctx, foundId: string) => Promise<{ job: { id: string } }>;
   getAgentQuota?: (ctx: Ctx) => Promise<QuotaState>;
   loadDonor?: (ctx: Ctx, applicationId: string) => Promise<Donor | null>;
-  listCandidates?: (ctx: Ctx, profileVersionId: string, opts: { withKey: boolean }) => Promise<Candidate[]>;
+  listCandidates?: (ctx: Ctx, profileVersionId: string, opts: { withKey: boolean; sort?: HuntSort }) => Promise<Candidate[]>;
 };
 
 const NO_FACTS = "Your approved profile has no facts to tailor from. Add some on the Profile page.";
@@ -630,17 +631,28 @@ export async function adaptApplicationPackage(ctx: Ctx, input: AdaptInput, deps:
 
 // ---------- batch ----------
 
-export type Candidate = { id: string; title: string; company: string; location?: string | null; match_level: "meets" | "partly"; match: Match | null; first_seen_at: string };
+export type Candidate = {
+  id: string; title: string; company: string; location?: string | null; match_level: "meets" | "partly"; match: Match | null; first_seen_at: string;
+  /** Kept with the match: fit % (null when nothing could be checked) and the pay sort key (0 with no readable pay). */
+  fit_pct?: number | null; pay_rank?: number; compensation?: string | null; pay_currency?: string | null; pay_home?: boolean | null;
+};
+export type HuntSort = Exclude<SortKey, "newest">;
 
 /**
- * Best first: meets before partly, then fewer points to check, then more criteria met. Among jobs that
- * fit equally well, those a "sort lower" rule names come after the rest. Then newest.
+ * Best first. By fit (the default): highest fit %, with no fit % last. By pay: highest pay in the
+ * candidate's currency, then other currencies, then none, and fit % among equals. Then meets
+ * before partly, fewer points to check, more criteria met. Among jobs that fit equally well, those
+ * a "sort lower" rule names come after the rest. Then newest.
  */
-export function rankCandidates<T extends Candidate>(rows: T[], rules: SortRule[] = []): T[] {
+export function rankCandidates<T extends Candidate>(rows: T[], rules: SortRule[] = [], sort: HuntSort = "fit"): T[] {
   const met = (c: Candidate) => c.match?.criteria.filter((x) => x.result === "meets").length ?? 0;
   const lowered = new Set(rules.length ? rows.filter((r) => rulesFor(r, rules).length > 0).map((r) => r.id) : []);
   const low = (c: Candidate) => (lowered.has(c.id) ? 1 : 0);
+  const fit = (c: Candidate) => c.fit_pct ?? -1;
+  const pay = (c: Candidate) => (sort === "pay" ? c.pay_rank ?? 0 : 0);
   return [...rows].sort((a, b) =>
+    pay(b) - pay(a) ||
+    fit(b) - fit(a) ||
     (a.match_level === b.match_level ? 0 : a.match_level === "meets" ? -1 : 1) ||
     (a.match?.to_check ?? 99) - (b.match?.to_check ?? 99) ||
     met(b) - met(a) ||
@@ -665,22 +677,26 @@ export async function listUnpreparedJobs(ctx: Ctx, withKey: boolean): Promise<st
 }
 
 /** Open postings matched against the current profile that fit and are not prepared yet, on the tracker or not. */
-async function listCandidatesDb(ctx: Ctx, profileVersionId: string, opts: { withKey: boolean }): Promise<Candidate[]> {
+async function listCandidatesDb(ctx: Ctx, profileVersionId: string, opts: { withKey: boolean; sort?: HuntSort }): Promise<Candidate[]> {
   return (await listFitting<Candidate>(ctx, profileVersionId, opts)).found;
 }
 
-export const CANDIDATE_COLUMNS = "id, title, company, location, match_level, match, first_seen_at";
+export const CANDIDATE_COLUMNS = "id, title, company, location, match_level, match, first_seen_at, fit_pct, pay_rank, compensation, pay_currency, pay_home";
 
 /**
  * The same, with any extra columns the caller shows, and the ids of all saved jobs still to prepare.
  * The reads run in this order on purpose: a posting being saved meanwhile is then found unsaved,
  * saved or both (kept once), and never missed.
  */
-export async function listFitting<T extends Candidate>(ctx: Ctx, profileVersionId: string, opts: { withKey: boolean; columns?: string }): Promise<{ found: T[]; unprepared: string[] }> {
-  const fitting = () => ctx.supabase.from("found_jobs").select(opts.columns ?? CANDIDATE_COLUMNS)
-    .eq("user_id", ctx.userId).is("dismissed_at", null).is("gone_at", null)
-    .eq("match_profile_version", profileVersionId).in("match_level", ["meets", "partly"])
-    .order("first_seen_at", { ascending: false }).limit(100);
+export async function listFitting<T extends Candidate>(ctx: Ctx, profileVersionId: string, opts: { withKey: boolean; columns?: string; sort?: HuntSort }): Promise<{ found: T[]; unprepared: string[] }> {
+  // The best 100 in the chosen order, so a long list does not leave its best jobs out.
+  const fitting = () => {
+    let q = ctx.supabase.from("found_jobs").select(opts.columns ?? CANDIDATE_COLUMNS)
+      .eq("user_id", ctx.userId).is("dismissed_at", null).is("gone_at", null)
+      .eq("match_profile_version", profileVersionId).in("match_level", ["meets", "partly"]);
+    for (const col of SORT_COLUMNS[opts.sort ?? "fit"]) q = q.order(col, { ascending: false });
+    return q.limit(100);
+  };
   const fresh = await fitting().is("saved_job_id", null);
   const unprepared = await listUnpreparedJobs(ctx, opts.withKey);
   const saved = await fitting().in("saved_job_id", unprepared);
@@ -712,7 +728,7 @@ const safeMessage = (e: unknown) =>
  * Prepare packages for up to `limit` (at most BATCH_MAX) of the candidate's best open matches:
  * each is saved to the tracker if it is not there yet, then prepared. Two at a time; one job failing does not stop the rest.
  */
-export async function runBatchHunt(ctx: Ctx, opts: { limit?: number } = {}, deps: HuntDeps = {}): Promise<BatchSummary> {
+export async function runBatchHunt(ctx: Ctx, opts: { limit?: number; sort?: HuntSort } = {}, deps: HuntDeps = {}): Promise<BatchSummary> {
   const d = withDefaults(deps);
   const limit = Math.max(1, Math.min(BATCH_MAX, Math.floor(opts.limit ?? BATCH_MAX)));
   const profile = await d.getApprovedProfile(ctx);
@@ -724,8 +740,10 @@ export async function runBatchHunt(ctx: Ctx, opts: { limit?: number } = {}, deps
   const quota = engine?.kind === "hosted" ? await d.getHostedQuota(ctx) : engine ? await d.getAgentQuota(ctx) : null;
   if (quota && "agreed" in quota && !quota.agreed) throw new ConsentNeededError();
   // The candidate's "sort lower" rules order the picks too. Only a convenience: without them, fit alone decides.
-  const [candidates, rules] = await Promise.all([d.listCandidates(ctx, profile.id, { withKey: willUseKey }), d.listSortRules(ctx).catch(() => [] as SortRule[])]);
-  const picks = rankCandidates(candidates, rules).slice(0, limit);
+  // The picks follow the order the candidate chose on Hunt.
+  const sort = opts.sort ?? "fit";
+  const [candidates, rules] = await Promise.all([d.listCandidates(ctx, profile.id, { withKey: willUseKey, sort }), d.listSortRules(ctx).catch(() => [] as SortRule[])]);
+  const picks = rankCandidates(candidates, rules, sort).slice(0, limit);
 
   // Do not save more postings to the tracker than there are runs left for (when a key will be used).
   let budget = quota ? quota.remaining : Infinity;

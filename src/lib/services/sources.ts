@@ -9,6 +9,7 @@ import type { Application, Job } from "./applications";
 import { getApprovedProfile } from "./profile";
 import { MATCH_METHOD, matchPosting, rolesFor, titleHasRole, type Match, type MatchLevel } from "@/lib/fit/match";
 import { cityCondition, exactLike, type QuickFilters } from "@/lib/sources/job-filters";
+import { fitPct, homeCurrency, payKey, postingText, type SortKey } from "@/lib/fit/order";
 
 /** Job discovery from employers' public boards and job feeds. Off unless JOB_SOURCES_ENABLED=1. */
 export const sourcesEnabled = () => process.env.JOB_SOURCES_ENABLED === "1";
@@ -26,6 +27,10 @@ export type FoundJob = {
   published_at: string | null; first_seen_at: string; last_seen_at: string; gone_at: string | null;
   dismissed_at: string | null; saved_job_id: string | null;
   match: Match | null; match_level: MatchLevel | null; match_profile_version: string | null;
+  /** Fit % and pay, worked out with the match (null until then, or when nothing could be read). */
+  fit_pct: number | null; pay_currency: string | null; pay_year_max: number | null; pay_home: boolean | null;
+  /** Sort keys the database keeps from them: fit % or -1, and pay in the candidate's currency, then other currencies, then 0. */
+  fit_rank: number; pay_rank: number;
   /** The catalog's full text of the posting, when it came from the catalog (listFound only). */
   catalog_jobs?: { details: string } | null;
 };
@@ -152,14 +157,15 @@ export async function checkSource(ctx: Ctx, sourceId: string, fetcher?: Fetcher)
   return rec.data as { added: number; gone: number; listed: number };
 }
 
-export type FeedFilter = Partial<QuickFilters> & { q?: string; /** A followed board's id, or "catalog" for Job Hunter's company list. */ source?: string; show?: "open" | "saved" | "dismissed" | "gone"; match?: MatchLevel | "fits" };
+export type FeedFilter = Partial<QuickFilters> & { sort?: SortKey; q?: string; /** A followed board's id, or "catalog" for Job Hunter's company list. */ source?: string; show?: "open" | "saved" | "dismissed" | "gone"; match?: MatchLevel | "fits" };
 
 const MATCH_BATCH = 500;
 const MATCH_ROUNDS = 4;
 
 /**
  * Bring stored matches up to date with the approved profile: postings never matched, matched
- * against an older profile or by older rules (MATCH_METHOD), or changed since. Up to 2,000 a call (the per-candidate maximum is
+ * against an older profile or by older rules (MATCH_METHOD), or changed since. Fit % and pay are
+ * worked out with them, and again for postings matched elsewhere without them (the scheduled board check). Up to 2,000 a call (the per-candidate maximum is
  * 20 boards × 500); returns how many are still stale. Without an approved profile, does nothing.
  */
 export async function refreshMatches(ctx: Ctx, known?: Awaited<ReturnType<typeof getApprovedProfile>>): Promise<{ profileVersion: string | null; stale: number; updated: number }> {
@@ -169,8 +175,10 @@ export async function refreshMatches(ctx: Ctx, known?: Awaited<ReturnType<typeof
   // Roles from the preferences, or the headline when none are chosen (as for jobs for you).
   const prefs = { ...profile.preferences, desired_roles: rolesFor(profile.preferences, profile.data) };
   const staleQuery = () => ctx.supabase.from("found_jobs")
-    .select("id, title, location, workplace, compensation, department, summary, catalog_jobs(details)", { count: "exact" })
-    .eq("user_id", ctx.userId).or(`match_profile_version.is.null,match_profile_version.neq.${profile.id},match->>method.neq.${MATCH_METHOD}`);
+    .select("id, title, company, location, workplace, compensation, department, summary, catalog_jobs(details)", { count: "exact" })
+    .eq("user_id", ctx.userId)
+    .or(`match_profile_version.is.null,match_profile_version.neq.${profile.id},match->>method.neq.${MATCH_METHOD},fit_profile_version.is.null,fit_profile_version.neq.${profile.id}`);
+  const home = homeCurrency(profile.preferences);
   let updated = 0;
   for (let round = 0; round < MATCH_ROUNDS; round++) {
     const res = await staleQuery().order("id").limit(MATCH_BATCH);
@@ -179,10 +187,12 @@ export async function refreshMatches(ctx: Ctx, known?: Awaited<ReturnType<typeof
     if (rows.length === 0) return { profileVersion: profile.id, stale: 0, updated };
     const items = rows.map((r) => {
       // The posting's text for the skills check: the catalog's copy, else what is kept here.
-      const row = r as unknown as Pick<FoundJob, "title" | "location" | "workplace" | "compensation" | "department" | "summary"> & { catalog_jobs: { details: string } | null };
-      const text = row.catalog_jobs?.details || [row.department, row.summary].filter(Boolean).join("\n");
+      const row = r as unknown as Pick<FoundJob, "title" | "company" | "location" | "workplace" | "compensation" | "department" | "summary"> & { catalog_jobs: { details: string } | null };
+      const text = postingText(row);
       const m = matchPosting({ ...row, text }, profile.data, prefs);
-      return { id: r.id, level: m.level, match: m };
+      // The fit check reads the candidate's own preferences, as the card's full check does.
+      const fit = fitPct(profile.data, profile.preferences, { title: row.title, company: row.company, location: row.location, description: text });
+      return { id: r.id, level: m.level, match: m, fit, ...payKey(row.compensation, home) };
     });
     const rec = await ctx.supabase.rpc("record_matches", { p_profile_version: profile.id, p_items: items });
     if (rec.error) fail("record matches", rec.error.message);
@@ -192,13 +202,21 @@ export async function refreshMatches(ctx: Ctx, known?: Awaited<ReturnType<typeof
   return { profileVersion: profile.id, stale: left.count ?? 0, updated };
 }
 
-/** Found postings, newest first, 50 a page. Search matches title, company, location or department. */
+/** The columns each order reads, best first; ties go to the newest, then by id. */
+export const SORT_COLUMNS: Record<SortKey, ("fit_rank" | "pay_rank" | "first_seen_at")[]> = {
+  fit: ["fit_rank", "first_seen_at"],
+  pay: ["pay_rank", "fit_rank", "first_seen_at"],
+  newest: ["first_seen_at"],
+};
+
+/** Found postings, best fit first unless another order is chosen, 50 a page. Search matches title, company, location or department. */
 export async function listFound(ctx: Ctx, filter: FeedFilter, cursor?: string, dir?: "older" | "newer") {
   const term = (filter.q ?? "").replace(/[^\p{L}\p{N} +#.&/-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
   const search = term ? ["title", "company", "location", "department"].map((c) => `${c}.ilike.${JSON.stringify(`%${term}%`)}`).join(",") : null;
   const cities = cityCondition(filter.city ?? []);
   const since = new Date(Date.now() - (filter.days ?? 0) * 86_400_000).toISOString();
-  return keysetPage<FoundJob>("first_seen_at", FEED_PAGE, cursor, dir, ({ or, ascending, limit }) => {
+  const cols = SORT_COLUMNS[filter.sort ?? "fit"];
+  return keysetPage<FoundJob>(cols, FEED_PAGE, cursor, dir, ({ or, ascending, limit }) => {
     // With the catalog's full text, for the fit check on each card.
     let q = ctx.supabase.from("found_jobs").select("*, catalog_jobs(details)").eq("user_id", ctx.userId);
     const show = filter.show ?? "open";
@@ -217,7 +235,8 @@ export async function listFound(ctx: Ctx, filter: FeedFilter, cursor?: string, d
     const groups = [or, search, cities].filter((g): g is string => Boolean(g));
     if (groups.length > 1) q = q.or(`and(${groups.map((g) => `or(${g})`).join(",")})`);
     else if (groups.length === 1) q = q.or(groups[0]);
-    return q.order("first_seen_at", { ascending }).order("id", { ascending }).limit(limit);
+    for (const col of cols) q = q.order(col, { ascending });
+    return q.order("id", { ascending }).limit(limit);
   }, "found jobs");
 }
 

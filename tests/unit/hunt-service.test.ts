@@ -243,6 +243,32 @@ describe("batch", () => {
     expect(rankCandidates(rows, [rule]).map((c) => c.id)).toEqual(["cr", "sw", "weak"]);
   });
 
+  it("by fit (the default), puts the highest fit % first and jobs with none last, ahead of the preference order", () => {
+    const fit = (c: Candidate, pct: number | null) => ({ ...c, fit_pct: pct });
+    const rows = [fit(cand("none", "meets", 0), null), fit(cand("low", "meets", 0), 20), fit(cand("high", "partly", 1), 80), fit(cand("tie", "meets", 0), 80)];
+    expect(rankCandidates(rows).map((c) => c.id)).toEqual(["tie", "high", "low", "none"]);
+  });
+
+  it("by pay, puts the highest pay key first, then fit % among equals", () => {
+    const at = (c: Candidate, pay: number, pct: number | null) => ({ ...c, pay_rank: pay, fit_pct: pct });
+    const rows = [at(cand("nopay", "meets", 0), 0, 90), at(cand("usd", "meets", 0), 10_000_000_200_000, 50), at(cand("inr", "meets", 0), 20_000_004_000_000, 10), at(cand("inr2", "meets", 0), 20_000_004_000_000, 60)];
+    expect(rankCandidates(rows, [], "pay").map((c) => c.id)).toEqual(["inr2", "inr", "usd", "nopay"]);
+    // By fit, pay is ignored.
+    expect(rankCandidates(rows, [], "fit").map((c) => c.id)).toEqual(["nopay", "inr2", "usd", "inr"]);
+  });
+
+  it("a batch picks the top jobs in the order the candidate chose", async () => {
+    const jobs = [{ ...cand("a", "meets", 0), fit_pct: 30, pay_rank: 20_000_009_000_000 }, { ...cand("b", "meets", 0), fit_pct: 90, pay_rank: 0 }];
+    const { d } = deps({
+      listCandidates: vi.fn(async () => jobs),
+      getAgentQuota: vi.fn(async () => ({ runs: 0, cap: 25, remaining: 25, periodStart: "", resetsAt: "" })),
+      saveFound: vi.fn(async () => ({ job: { id: JOB } })),
+    });
+    expect((await runBatchHunt(ctx, { limit: 1 }, d)).items.map((i) => i.foundJobId)).toEqual(["b"]);
+    expect((await runBatchHunt(ctx, { limit: 1, sort: "pay" }, d)).items.map((i) => i.foundJobId)).toEqual(["a"]);
+    expect(d.listCandidates).toHaveBeenLastCalledWith(ctx, expect.any(String), expect.objectContaining({ sort: "pay" }));
+  });
+
   it("keeps going when one job fails, and reports it", async () => {
     const jobs = ["j1", "j2", "j3"].map((id) => cand(id, "meets", 0));
     const { d } = deps({

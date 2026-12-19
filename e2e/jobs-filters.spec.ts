@@ -19,7 +19,7 @@ async function candidate() {
   const src = ok(await admin.from("job_sources").insert({ user_id, provider: "rss", board: "e2e-filters", company: "E2E feed", feed_url: "https://feeds.example.com/filters" }).select("id").single())!;
   const job = (i: number, title: string, location: string, workplace: string) => ({
     user_id, source_id: src.id, external_id: `f-${i}`, title, company: "Acme Pay", location, workplace, url: `https://jobs.example.com/${i}`, summary: "Own the roadmap.",
-    match_level: "meets", match_profile_version: pv.id,
+    match_level: "meets", match_profile_version: pv.id, fit_profile_version: pv.id,
     match: { method: "preferences_v3", level: "meets", criteria: [{ topic: "Role", result: "meets", note: "The title matches." }], to_check: 0, skills: [] },
   });
   ok(await admin.from("found_jobs").insert([job(1, "Remote Product Manager", "Bengaluru", "remote"), job(2, "Pune Product Manager", "Pune", "hybrid")]));
