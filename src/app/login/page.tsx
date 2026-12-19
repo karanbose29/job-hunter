@@ -10,6 +10,7 @@ import { PROVIDERS, enabledProviders, isProvider } from "@/lib/auth-providers";
 import { afterSignIn } from "@/lib/share";
 import { JOIN_COOKIE, readJoinCookie } from "@/lib/beta";
 import { INVITE_COOKIE, normaliseInviteCode } from "@/lib/invites";
+import { GoogleButton } from "@/components/GoogleButton";
 
 const creds = z.object({
   email: z.string().trim().email("Enter a valid email address."),
@@ -80,6 +81,17 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const sp = await searchParams;
   const providers = await enabledProviders();
   const next = afterSignIn(sp.next);
+  // Google's own button (so its account chooser says Job Hunter) once its web client id is set;
+  // until then, and if Google's script cannot load, the redirect sign-in through Supabase.
+  const googleId = process.env.GOOGLE_WEB_CLIENT_ID?.trim();
+  const providerButton = (p: (typeof providers)[number]) => (
+    <form key={p} action={signInWithProvider}>
+      <SubmitButton name="provider" value={p} className={`btn btn-lg w-full justify-center${p === "google" ? " btn-google" : ""}`}>
+        <ProviderLogo provider={p} />
+        Continue with {PROVIDERS[p]}
+      </SubmitButton>
+    </form>
+  );
   return (
     <section className="mx-auto w-full max-w-[400px] sm:pt-6">
       <div className="card sm:p-6!">
@@ -91,14 +103,11 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           {!next && sp.from === "preview" && <p className="notice">Create a free account to open these jobs. Then add your CV once more, and they appear in Jobs with new ones as they open.</p>}
           {providers.length > 0 && (
             <>
-              <form action={signInWithProvider} className="space-y-2.5">
-                {providers.map((p) => (
-                  <SubmitButton key={p} name="provider" value={p} className={`btn btn-lg w-full justify-center${p === "google" ? " btn-google" : ""}`}>
-                    <ProviderLogo provider={p} />
-                    Continue with {PROVIDERS[p]}
-                  </SubmitButton>
-                ))}
-              </form>
+              <div className="space-y-2.5">
+                {providers.map((p) => p === "google" && googleId
+                  ? <GoogleButton key={p} clientId={googleId} next={next} fallback={providerButton(p)} />
+                  : providerButton(p))}
+              </div>
               <p className="or-divider hint">or use email</p>
             </>
           )}

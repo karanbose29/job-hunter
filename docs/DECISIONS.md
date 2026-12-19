@@ -169,3 +169,10 @@
 - A CV with no headings: from the first date range below the contact lines, the lines are its jobs, the lines above that its summary, and a line naming a degree with a year its education. A range such as `2014 - 2019` also matches the phone pattern, so contact lines are only looked for above it.
 - The replay no longer counts the "Key projects" heading as a job. The reader was right; the scorer was wrong.
 - Replay baseline raised to dates 1, number of jobs 1, overall 0.984.
+
+## Google's own sign-in button (19 Dec 2026)
+
+- Google's account chooser named the Supabase address (`<project>.supabase.co`) because the redirect sign-in returns there. The login page now uses Google's own button (Google Identity Services) on job-hunter.tech: Google hands the page an ID token, and the server signs in with `signInWithIdToken`, checked against a one-time nonce. No paid Supabase custom domain.
+- It is on only when `GOOGLE_WEB_CLIENT_ID` is set (the same web client Supabase's Google provider uses), and falls back to the redirect sign-in if Google's script cannot load. LinkedIn is unchanged.
+- Google shows "Job Hunter" once the OAuth consent screen's branding is verified for job-hunter.tech. The privacy notice says the button loads from Google.
+

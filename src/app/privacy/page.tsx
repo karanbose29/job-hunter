@@ -141,7 +141,7 @@ export default async function PrivacyPage() {
         <li><strong>Vercel</strong> runs the website. Your requests pass through its servers, which may be outside India, and it keeps short-lived request logs. These can include the address of a page you open, which for a job you share or send carries its link, title and description or selected text.</li>
         {hosted && <li><strong>{ai.to}</strong> runs the AI that writes your drafts, only if you agree to use it, as described above.</li>}
         <li><strong>Your AI provider</strong>, only if you connect your own key, as described above.</li>
-        <li><strong>Google</strong> and <strong>LinkedIn</strong>, only if you choose to sign in with them. They learn that you signed in to Job Hunter.</li>
+        <li><strong>Google</strong> and <strong>LinkedIn</strong>, only if you choose to sign in with them. They learn that you signed in to Job Hunter. Our sign-in page also shows Google&apos;s own sign-in button, which loads from Google, so Google can see that you opened that page even if you do not use it.</li>
         <li><strong>Resend</strong> sends our emails: account emails, alert emails if you turn them on, beta invites, and updates and offers unless you unsubscribe. It receives your email address and the email it sends, which for alerts and matching jobs includes the titles of jobs and tasks.</li>
         {recording && <li><strong>PostHog</strong> keeps the recordings described above, possibly outside India.</li>}
       </ul>
