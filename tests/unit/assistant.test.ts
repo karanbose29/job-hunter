@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ACTION_KEY, draftRows, inShow, referralSuggestions, shortcuts, type AskFact, type CheckFact, mergeSteps, pillText, readShow, showCounts, suggestions, urgentLine, type AssistantApp, type Remembered, type WatchRole } from "@/lib/assistant";
-import { indiaLocalInput } from "@/lib/dates";
+import { addDays, indiaLocalInput, todayInIndia } from "@/lib/dates";
 import { matchBucket } from "@/lib/fit/bucket";
 import type { Criterion, Match } from "@/lib/fit/match";
 import type { NextStep } from "@/lib/next-steps";
@@ -14,17 +14,23 @@ const ago = (days: number, hours = 0) => new Date(NOW.getTime() - days * 864e5 -
 const ahead = (days: number, hours = 0) => new Date(NOW.getTime() + days * 864e5 + hours * 3600e3).toISOString();
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-const app = (n: number, over: Partial<AssistantApp> = {}): AssistantApp => ({
-  id: id(n), stage: "applied", follow_up_from: ago(8), stage_changed_at: ago(8), next_action_due: null, interview_at: null,
-  awaiting_confirmation: false, job: { id: id(100 + n), title: `Role ${n}`, company: "Acme" },
-  followUps: 0, contacts: 1, drafts: 0, approved: 0, ...over,
-});
+const app = (n: number, over: Partial<AssistantApp> = {}): AssistantApp => {
+  const a = {
+    id: id(n), stage: "applied" as const, follow_up_from: ago(8), stage_changed_at: ago(8), next_action_due: null, interview_at: null,
+    awaiting_confirmation: false, job: { id: id(100 + n), title: `Role ${n}`, company: "Acme" },
+    followUps: 0, contacts: 1, drafts: 0, approved: 0, ...over,
+  };
+  // As the database works it out: the chosen date, else 7 days after follow_up_from in India.
+  return { ...a, follow_up_due_on: over.follow_up_due_on ?? addDays(todayInIndia(new Date(a.follow_up_from)), 7) };
+};
 const run = (apps: AssistantApp[], remembered: Remembered[] = [], watch: WatchRole[] = []) => suggestions(apps, watch, remembered, NOW, TODAY);
 const types = (apps: AssistantApp[], remembered: Remembered[] = []) => run(apps, remembered).map((s) => s.type);
 
 describe("follow-ups", () => {
   it("suggests one 7 days after applying, with plain wording about what is recorded", () => {
-    expect(types([app(1, { follow_up_from: ago(6, 23) })])).toEqual([]);
+    expect(types([app(1, { follow_up_from: ago(6) })])).toEqual([]);
+    // Counted in India's calendar days: applied on the 10th, due on the 17th whatever the hour.
+    expect(types([app(1, { follow_up_from: ago(6, 23) })])).toEqual(["follow_up"]);
     const [s] = run([app(1)]);
     expect(s).toMatchObject({ type: "follow_up", priority: "high", done: "I've followed up", href: `/jobs/${id(101)}?tab=prepare#messages` });
     expect(s.reason).toBe("Applied 8 days ago. No response recorded in Job Hunter.");
@@ -34,6 +40,11 @@ describe("follow-ups", () => {
   it("restarts from the last follow-up (follow_up_from) and says so", () => {
     expect(types([app(1, { followUps: 1, follow_up_from: ago(3) })])).toEqual([]);
     expect(run([app(1, { followUps: 1, follow_up_from: ago(9) })])[0].reason).toBe("Followed up 9 days ago. No response recorded in Job Hunter.");
+  });
+
+  it("follows the follow-up date the candidate chose, earlier or later than 7 days", () => {
+    expect(types([app(1, { follow_up_from: ago(2), follow_up_due_on: TODAY })])).toEqual(["follow_up"]);
+    expect(types([app(1, { follow_up_from: ago(20), follow_up_due_on: "2026-12-18" })])).toEqual([]);
   });
 
   it("waits for a date set on the card, such as a date the recruiter promised", () => {

@@ -17,3 +17,8 @@ export function indiaLocalInput(iso: string): string {
   }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
 }
+
+/** A YYYY-MM-DD date `n` days later (or earlier, for a negative `n`). */
+export function addDays(iso: string, n: number): string {
+  return new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+}

@@ -9,13 +9,15 @@ import { OpenEmployerSite } from "@/components/OpenEmployerSite";
 import { Pager } from "@/components/Pager";
 import { StageForm } from "@/components/StageForm";
 import { requireUser } from "@/lib/auth";
-import { bannerDue, columnOf, getJobWithApplication, listTimeline, needsConfirmation } from "@/lib/services/applications";
+import {
+  bannerDue, columnOf, FOLLOW_UP_STATUS_LABEL, followUpStatus, getJobWithApplication, listFollowUpDates, listTimeline, needsConfirmation,
+} from "@/lib/services/applications";
 import { MessageDrafts } from "@/components/MessageDrafts";
 import { ReferralBadge } from "@/components/contacts/ReferralBadge";
 import { PeopleCard } from "@/components/People";
 import { AddTaskForm, GroupedTasks } from "@/components/Tasks";
 import { ROLE_LABEL, contactOptions, listPeople, openTasks } from "@/lib/services/crm";
-import { indiaLocalInput, shortDate, todayInIndia } from "@/lib/dates";
+import { addDays, indiaLocalInput, shortDate, todayInIndia } from "@/lib/dates";
 import { watchedCompany } from "@/lib/services/assistant";
 import { unwatchCompanyAction, watchCompanyAction } from "@/app/dashboard/actions";
 import { listDrafts } from "@/lib/services/prep";
@@ -25,7 +27,7 @@ import { getApprovedProfile } from "@/lib/services/profile";
 import { OUTCOME_LABEL, STAGE_LABEL } from "@/lib/services/types";
 import { ASSESSMENT_METHOD, fitScore } from "@/lib/fit/assess";
 import { FitDetails, fitTone } from "@/components/FitDetails";
-import { addNoteAction, followedUpAction, nextActionAction, roundAction } from "@/app/track/actions";
+import { addNoteAction, followedUpAction, followUpDateAction, nextActionAction, roundAction } from "@/app/track/actions";
 import { addDescriptionAction, assessAction } from "./actions";
 import { SubmitButton } from "@/components/SubmitButton";
 
@@ -35,8 +37,10 @@ const EVENT_LABEL: Record<string, string> = {
   still_working: "You said you were still working on it", next_action_set: "Next action updated",
   job_edited: "Job details edited", submission_retracted: "Moved back, so the earlier submission record was cleared", document_marked_used: "You marked a document as used",
   document_unmarked: "You unmarked a document as used", followed_up: "You followed up", round_changed: "Interview round updated", interview_time_changed: "Interview time updated",
+  follow_up_date_set: "You set the follow-up date",
 };
-const historyDetail = (d: { reason?: string; outcome?: string; round?: string } | null) => {
+const historyDetail = (d: { reason?: string; outcome?: string; round?: string; due?: string } | null) => {
+  if (d?.due) return ` (${shortDate(d.due)})`;
   const parts = [d?.outcome && OUTCOME_LABEL[d.outcome as keyof typeof OUTCOME_LABEL], d?.round, d?.reason].filter(Boolean);
   return parts.length ? ` (${parts.join(", ")})` : "";
 };
@@ -59,9 +63,10 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
     // Only a convenience: if the watchlist cannot be read, the page shows without the button.
     watchedCompany(ctx, job.company).then((w) => ({ w }), () => null),
   ]);
-  const [drafts, people, options, tasks] = app
-    ? await Promise.all([listDrafts(ctx, id), listPeople(ctx, app.id), contactOptions(ctx, job.company), openTasks(ctx, { applicationId: app.id })])
-    : [null, [], [], []];
+  const [drafts, people, options, tasks, followUps] = app
+    ? await Promise.all([listDrafts(ctx, id), listPeople(ctx, app.id), contactOptions(ctx, job.company), openTasks(ctx, { applicationId: app.id }),
+      listFollowUpDates(ctx, [app.id]).then((m) => m.get(app.id) ?? [])])
+    : [null, [], [], [], []];
   // For each approved CV wording on this page, how many accepted lines could not be placed in the complete CV.
   const unplacedBy = new Map(await Promise.all(docs.rows.filter((d) => d.kind === "cv_wording" && d.status === "approved")
     .map(async (d) => [d.id, (await cvForDocument(ctx, d).catch(() => null))?.cv.unplaced.length ?? 0] as const)));
@@ -330,6 +335,47 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
               {app.applied_provenance === "manual_move" && <p className="hint">Moved to Applied by hand.</p>}
               {app.followed_up_at && <p className="hint">Last followed up {new Date(app.followed_up_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</p>}
               {needsConfirmation(app) && !bannerDue(app) && <ConfirmSubmitted applicationId={app.id} back={back} />}
+              {(app.stage === "applied" || followUps.length > 0) && (
+                <section className="space-y-2" aria-labelledby="follow-up-h">
+                  <h3 id="follow-up-h" className="text-sm font-semibold">Follow-up dates</h3>
+                  {app.stage === "applied" && (
+                    <form action={followUpDateAction} className="space-y-2">
+                      <input type="hidden" name="application_id" value={app.id} />
+                      <input type="hidden" name="back" value={back} />
+                      <p className={`m-0 text-sm ${app.follow_up_due_on < today ? "text-bad" : ""}`}>
+                        {app.follow_up_due_on < today ? `Was due ${shortDate(app.follow_up_due_on)}` : app.follow_up_due_on === today ? "Due today" : `Next: ${shortDate(app.follow_up_due_on)}`}
+                        {app.follow_up_chosen_on ? " (your date)" : " (7 days after you applied or last followed up)"}
+                      </p>
+                      <p id="fu-quick" className="hint text-sm m-0">Change it to:</p>
+                      <div className="flex flex-wrap gap-2" role="group" aria-labelledby="fu-quick">
+                        {[{ d: 0, l: "Today" }, { d: 1, l: "Tomorrow" }, { d: 3, l: "In 3 days" }, { d: 7, l: "In a week" }].map((q) => (
+                          <button key={q.d} name="quick" value={String(q.d)} className="btn text-sm">{q.l}<span className="sr-only">, {shortDate(addDays(today, q.d))}</span></button>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap items-end gap-2">
+                        <div>
+                          <label htmlFor="fu-due" className="label">Or pick a date</label>
+                          <input id="fu-due" name="due" type="date" min={today} max={addDays(today, 365)} className="input" />
+                        </div>
+                        <button className="btn text-sm">Save date</button>
+                      </div>
+                    </form>
+                  )}
+                  {followUps.length > 0 && (
+                    <ul className="text-sm divide-y divide-border m-0 p-0 list-none" aria-label="All follow-up dates">
+                      {followUps.map((d) => {
+                        const st = followUpStatus(d, today);
+                        return (
+                          <li key={d.id} className="py-1.5 flex flex-wrap gap-x-2">
+                            <span className="font-medium">{shortDate(d.due_on)}</span>
+                            <span className={st === "missed" ? "text-bad" : "hint"}>{FOLLOW_UP_STATUS_LABEL[st]}{d.set_by === "you" ? ", your date" : ""}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </section>
+              )}
               {app.stage === "interviewing" && (
                 <form id="interview" action={roundAction} className="flex flex-wrap items-end gap-2">
                   <input type="hidden" name="application_id" value={app.id} />

@@ -187,3 +187,11 @@
 - Both pages open with the best fit first, and every card shows its fit % and pay ("Not stated" when there is none). A Sort chip offers Best fit and Highest pay, plus Newest on Jobs. It lives in the URL as `sort`, like the filters.
 - Fit % and pay are saved with each found job when it is matched, so the order holds across every page of Jobs. Pay is never converted: pay in the candidate's own currency (from their pay preference, else rupees) comes first, then other currencies, then no stated pay.
 - "Run Hunt on top N" takes the top jobs in the order Hunt shows, and the button says which ("by fit" or "by pay"). Among equal fit, the preference order and "sort lower" rules still decide.
+
+## Follow up by hand, with dates the candidate picks (19 Dec 2026)
+
+- Follow up is still not a stage. It holds Applied cards whose follow-up date has come. That date is stored on the card (`applications.follow_up_due_on`): the date the candidate chose, else 7 days after they applied or last followed up, counted in India's calendar days. The automatic move after 7 days is unchanged, and nothing runs on a schedule.
+- Candidates can drag a card into Follow up (due today), or use the ⋯ menu's "Follow up…", which asks for a date: today, tomorrow, in 3 days, in a week, in 2 weeks, or another date within a year. A card from Saved, Ready or a later stage moves to Applied with it, as a move to Applied does.
+- Moving a card from Follow up back to Applied means "not yet": its date moves 7 days out. Following up, or any stage change, drops the chosen date, so the 7-day rule applies again.
+- Every date a card has had is kept (`follow_up_dates`), with how it ended: followed up, changed, missed (it passed before the candidate followed up or changed it) or the card moved on. Board cards show the current date and the last three earlier ones; the job page lists them all and can change the date without script.
+- The email digest and the assistant use the same date.

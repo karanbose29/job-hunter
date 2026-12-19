@@ -37,7 +37,7 @@ async function appFacts(ctx: Ctx, cards: BoardCard[]): Promise<AssistantApp[]> {
   const contacts = count(people.data ?? []);
   const docs = (c: BoardCard, status: string) => (c.job.document_versions ?? []).filter((d) => d.status === status).length;
   return cards.map((c) => ({
-    id: c.id, stage: c.stage, follow_up_from: c.follow_up_from, stage_changed_at: c.stage_changed_at, next_action_due: c.next_action_due,
+    id: c.id, stage: c.stage, follow_up_from: c.follow_up_from, follow_up_due_on: c.follow_up_due_on, stage_changed_at: c.stage_changed_at, next_action_due: c.next_action_due,
     interview_at: c.interview_at ?? null, awaiting_confirmation: c.awaiting_confirmation,
     job: { id: c.job.id, title: c.job.title, company: c.job.company },
     followUps: followUps.get(c.id) ?? 0, contacts: contacts.get(c.id) ?? 0, drafts: docs(c, "draft"), approved: docs(c, "approved"),

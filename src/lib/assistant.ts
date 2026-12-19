@@ -45,7 +45,7 @@ export type AskFact = {
 export type CheckFact = { linkId: string; applicationId: string; job: { id: string } & AskRole; contact: GraphContact; on: string };
 export type ReferralFacts = { asks: AskFact[]; checks: CheckFact[] };
 
-export type AssistantApp = Pick<Application, "id" | "stage" | "follow_up_from" | "stage_changed_at" | "next_action_due" | "interview_at" | "awaiting_confirmation"> & {
+export type AssistantApp = Pick<Application, "id" | "stage" | "follow_up_from" | "follow_up_due_on" | "stage_changed_at" | "next_action_due" | "interview_at" | "awaiting_confirmation"> & {
   job: { id: string; title: string; company: string };
   /** Follow-ups recorded since the card reached its stage. */
   followUps: number;
@@ -117,7 +117,8 @@ function forApp(a: AssistantApp, now: Date, today: string, state: (key: string) 
 
   if (a.stage === "applied") {
     const since = new Date(a.follow_up_from).getTime();
-    if (t - since < FOLLOW_UP_DAYS * DAY) return [];
+    // The card's follow-up date: 7 days after applying or the last follow-up, or the date the candidate chose.
+    if (a.follow_up_due_on > today) return [];
     // A date the candidate set on the card (say, when the recruiter promised news) comes first.
     if (a.next_action_due && a.next_action_due > today) return [];
     const quiet = `${a.followUps ? "Followed up" : "Applied"} ${plural(days(t - since), "day")} ago. No response recorded in Job Hunter.`;

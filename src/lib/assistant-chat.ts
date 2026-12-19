@@ -1,4 +1,5 @@
-import { mergeSteps, suggestions, type ActionType, type AssistantApp, type Remembered, type Suggestion, type WatchRole } from "@/lib/assistant";
+import { FOLLOW_UP_DAYS, mergeSteps, suggestions, type ActionType, type AssistantApp, type Remembered, type Suggestion, type WatchRole } from "@/lib/assistant";
+import { addDays, todayInIndia } from "@/lib/dates";
 import type { Match } from "@/lib/fit/match";
 import type { NextStep } from "@/lib/next-steps";
 import { buildDraft } from "@/lib/prep/drafts";
@@ -79,7 +80,10 @@ export const employerOf = (company: string) => employerKey(companyKey(company));
 
 type JobRef = { id: string; title: string; company: string };
 export type SnapshotApp = {
-  id: string; stage: Stage; stage_changed_at: string; follow_up_from: string; next_action: string | null; next_action_due: string | null;
+  id: string; stage: Stage; stage_changed_at: string; follow_up_from: string;
+  /** Missing from snapshots taken before migration 20270102100000. */
+  follow_up_due_on?: string;
+  next_action: string | null; next_action_due: string | null;
   interview_at: string | null; awaiting_confirmation: boolean; job: JobRef; follow_ups: number; contacts: number; drafts: number; approved: number;
 };
 export type Snapshot = {
@@ -126,7 +130,7 @@ export function readCompany(v: unknown): CompanyFacts {
  */
 export function briefSteps(s: Snapshot, now = new Date()): (NextStep | Suggestion)[] {
   const apps: AssistantApp[] = s.apps.filter((a) => ["preparing", "applied", "interviewing"].includes(a.stage)).map((a) => ({
-    id: a.id, stage: a.stage, follow_up_from: a.follow_up_from, stage_changed_at: a.stage_changed_at, next_action_due: a.next_action_due,
+    id: a.id, stage: a.stage, follow_up_from: a.follow_up_from, follow_up_due_on: a.follow_up_due_on ?? addDays(todayInIndia(new Date(a.follow_up_from)), FOLLOW_UP_DAYS), stage_changed_at: a.stage_changed_at, next_action_due: a.next_action_due,
     interview_at: a.interview_at, awaiting_confirmation: a.awaiting_confirmation, job: a.job,
     followUps: a.follow_ups, contacts: a.contacts, drafts: a.drafts, approved: a.approved,
   }));

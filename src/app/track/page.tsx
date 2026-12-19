@@ -7,9 +7,10 @@ import { SortSelect } from "@/components/track/SortSelect";
 import { TrackBoard, type CardData, type ColumnData } from "@/components/track/TrackBoard";
 import { requireUser } from "@/lib/auth";
 import {
-  bannerDue, columnOf, COLUMN_LABEL, COLUMNS, isQuiet, listAwaitingConfirmation, listBoard, listStage, needsConfirmation,
-  SORTS, type BoardCard, type Column, type Sort,
+  bannerDue, columnOf, COLUMN_LABEL, COLUMNS, followUpStatus, isQuiet, listAwaitingConfirmation, listBoard, listFollowUpDates, listStage,
+  needsConfirmation, SORTS, type BoardCard, type Column, type FollowUpDate, type Sort,
 } from "@/lib/services/applications";
+import { todayInIndia } from "@/lib/dates";
 import { countOpenTasks } from "@/lib/services/crm";
 import { getAccount, getProfileState, trialEndsAt } from "@/lib/services/profile";
 import { sourcesEnabled } from "@/lib/services/sources";
@@ -18,7 +19,7 @@ const EMPTY: Record<Column, string> = {
   saved: "No saved jobs.",
   preparing: "Nothing in progress.",
   applied: "No applications waiting.",
-  followup: "Nothing to chase yet. Cards arrive here by themselves 7 days after you apply.",
+  followup: "Nothing to chase yet. Cards arrive here 7 days after you apply, or on the date you choose. You can also drag a card here.",
   interviewing: "No interviews yet.",
   offer: "No offers yet.",
   on_hold: "No one has gone quiet.",
@@ -26,8 +27,11 @@ const EMPTY: Record<Column, string> = {
 const DAY = 864e5;
 const fmt = (d: string) => new Date(d.length === 10 ? `${d}T12:00:00` : d).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 
+/** Earlier follow-up dates shown on a card; the job page lists them all. */
+const EARLIER_SHOWN = 3;
+
 /** What the board needs to show a card, worked out on the server. */
-function toCard(c: BoardCard, now: Date): CardData {
+function toCard(c: BoardCard, now: Date, dates: FollowUpDate[] = []): CardData {
   const column = columnOf(c, now) as Column;
   const today = now.toISOString().slice(0, 10);
   const latest = [...(c.job.assessments ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
@@ -37,6 +41,12 @@ function toCard(c: BoardCard, now: Date): CardData {
     nextAction: c.next_action, nextDue: c.next_action_due, overdue: !!c.next_action_due && c.next_action_due < today,
     round: c.interview_round, appliedAt: c.applied_at, followedUpAt: c.followed_up_at,
     daysSinceFollowUpClock: column === "followup" ? Math.floor((now.getTime() - new Date(c.follow_up_from).getTime()) / DAY) : null,
+    followUpDue: c.stage === "applied" ? c.follow_up_due_on : null,
+    followUpChosen: c.stage === "applied" && !!c.follow_up_chosen_on,
+    earlierFollowUps: (() => {
+      const earlier = dates.filter((d) => d.ended_at);
+      return { shown: earlier.slice(0, EARLIER_SHOWN).map((d) => ({ due: d.due_on, status: followUpStatus(d, todayInIndia(now)) })), more: Math.max(0, earlier.length - EARLIER_SHOWN) };
+    })(),
     quietDays: isQuiet(c, now) ? Math.floor((now.getTime() - new Date(c.updated_at).getTime()) / DAY) : null,
     fit: latest && latest.result.requirements_found > 0 ? { have: latest.result.strengths.length, of: latest.result.requirements_found } : null,
     docsToReview: (c.job.document_versions ?? []).filter((d) => d.status === "draft").length,
@@ -76,6 +86,8 @@ export default async function TrackPage({ searchParams }: PageProps<"/track">) {
     getProfileState(ctx), listBoard(ctx, sort, now), listAwaitingConfirmation(ctx), getAccount(ctx), countOpenTasks(ctx),
   ]);
   const active = board.columns.reduce((n, c) => n + c.total, 0);
+  // Follow-up dates for the cards that have one now; others show none.
+  const dates = await listFollowUpDates(ctx, board.columns.filter((c) => c.column === "applied" || c.column === "followup").flatMap((c) => c.cards.map((x) => x.id)));
   if (!approved && !draft && active + board.closedTotal === 0) redirect("/profile");
   const ends = trialEndsAt(account?.trial_started_at ?? null);
   const empty = active + board.closedTotal === 0;
@@ -111,8 +123,8 @@ export default async function TrackPage({ searchParams }: PageProps<"/track">) {
           )}
         </div>
       ) : (
-        <TrackBoard columns={board.columns.map((c): ColumnData => ({
-          column: c.column, label: COLUMN_LABEL[c.column], empty: EMPTY[c.column], total: c.total, cards: c.cards.map((x) => toCard(x, now)),
+        <TrackBoard today={todayInIndia(now)} columns={board.columns.map((c): ColumnData => ({
+          column: c.column, label: COLUMN_LABEL[c.column], empty: EMPTY[c.column], total: c.total, cards: c.cards.map((x) => toCard(x, now, dates.get(x.id))),
         }))} />
       )}
     </section>
