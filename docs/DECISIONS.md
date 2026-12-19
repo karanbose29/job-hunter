@@ -176,3 +176,9 @@
 - It is on only when `GOOGLE_WEB_CLIENT_ID` is set (the same web client Supabase's Google provider uses), and falls back to the redirect sign-in if Google's script cannot load. LinkedIn is unchanged.
 - Google shows "Job Hunter" once the OAuth consent screen's branding is verified for job-hunter.tech. The privacy notice says the button loads from Google.
 
+## Delete my CV and profile (19 Dec 2026)
+
+- /profile has "Delete my CV and profile" for a fresh start without deleting the account: every CV file and its text, every profile version, and the fit checks and prepared CV wording and letters made from them. It needs a tick to confirm.
+- Jobs, applications, notes, contacts and credits stay. The free period carries on and does not restart, and the upload ledger stays, so the button cannot reset trials or upload limits.
+- Files are removed before and after the database delete, so a file from an upload already under way is not left behind.
+

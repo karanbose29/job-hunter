@@ -168,6 +168,7 @@ export default async function PrivacyPage() {
         <li>Remove a connected AI key, unfollow a feed or turn off alert emails at any time.</li>
         <li>Turn updates and partner offers off, separately, on the <Link href="/account#emails" className="link">Settings</Link> page, or stop both with the link in any of those emails, or by emailing us.</li>
         {recording && <li>Ask us to stop recording your visits.</li>}
+        <li>Delete your CV and profile at any time on the Profile page, to start again: every CV file and the text we read from it, your profile, and the fit checks and documents prepared from it. Your account, jobs and applications stay.</li>
         <li>Delete your account at any time.</li>
       </ul>
 
