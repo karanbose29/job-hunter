@@ -2,7 +2,7 @@ import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { unzipSync } from "fflate";
 import { emptyProfile, renumberFacts, type Fact, type ProfileData } from "@/lib/profile";
-import { PROJECTS_HEADING } from "@/lib/profile-display";
+import { isEducationLine, PROJECTS_HEADING } from "@/lib/profile-display";
 import { MAX_SKILLS, NO_SKILL_RULES, skillsFoundInCv, withoutSuppressed, type SkillRules } from "@/lib/skills";
 
 import { CV_FORMATS, DOC_MIME, DOCX_MIME, ODT_MIME, PDF_MIME, RTF_MIME, TEXT_MIME, type CvMime } from "./formats";
@@ -387,9 +387,26 @@ function yearsStated(text: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
-/** Word's page, column and section breaks become line breaks; other control characters (field marks such as \x0E) are dropped. */
+/**
+ * Word's page, column and section breaks become line breaks, and its table cell marks (\x07) tabs;
+ * other control characters (field marks such as \x0E) are dropped.
+ */
 export function cleanText(text: string): string {
-  return text.replace(/[\v\f]/g, "\n").replace(/[\x00-\x08\x0E-\x1F\x7F]/g, "");
+  return text.replace(/[\v\f]/g, "\n").replace(/\x07/g, "\t").replace(/[\x00-\x08\x0E-\x1F\x7F]/g, "");
+}
+
+/**
+ * One line with its spacing tidied. Tabs between words, which is how table cells and tab-aligned
+ * columns arrive ("Analyst<tab>Coral Freight<tab>Feb 2021 - Present"), become commas, so the cells
+ * read as one role line. After a bullet or a mark such as ":" or "|" a tab is only a space.
+ */
+export function tidyLine(line: string): string {
+  return line.trim()
+    .replace(/^([•●▪◦‣\-–*·]|\d+[.)])\t+/, "$1 ")
+    .replace(/[ \t]*\|[ \t]*/g, " | ")
+    .replace(/([:;,.|])[ \t]*\t[\t ]*/g, "$1 ")
+    .replace(/[ \t]*\t[\t |]*/g, ", ")
+    .replace(/\s+/g, " ");
 }
 
 export type DraftResult = { data: ProfileData; warnings: string[] };
@@ -401,7 +418,7 @@ export type DraftResult = { data: ProfileData; warnings: string[] };
 export function draftProfileFromText(text: string, now = new Date(), rules: ReaderRules = NO_RULES): DraftResult {
   const warnings: string[] = [];
   const data = emptyProfile();
-  const lines = cleanText(text).split("\n").map((l) => l.replace(/\s+/g, " ").trim());
+  const lines = cleanText(text).split("\n").map(tidyLine);
 
   const email = text.match(EMAIL)?.[0] ?? "";
   data.email = email;
@@ -442,6 +459,19 @@ export function draftProfileFromText(text: string, now = new Date(), rules: Read
     if (EMAIL.test(line) || PHONE.test(line)) contactSeen = true;
     sections[current].push(line);
   });
+  // A CV with no headings at all, often a senior one, leaves everything at the top. From the first
+  // date range after the contact lines, the lines are its jobs; any lines before that are its summary,
+  // and a line naming a degree with a year is its education.
+  if (sections.experience.length === 0) {
+    // A date range such as "2014 - 2019" also reads as a phone number, so contact lines are looked for above the first one.
+    const start = sections.header.findIndex((l) => HAS_RANGE.test(l) && !EMAIL.test(l));
+    const contact = sections.header.slice(0, Math.max(start, 0)).findLastIndex((l) => EMAIL.test(l) || PHONE.test(l));
+    if (start > 0 && contact >= 0) {
+      const moved = sections.header.splice(contact + 1);
+      sections.summary.push(...moved.slice(0, start - contact - 1));
+      for (const l of moved.slice(start - contact - 1)) (!BULLET.test(l) && isEducationLine(l) ? sections.education : sections.experience).push(l);
+    }
+  }
   for (const u of unplaced.slice(0, 3)) warnings.push(`We did not recognise the heading "${u}". Check where the lines under it went.`);
 
   // Name and headline from the top of the document.

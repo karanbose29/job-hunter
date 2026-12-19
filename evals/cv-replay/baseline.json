@@ -1,10 +1,10 @@
 {
-  "note": "Scores of the CV reader on evals/cv-replay/fixtures.ts on 18 Dec 2026, with no learning rules. CI fails below any of these. Raise them when the reader improves; never lower them to make a change pass.",
+  "note": "Scores of the CV reader on evals/cv-replay/fixtures.ts on 19 Dec 2026, with no learning rules. CI fails below any of these. Raise them when the reader improves; never lower them to make a change pass.",
   "name_accuracy": 1,
   "headline_accuracy": 1,
-  "dates_accuracy": 0.643,
-  "roles_count_accuracy": 0.643,
+  "dates_accuracy": 1,
+  "roles_count_accuracy": 1,
   "skills_precision": 0.967,
   "skills_recall": 0.935,
-  "overall_score": 0.865
+  "overall_score": 0.984
 }

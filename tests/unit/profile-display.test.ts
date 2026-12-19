@@ -112,3 +112,12 @@ describe("profile display grouping", () => {
     ]);
   });
 });
+
+describe("numeric month dates", () => {
+  it("reads 03/2020 like Mar 2020", () => {
+    expect(describeRole(["UX Designer, Spree Mobility GmbH", "03/2020 - present"]).dates).toBe("03/2020 to now");
+    expect(groupExperience([f("experience", "Analyst, Wren Foods"), f("experience", "9/2017 - 02/2020")])[0].role?.dates).toBe("9/2017 to 02/2020");
+    // No month 13: only the years are dates.
+    expect(splitRoleLine("Analyst, Wren Foods, Leeds, 13/2017 - 2020").dates).toBe("2017 to 2020");
+  });
+});

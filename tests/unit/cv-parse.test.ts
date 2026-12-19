@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { groupExperience } from "@/lib/profile-display";
-import { DOC_MIME, DOCX_MIME, ODT_MIME, PDF_MIME, RTF_MIME, TEXT_MIME, draftProfileFromText, extractCvText, inspectCv, inspectDoc, inspectOdt, pdfPageText, rtfText, sniffCvType, yearsFromRanges } from "@/lib/cv/parse";
+import { cleanText, DOC_MIME, DOCX_MIME, ODT_MIME, PDF_MIME, RTF_MIME, TEXT_MIME, draftProfileFromText, extractCvText, inspectCv, inspectDoc, inspectOdt, pdfPageText, rtfText, sniffCvType, tidyLine, yearsFromRanges } from "@/lib/cv/parse";
 
 const text = readFileSync("fixtures/synthetic-cv.txt", "utf8");
 const now = new Date("2026-12-10");
@@ -300,5 +300,55 @@ describe("a CV with no skills section", () => {
     const { data, warnings } = draftProfileFromText("Meera Iyer\n\nExperience\nCaretaker, Sunrise Homes, Pune, 2019 - Present\nLooked after the garden\n", now);
     expect(data.skills).toEqual([]);
     expect(warnings).toContain("No skills section found. Add your key skills.");
+  });
+});
+
+describe("layouts the nightly replay missed", () => {
+  const now = new Date("2026-12-18T00:00:00Z");
+  const roles = (text: string) => groupExperience(draftProfileFromText(text, now).data.facts).flatMap((g) => (g.role ? [g.role] : []));
+
+  it("reads table cells split by tabs as one role line", () => {
+    expect(tidyLine("Stock Planner\tHarbour Goods Pvt Ltd\tMar 2020 - Present")).toBe("Stock Planner, Harbour Goods Pvt Ltd, Mar 2020 - Present");
+    expect(tidyLine("•\tPlanned 40 routes a day")).toBe("• Planned 40 routes a day");
+    expect(tidyLine("Tools:\tExcel, SAP")).toBe("Tools: Excel, SAP");
+    expect(tidyLine("ana@example.test\t|\t+91 90000 00000")).toBe("ana@example.test | +91 90000 00000");
+    expect(roles("Ana Rao\nana@example.test\nExperience\nStock Planner\tHarbour Goods Pvt Ltd\tMar 2020 - Present\n- Planned routes.")).toEqual([
+      { title: "Stock Planner", where: "Harbour Goods Pvt Ltd", dates: "Mar 2020 to now" },
+    ]);
+  });
+
+  it("keeps old Word table cell marks apart", () => {
+    expect(cleanText("Buyer, Kestrel Mills\x07Jan 2019 - Present\x07")).toBe("Buyer, Kestrel Mills\tJan 2019 - Present\t");
+    expect(roles("Ana Rao\r\nana@example.test\r\nExperience\x07\r\nBuyer, Kestrel Mills\x07Jan 2019 - Present\x07\r\n- Bought cotton.")).toEqual([
+      { title: "Buyer", where: "Kestrel Mills", dates: "Jan 2019 to now" },
+    ]);
+  });
+
+  it("reads MM/YYYY dates as a role's dates", () => {
+    expect(roles("Ana Rao\nana@example.test\nWork History\nBuyer, Kestrel Mills\n04/2019 - present\n- Bought cotton.\nPlanner, Wren Foods\n01/2016 - 03/2019")).toEqual([
+      { title: "Buyer, Kestrel Mills", where: "", dates: "04/2019 to now" },
+      { title: "Planner, Wren Foods", where: "", dates: "01/2016 to 03/2019" },
+    ]);
+  });
+
+  it("finds the jobs in a CV with no headings", () => {
+    const { data, warnings } = draftProfileFromText([
+      "Ana Rao", "Plant Head", "ana@example.test | +91 90000 00000",
+      "Runs food plants.",
+      "Plant Head, Kestrel Foods, 2018 - Present", "- Ran 2 plants.",
+      "Production Manager, Wren Mills, 2012 - 2018",
+      "B.Tech, Synthetic Institute of Technology, 2012",
+    ].join("\n"), now);
+    expect(data.full_name).toBe("Ana Rao");
+    expect(data.headline).toBe("Plant Head");
+    expect(data.facts.map((x) => [x.kind, x.text])).toEqual([
+      ["summary", "Runs food plants."],
+      ["experience", "Plant Head, Kestrel Foods, 2018 - Present"],
+      ["experience", "Ran 2 plants."],
+      ["experience", "Production Manager, Wren Mills, 2012 - 2018"],
+      ["education", "B.Tech, Synthetic Institute of Technology, 2012"],
+    ]);
+    expect(data.years_experience).toBe(15);
+    expect(warnings).not.toContain("No experience section found. Add your roles manually.");
   });
 });

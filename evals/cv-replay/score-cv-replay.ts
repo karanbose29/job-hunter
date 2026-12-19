@@ -3,7 +3,7 @@
  * Each metric is the share of CVs (or skills) the reader got right, from 0 to 1.
  */
 import { draftProfileFromText, NO_RULES, type ReaderRules } from "@/lib/cv/parse";
-import { groupExperience } from "@/lib/profile-display";
+import { groupExperience, PROJECTS_HEADING } from "@/lib/profile-display";
 import type { CvFixture } from "./fixtures";
 
 export type ReplayScores = {
@@ -22,7 +22,8 @@ export const normDates = (s: string) =>
 
 export function scoreFixture(f: CvFixture, rules: ReaderRules = NO_RULES, now = new Date("2026-12-18T00:00:00Z")): FixtureResult {
   const { data } = draftProfileFromText(f.text, now, rules);
-  const roles = groupExperience(data.facts).flatMap((g) => (g.role ? [g.role] : []));
+  // Projects sit under a heading of their own, which is not a job.
+  const roles = groupExperience(data.facts).flatMap((g) => (g.role && g.head[0]?.text !== PROJECTS_HEADING ? [g.role] : []));
   const dates = (rs: { dates: string }[]) => rs.map((r) => normDates(r.dates)).sort().join("|");
   const got = new Map(data.skills.map((s) => [norm(s), s]));
   const want = new Map(f.expect.skills.map((s) => [norm(s), s]));
