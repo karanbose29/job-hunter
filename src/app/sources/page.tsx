@@ -9,7 +9,7 @@ import { Pager } from "@/components/Pager";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireUser } from "@/lib/auth";
 import { sourceLabel } from "@/lib/sources/boards";
-import { CHANNELS, channelByUrl } from "@/lib/sources/channels";
+import { ALERT_SECTION, CHANNELS, channelByUrl } from "@/lib/sources/channels";
 import { listFound, listSources, refreshMatches, sourcesEnabled, type FeedFilter, type FoundJob, type JobSource } from "@/lib/services/sources";
 import { hasRoles, rolePhrases, rolesFor } from "@/lib/fit/match";
 import { deliverForMe, deliveryDue, fillCatalogIfStale, lastDelivery } from "@/lib/services/catalog";
@@ -223,7 +223,7 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
             <p className="hint mt-2">Works with boards hosted on Greenhouse, Lever and Ashby.</p>
           </details>
         </details>
-        <details className="card [&[open]>summary]:mb-4">
+        <details id={ALERT_SECTION} className="card [&[open]>summary]:mb-4">
           <summary className="cursor-pointer font-medium">Job alert from Google <span className="hint text-sm font-normal">(needs a Google account)</span></summary>
           <GoogleAlertBuilder roles={rolePhrases(searched).slice(0, 5)} cities={cities} />
         </details>
