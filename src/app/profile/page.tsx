@@ -21,6 +21,7 @@ import { loadReaderRules } from "@/lib/services/learning-rules";
 import { sourcesEnabled } from "@/lib/services/sources";
 import { listSortRules } from "@/lib/services/sort-rules";
 import { SortedLower } from "@/components/profile/SortedLower";
+import { DeleteCvProfile } from "@/components/profile/DeleteCvProfile";
 import { discardDraftAction, manualDraftAction, saveDraftAction, saveDraftQuietAction, uploadCvAction } from "./actions";
 
 function ReplaceCv({ on, hasApproved }: { on: "draft" | "approved"; hasApproved: boolean }) {
@@ -74,6 +75,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
           skillRules={rules.skills}
         />
         </MoreRoles>
+        <div className="mt-8 border-t border-border pt-4"><DeleteCvProfile /></div>
       </section>
     );
   }
@@ -131,6 +133,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
             <p className="hint m-0">This is what Job Hunter and your AI app may use. Change what you are looking for and your skills directly. Editing anything else creates a new version; this one stays as it is until you approve the new one.</p>
             <form action={manualDraftAction}><button className="btn">Edit (creates a new version)</button></form>
             <ReplaceCv on="approved" hasApproved />
+            <DeleteCvProfile />
           </aside>
         </div>
       </section>

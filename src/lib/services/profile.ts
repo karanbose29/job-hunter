@@ -275,3 +275,28 @@ export function trialEndsAt(startedAt: string | null): Date | null {
   if (!startedAt) return null;
   return new Date(new Date(startedAt).getTime() + 30 * 24 * 60 * 60 * 1000);
 }
+
+/** Remove every file in this person's CV folder, a page at a time, until none is left. */
+async function removeAllCvFiles(ctx: Ctx) {
+  for (let round = 0; round < 20; round++) {
+    const files = await listCvFiles(ctx);
+    if (files.length === 0) return;
+    const { error } = await ctx.supabase.storage.from("cvs").remove(files.slice(0, 100));
+    if (error) throw new Error("remove CV files: " + error.message);
+  }
+  throw new Error("remove CV files: still files left");
+}
+
+/**
+ * A fresh start: delete every CV file and its text, and every profile version (draft and approved),
+ * with the fit checks and prepared documents made from them. Jobs, applications, notes, contacts,
+ * credits and the free period stay. Files go first, then the records, then any file an upload
+ * already under way stored in between.
+ */
+export async function deleteCvAndProfile(ctx: Ctx) {
+  await removeAllCvFiles(ctx);
+  const { error } = await ctx.supabase.rpc("delete_my_cv_and_profile");
+  if (error) throw new Error("delete CV and profile: " + error.message);
+  await removeAllCvFiles(ctx);
+}
+

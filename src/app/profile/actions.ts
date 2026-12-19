@@ -6,7 +6,7 @@ import { runAction } from "@/lib/action";
 import { removeSortRule } from "@/lib/services/sort-rules";
 import { FACT_KINDS, preferencesSchema, profileDataSchema, renumberFacts, type Fact } from "@/lib/profile";
 import { splitSkills } from "@/lib/skills";
-import { approveDraft, discardDraft, saveDraft, startManualDraft, updatePreferences, updateSkills, uploadCv } from "@/lib/services/profile";
+import { approveDraft, deleteCvAndProfile, discardDraft, saveDraft, startManualDraft, updatePreferences, updateSkills, uploadCv } from "@/lib/services/profile";
 import { recheckChannels, sourcesEnabled } from "@/lib/services/sources";
 import { UserError } from "@/lib/services/types";
 import { applyImprovement, previewImprovement, type ImprovePreview } from "@/lib/services/cv-improve";
@@ -162,3 +162,13 @@ export async function removeSortRuleAction(fd: FormData) {
   const c = await ctx();
   await runAction("/profile", "Removed. Those jobs sort by fit alone again.", () => removeSortRule(c, String(fd.get("id") ?? "")));
 }
+
+/** "Delete my CV and profile": a fresh start, after the person ticked that they understand. */
+export async function deleteCvProfileAction(formData: FormData) {
+  const c = await ctx();
+  await runAction("/profile", "Your CV and profile are deleted. Upload a CV or fill in your profile to start again.", async () => {
+    if (formData.get("understand") !== "yes") throw new UserError("Tick the box to confirm, then press Delete.");
+    await deleteCvAndProfile(c);
+  });
+}
+
