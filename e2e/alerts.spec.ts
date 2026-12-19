@@ -1,12 +1,13 @@
 import { expect, test } from "@playwright/test";
-import { newUser, signIn } from "./helpers";
+import { env, newUser, signIn } from "./helpers";
 
 // A company with no public job board sends the candidate to the Google Alert builder on the same
 // page, with the search set to that company, so the RSS link box is right under the Google button.
 test("a company with no job board fills in the Google Alert below", async ({ page }) => {
+  // The dev server reads the flag from .env.local or from its own environment.
+  test.skip(env.JOB_SOURCES_ENABLED !== "1" && process.env.JOB_SOURCES_ENABLED !== "1", "Needs the job list turned on (JOB_SOURCES_ENABLED=1 in .env.local).");
   await signIn(page, await newUser());
   await page.goto("/sources");
-  if (!page.url().includes("/sources")) test.skip(true, "job discovery is off (JOB_SOURCES_ENABLED)");
 
   await page.getByText("Companies you want to work for").click();
   await page.getByRole("textbox", { name: "Companies" }).fill("Qzvx Nowhere Labs");
