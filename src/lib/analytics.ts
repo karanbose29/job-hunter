@@ -21,6 +21,7 @@ export function posthogAppUrl(): string | null {
 export const EVENTS = [
   "landing_preview_completed", "signup_completed", "cv_saved", "hunt_prepare_completed",
   "hunt_adapt_completed", "answer_verified", "referral_imported", "application_marked_applied",
+  "share_opened", "share_saved",
 ] as const;
 export type AnalyticsEvent = (typeof EVENTS)[number];
 /** Event details: short labels and counts only. */

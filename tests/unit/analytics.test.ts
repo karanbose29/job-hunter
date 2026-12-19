@@ -66,7 +66,7 @@ describe("the Open PostHog link on /admin", () => {
 
 describe("server events", () => {
   it("lists the eight milestones from the brief", () => {
-    expect([...EVENTS].sort()).toEqual(["answer_verified", "application_marked_applied", "cv_saved", "hunt_adapt_completed", "hunt_prepare_completed", "landing_preview_completed", "referral_imported", "signup_completed"]);
+    expect([...EVENTS].sort()).toEqual(["answer_verified", "application_marked_applied", "cv_saved", "hunt_adapt_completed", "hunt_prepare_completed", "landing_preview_completed", "referral_imported", "share_opened", "share_saved", "signup_completed"]);
   });
 
   it("send nothing without a key", async () => {
