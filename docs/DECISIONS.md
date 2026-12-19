@@ -162,3 +162,10 @@
 - The nightly job uses the cron secret through database functions, as the alert and catalog jobs do, because the service-role key is not allowed in production. Run now on /admin runs the same job on the server, so an admin's session never receives CV text.
 - Only totals are kept (`cv_replay_runs`): percentages by part and by file type, the app version and how many rules were in use. Nothing is logged about any one CV.
 - The replay only measures; it changes no rule. Rules are still approved by hand.
+
+## CV reader: four layouts the replay missed (19 Dec 2026)
+- Tabs between words are table cells or tab-aligned columns, so the reader joins them with commas into one role line. Old Word table cell marks (`\x07`) count as tabs.
+- Dates such as `03/2020 - present` count as a role's dates, as `Mar 2020` already did. A number above 12 is never read as a month.
+- A CV with no headings: from the first date range below the contact lines, the lines are its jobs, the lines above that its summary, and a line naming a degree with a year its education. A range such as `2014 - 2019` also matches the phone pattern, so contact lines are only looked for above it.
+- The replay no longer counts the "Key projects" heading as a job. The reader was right; the scorer was wrong.
+- Replay baseline raised to dates 1, number of jobs 1, overall 0.984.

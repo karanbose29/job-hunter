@@ -5,7 +5,8 @@ import type { Fact } from "@/lib/profile";
  * (each role with its lines) without changing what is stored: fact ids and order stay as they are.
  */
 
-const MONTH = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?\\s*";
+/** A month before the year: "Mar 2020", "March 2020" or "03/2020". */
+const MONTH = "(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?\\s*|(?<!\\d)(?:0?[1-9]|1[0-2])\\/)";
 const YEAR = "(?:19|20)\\d{2}";
 const RANGE = new RegExp(`(?:${MONTH})?${YEAR}\\s*(?:-|–|—|to)\\s*(?:(?:${MONTH})?${YEAR}|present|now|current)`, "i");
 
@@ -154,6 +155,9 @@ export type EducationItem = { text: string; sub: string; dates: string };
 const INSTITUTION = /\b(?:university|universit[eé]|school|college|institute|institution|academy|polytechnic|iim|iit|nit|bits|ntu|nus|lse|insead|essec|hec)\b/i;
 const QUALIFICATION = /\b(?:master|masters|bachelor|bachelors|mba|msc|m\.?sc|bsc|b\.?sc|ba|ma|b\.?e|b\.?tech|m\.?tech|bcom|b\.?com|mcom|phd|ph\.?d|doctorate|diploma|certificate|certification|pgdm|pgdbm|llb|llm|ca|cfa|cpa|acca|frm|degree|hsc|ssc|class (?:x|xii)|12th|10th)\b/i;
 const isInstitution = (t: string) => INSTITUTION.test(t) && !QUALIFICATION.test(t);
+/** A line naming a degree or a college with a year and no date range, such as "MBA, Synthetic School of Management, 2008". */
+export const isEducationLine = (t: string) =>
+  t.length <= 120 && !RANGE.test(t) && /\b(?:19|20)\d{2}\b/.test(t) && (INSTITUTION.test(t) || QUALIFICATION.test(t));
 const PAREN_DATES = new RegExp(`\\s*\\(\\s*((?:${MONTH})?${YEAR}(?:\\s*(?:-|–|—|to)\\s*(?:(?:${MONTH})?${YEAR}|present|now|current))?)\\s*\\)\\s*$`, "i");
 
 /** An entry's own dates, at its end or in brackets there: "B.E, Production (2006 - 2010)". */
