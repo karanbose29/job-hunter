@@ -1,9 +1,10 @@
 import "server-only";
 import { findBestDonorPackage, skillsIn, type DonorMatch, type DonorPackage } from "@/lib/fit/match";
-import type { ProfileData } from "@/lib/profile";
+import { fitPct, homeCurrency, payKey } from "@/lib/fit/order";
+import type { Preferences, ProfileData } from "@/lib/profile";
 import { safeEmployerUrl } from "@/lib/url";
 import { getJobWithApplication, moveStage, type Application, type Job } from "./applications";
-import { CANDIDATE_COLUMNS, listDonors, listFitting, listUnpreparedJobs, rankCandidates, reusableLines, type Candidate } from "./hunt";
+import { CANDIDATE_COLUMNS, listDonors, listFitting, listUnpreparedJobs, rankCandidates, reusableLines, type Candidate, type HuntSort } from "./hunt";
 import type { SavedAnswer } from "./prep";
 import { lowerNote, rulesFor, type SortRule } from "@/lib/sort-rules";
 import { listSortRules } from "./sort-rules";
@@ -31,6 +32,10 @@ export type QueueItem = {
   donorPackage: DonorMatch | null;
   /** "Sorted lower: Swiggy" when one of the candidate's rules moved it down. */
   lowered: string | null;
+  /** Fit % against the approved profile; null when no requirements could be checked or there is no approved profile. */
+  fitPct: number | null;
+  /** The posted pay as written, and its currency when it is not the candidate's own. */
+  pay: string | null; payForeign: string | null;
 };
 
 /** Where a posting came from, in the candidate's words. */
@@ -54,19 +59,23 @@ async function donorPackages(ctx: Ctx, profile: Pick<ProfileData, "skills" | "fa
  * picks from), then jobs the candidate saved themselves that have no drafts. With `similarFor`, each
  * also names the earlier package most like it, if one is close enough to adapt.
  */
-export async function listQueue(ctx: Ctx, profileVersionId: string | null, similarFor?: Pick<ProfileData, "skills" | "facts">): Promise<{ items: QueueItem[]; matches: number }> {
+export async function listQueue(ctx: Ctx, profileVersionId: string | null, similarFor?: Pick<ProfileData, "skills" | "facts">,
+  opts: { sort?: HuntSort; fitFor?: { data: ProfileData; preferences: Preferences } | null } = {}): Promise<{ items: QueueItem[]; matches: number }> {
+  const sort = opts.sort ?? "fit";
   // The candidate's "sort lower" rules are only a convenience: without them, fit alone orders the list.
   const [{ found: rows, unprepared }, rules] = await Promise.all([
     profileVersionId
-      ? listFitting<FoundRow>(ctx, profileVersionId, { withKey: true, columns: `${CANDIDATE_COLUMNS}, url, saved_job_id, from_catalog, source_type, job_sources(provider)` })
+      ? listFitting<FoundRow>(ctx, profileVersionId, { withKey: true, sort, columns: `${CANDIDATE_COLUMNS}, url, saved_job_id, from_catalog, source_type, job_sources(provider)` })
       : listUnpreparedJobs(ctx, true).then((unprepared) => ({ found: [] as FoundRow[], unprepared })),
     listSortRules(ctx).catch((e) => { console.error("[sort rules]", e instanceof Error ? e.message.slice(0, 200) : "unknown"); return [] as SortRule[]; }),
   ]);
-  const found = rankCandidates(rows, rules);
+  const found = rankCandidates(rows, rules, sort);
+  const home = homeCurrency(opts.fitFor?.preferences ?? { salary_preference: "" });
+  const foreign = (pay: string | null) => { const k = payKey(pay, home); return k.pay_home === false ? k.pay_currency : null; };
   const listed = new Set(found.map((f) => f.saved_job_id));
   const own = unprepared.filter((id) => !listed.has(id)).slice(0, QUEUE_SHOWN);
   const jobs = own.length
-    ? await ctx.supabase.from("jobs").select("id, title, company, location, source_url, description").eq("user_id", ctx.userId).in("id", own).order("created_at", { ascending: false })
+    ? await ctx.supabase.from("jobs").select("id, title, company, location, source_url, description, compensation").eq("user_id", ctx.userId).in("id", own).order("created_at", { ascending: false })
     : { data: [], error: null };
   if (jobs.error) throw new Error("load saved jobs: " + jobs.error.message);
   // Only a convenience: if the earlier packages cannot be read, the queue still shows.
@@ -82,10 +91,14 @@ export async function listQueue(ctx: Ctx, profileVersionId: string | null, simil
         foundId: f.id, jobId: f.saved_job_id, title: f.title, company: f.company, location: f.location, url: f.url, source: sourceBadge(f), match: f.match,
         donorPackage: donorFor(f.title, () => f.match?.skills ?? []),
         lowered: lowerNote(rulesFor(f, rules)),
+        fitPct: f.fit_pct ?? null, pay: f.compensation ?? null, payForeign: f.pay_home === false ? f.pay_currency ?? null : null,
       })),
       ...(jobs.data ?? []).map((j): QueueItem => ({
         foundId: null, jobId: j.id, title: j.title, company: j.company, location: j.location, url: j.source_url, source: "Shared", match: null,
         donorPackage: donorFor(j.title, () => skillsIn(`${j.title}\n${j.description}`, similarFor!.skills)), lowered: null,
+        // A job the candidate added has no stored fit, so it is checked here (a few at most).
+        fitPct: opts.fitFor ? fitPct(opts.fitFor.data, opts.fitFor.preferences, { title: j.title, company: j.company, location: j.location, description: j.description ?? "" }) : null,
+        pay: j.compensation ?? null, payForeign: foreign(j.compensation),
       })),
     ],
   };

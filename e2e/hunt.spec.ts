@@ -23,7 +23,7 @@ async function candidate(titles: string[]) {
   const src = ok(await admin.from("job_sources").insert({ user_id, provider: "rss", board: "e2e-feed", company: "E2E feed", feed_url: "https://feeds.example.com/e2e" }).select("id").single())!;
   ok(await admin.from("found_jobs").insert(titles.map((title, i) => ({
     user_id, source_id: src.id, external_id: `e-${i}`, title, company: "Acme Pay", location: "Pune", url: "https://jobs.example.com/1", summary: "Own merchant onboarding.",
-    match_level: "meets", match_profile_version: pv.id,
+    match_level: "meets", match_profile_version: pv.id, fit_profile_version: pv.id,
     match: { method: "preferences_v3", level: "meets", criteria: [{ topic: "Role", result: "meets", note: "The title matches." }], to_check: 0, skills: ["SQL"] },
   }))));
   ok(await admin.from("saved_answers").insert({ user_id, question: "Have you built onboarding flows?", answer: "Yes, for merchants.", fact_ids: ["F3"], confidence: "inferred" }));
@@ -127,7 +127,7 @@ test("with a connected key: runs left, batch results and clear failures", async 
   const agent = page.getByRole("region", { name: "Hunt Agent" });
   await expect(agent).toContainText("Gemini 3.5 Flash-Lite");
   await expect(agent).toContainText("25 of 25 runs left this month");
-  const run = agent.getByRole("button", { name: "Run Hunt on top 2 matches" });
+  const run = agent.getByRole("button", { name: "Run Hunt on top 2 by fit" });
 
   reply = { status: 429, json: { error: "You have used all 25 agent runs for this month." } };
   await run.click();

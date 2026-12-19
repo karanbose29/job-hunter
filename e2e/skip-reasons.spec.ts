@@ -21,7 +21,7 @@ async function candidate() {
   const jobs = [["Senior Product Manager", "Swiggy", "2026-12-15"], ["Product Lead, Instamart", "Swiggy", "2026-12-14"], ["Product Manager, Payments", "CRED", "2026-12-13"]];
   ok(await admin.from("found_jobs").insert(jobs.map(([title, company, day], i) => ({
     user_id, source_id: src.id, external_id: `s-${i}`, title, company, location: "Bengaluru", url: `https://jobs.example.com/${i}`, summary: "",
-    first_seen_at: `${day}T00:00:00Z`, match_level: "meets", match_profile_version: pv.id,
+    first_seen_at: `${day}T00:00:00Z`, match_level: "meets", match_profile_version: pv.id, fit_profile_version: pv.id,
     match: { method: "preferences_v3", level: "meets", criteria: [], to_check: 0, skills: ["SQL"] },
   }))));
   return u;

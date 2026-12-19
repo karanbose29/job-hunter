@@ -24,12 +24,12 @@ describe("the agent bar", () => {
     const html = bar();
     expect(text(html)).toContain("Connected Gemini 3.5 Flash-Lite");
     expect(text(html)).toContain("22 of 25 runs left this month");
-    expect(text(html)).toContain("Run Hunt on top 5 matches");
+    expect(text(html)).toContain("Run Hunt on top 5 by fit");
     expect(html).not.toContain("disabled");
   });
   it("offers only what the runs and matches allow", () => {
-    expect(text(bar({ quota: { cap: 25, remaining: 2, resets: "" } }))).toContain("Run Hunt on top 2 matches");
-    expect(text(bar({ matches: 1 }))).toContain("Run Hunt on top match");
+    expect(text(bar({ quota: { cap: 25, remaining: 2, resets: "" } }))).toContain("Run Hunt on top 2 by fit");
+    expect(text(bar({ matches: 1 }))).toContain("Run Hunt on top match by fit");
     const none = bar({ quota: { cap: 25, remaining: 0, resets: "1 January" } });
     expect(none).toContain("disabled");
     expect(text(none)).toContain("they reset on 1 January");
@@ -64,7 +64,7 @@ describe("preparing one match", () => {
   });
   it("counts part runs, and does not offer a batch on less than one", () => {
     expect(text(bar({ quota: { cap: 25, remaining: 22.75, resets: "" } }))).toContain("22.75 of 25 runs left this month");
-    expect(text(bar({ quota: { cap: 25, remaining: 2.75, resets: "" } }))).toContain("Run Hunt on top 2 matches");
+    expect(text(bar({ quota: { cap: 25, remaining: 2.75, resets: "" } }))).toContain("Run Hunt on top 2 by fit");
     expect(bar({ quota: { cap: 25, remaining: 0.75, resets: "" } })).toContain("disabled");
   });
 });

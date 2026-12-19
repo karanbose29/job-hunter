@@ -12,6 +12,8 @@ const body = z.object({
   jobId: z.string().uuid().optional(),
   donorApplicationId: z.string().uuid().optional(),
   batchLimit: z.number().int().min(1).max(BATCH_MAX).optional(),
+  /** The order Hunt shows, which the batch's picks follow. */
+  sort: z.enum(["fit", "pay"]).optional(),
   providerOverride: z.enum(PROVIDERS).optional(),
   /** The candidate pressed "Agree": recorded before anything is sent to Job Hunter's AI. */
   agree: z.literal(true).optional(),
@@ -52,7 +54,7 @@ export async function POST(req: Request) {
     if (input.jobId) {
       return json(await prepareApplicationPackage(ctx, { jobId: input.jobId, providerOverride: input.providerOverride, questions: input.questions }));
     }
-    return json(await runBatchHunt(ctx, { limit: input.batchLimit }));
+    return json(await runBatchHunt(ctx, { limit: input.batchLimit, sort: input.sort }));
   } catch (e) {
     const f = huntFailure(e);
     return json({ error: f.message, ...(f.extra ?? {}) }, f.status);

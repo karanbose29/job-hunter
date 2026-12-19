@@ -21,4 +21,4 @@ const agreed = (agree: boolean) => (agree ? { agree: true } : {});
 export const prepareJob = (jobId: string, questions?: string[], agree = false) => post<PackageResult>({ jobId, ...(questions?.length ? { questions } : {}), ...agreed(agree) });
 /** The same, starting from a similar package the candidate already has. */
 export const adaptJob = (jobId: string, donorApplicationId: string, agree = false) => post<PackageResult>({ jobId, donorApplicationId, ...agreed(agree) });
-export const prepareBatch = (batchLimit: number, agree = false) => post<BatchSummary>({ batchLimit, ...agreed(agree) });
+export const prepareBatch = (batchLimit: number, agree = false, sort: "fit" | "pay" = "fit") => post<BatchSummary>({ batchLimit, sort, ...agreed(agree) });

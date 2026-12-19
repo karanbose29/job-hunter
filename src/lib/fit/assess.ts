@@ -182,6 +182,8 @@ export function fitScore(a: Pick<Assessment, "strengths" | "gaps">): FitScore | 
   const checked = matched + a.gaps.length;
   if (checked === 0) return null;
   const percent = Math.round((matched / checked) * 100);
-  const label = percent >= 70 ? "Strong match" : percent >= 40 ? "Partial match" : "Low match";
-  return { percent, label, matched, checked };
+  return { percent, label: fitLabel(percent), matched, checked };
 }
+
+/** "Strong match", "Partial match" or "Low match" for a fit %. */
+export const fitLabel = (percent: number): FitScore["label"] => (percent >= 70 ? "Strong match" : percent >= 40 ? "Partial match" : "Low match");

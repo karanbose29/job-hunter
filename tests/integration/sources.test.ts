@@ -325,6 +325,54 @@ describe("B3 matching found jobs", () => {
     expect(rows.find((f) => f.external_id === "m-3")!.match_level).toBe("meets");
   });
 
+  it("keeps fit % and pay with each match, and sorts by pay: own currency, then others unconverted, then none", async () => {
+    const M = await makeUser();
+    const s = await addSource(M, { board: "lever:fit-pay", company: "Fit Pay Co" });
+    const withUsd = JSON.stringify([...JSON.parse(board), { id: "m-4", text: "Product Manager", hostedUrl: "https://jobs.lever.co/x/m-4", categories: { location: "Remote" }, workplaceType: "remote", salaryRange: { currency: "USD", interval: "per-year-salary", min: 150000, max: 900000 } }]);
+    await checkSource(M, s.id, serve(withUsd));
+    await approve(M, { desired_roles: "Product Manager", locations: "Bangalore", salary_preference: "₹40 LPA" });
+    const r = await refreshMatches(M);
+    const by = Object.fromEntries((await listFound(M, { source: s.id })).rows.map((f) => [f.external_id, f]));
+    expect(by["m-1"]).toMatchObject({ pay_currency: "INR", pay_year_max: 6_000_000, pay_home: true });
+    expect(by["m-4"]).toMatchObject({ pay_currency: "USD", pay_year_max: 900_000, pay_home: false });
+    expect(by["m-2"]).toMatchObject({ pay_currency: null, pay_rank: 0 });
+    const checked = await M.supabase.from("found_jobs").select("fit_profile_version").eq("source_id", s.id);
+    expect(checked.data!.every((f) => f.fit_profile_version === r.profileVersion)).toBe(true);
+    // A bigger number in another currency still comes after pay in rupees.
+    expect((await listFound(M, { source: s.id, sort: "pay" })).rows.map((f) => f.external_id).slice(0, 2)).toEqual(["m-1", "m-4"]);
+
+    // A match recorded without fit (the scheduled board check) is worked out again on the next visit.
+    await admin.from("found_jobs").update({ fit_profile_version: null }).eq("source_id", s.id).eq("external_id", "m-2");
+    expect((await refreshMatches(M)).updated).toBe(1);
+  });
+
+  it("pages by fit and by pay with nothing skipped or repeated", async () => {
+    const M = await makeUser();
+    const s = await addSource(M, { board: "lever:sort-pages", company: "Sort Pages Co" });
+    await checkSource(M, s.id, serve(leverPostings(70, "sp")));
+    const rows = (await M.supabase.from("found_jobs").select("id").eq("source_id", s.id)).data!;
+    // Few distinct values, so most rows tie and the newest-then-id order decides.
+    await Promise.all(rows.map((f, i) => admin.from("found_jobs").update({ fit_pct: i % 3 ? (i * 7) % 101 : null, pay_year_max: i % 4 ? (i % 5) * 1_000_000 : null, pay_home: i % 2 === 0 }).eq("id", f.id)));
+    for (const sort of ["fit", "pay"] as const) {
+      const seen: { id: string; key: number[] }[] = [];
+      let page = await listFound(M, { source: s.id, sort });
+      for (;;) {
+        seen.push(...page.rows.map((f) => ({ id: f.id, key: sort === "fit" ? [f.fit_rank] : [f.pay_rank, f.fit_rank] })));
+        if (!page.older) break;
+        page = await listFound(M, { source: s.id, sort }, page.older, "older");
+      }
+      expect(new Set(seen.map((x) => x.id)).size).toBe(70);
+      expect(seen).toHaveLength(70);
+      for (let i = 1; i < seen.length; i++) {
+        const [a, b] = [seen[i - 1].key, seen[i].key];
+        expect(a[0] > b[0] || (a[0] === b[0] && (a[1] ?? 0) >= (b[1] ?? 0))).toBe(true);
+      }
+      // And back again.
+      const back = await listFound(M, { source: s.id, sort }, page.newer!, "newer");
+      expect(back.rows.map((f) => f.id)).toEqual(seen.slice(0, 50).map((x) => x.id));
+    }
+  });
+
   it("refuses matches for another candidate's postings or profile", async () => {
     const M = await makeUser();
     const s = await addSource(M, { board: "lever:match-private", company: "Private Match Co" });

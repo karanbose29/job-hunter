@@ -182,3 +182,8 @@
 - Jobs, applications, notes, contacts and credits stay. The free period carries on and does not restart, and the upload ledger stays, so the button cannot reset trials or upload limits.
 - Files are removed before and after the database delete, so a file from an upload already under way is not left behind.
 
+## Jobs and Hunt sorted by fit, with pay as the other order (19 Dec 2026)
+
+- Both pages open with the best fit first, and every card shows its fit % and pay ("Not stated" when there is none). A Sort chip offers Best fit and Highest pay, plus Newest on Jobs. It lives in the URL as `sort`, like the filters.
+- Fit % and pay are saved with each found job when it is matched, so the order holds across every page of Jobs. Pay is never converted: pay in the candidate's own currency (from their pay preference, else rupees) comes first, then other currencies, then no stated pay.
+- "Run Hunt on top N" takes the top jobs in the order Hunt shows, and the button says which ("by fit" or "by pay"). Among equal fit, the preference order and "sort lower" rules still decide.

@@ -187,7 +187,7 @@ describe("the Hunt page", () => {
   it("needs no key, and says what is left", () => {
     expect(text(bar())).toContain("Included Job Hunter's AI drafts your CV wording and cover note");
     expect(text(bar())).toMatch(/4 of 5 free runs left/);
-    expect(text(bar())).toContain("Run Hunt on top 4 matches");
+    expect(text(bar())).toContain("Run Hunt on top 4 by fit");
     expect(bar()).not.toContain("ai-engine");
     expect(text(bar({ quota: { cap: 5, remaining: 0.75, resets: "1 January" } }))).toMatch(/reset on 1 January\. Until then you can prepare jobs below with your own AI app/);
     expect(text(bar({ keyRejected: true }))).toContain("own AI key was rejected");

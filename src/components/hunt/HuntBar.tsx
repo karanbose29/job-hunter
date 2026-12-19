@@ -21,6 +21,8 @@ export type HuntBarProps = {
   matches: number;
   /** Whether running it is the screen's main action. */
   main?: boolean;
+  /** The order the matches are shown in; the run picks the top ones in that order. */
+  sort?: "fit" | "pay";
 };
 
 const OUTCOME: Record<BatchItem["outcome"], { label: string; tag: string }> = {
@@ -32,7 +34,7 @@ const OUTCOME: Record<BatchItem["outcome"], { label: string; tag: string }> = {
 const BATCH = 5;
 
 /** What drafts for the candidate (Job Hunter's AI or their own key), the runs left this month, and the button that prepares their best matches. */
-export function HuntBar({ engine, hosted = null, canConnect = true, keyRejected, quota, matches, main = true }: HuntBarProps) {
+export function HuntBar({ engine, hosted = null, canConnect = true, keyRejected, quota, matches, main = true, sort = "fit" }: HuntBarProps) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<BatchSummary | null>(null);
@@ -59,7 +61,7 @@ export function HuntBar({ engine, hosted = null, canConnect = true, keyRejected,
     setBusy(true);
     setResult(null);
     setFailure(null);
-    const r = await prepareBatch(BATCH, agree);
+    const r = await prepareBatch(BATCH, agree, sort);
     setBusy(false);
     if (r.ok) setResult(r.value);
     else setFailure(r);
@@ -78,7 +80,7 @@ export function HuntBar({ engine, hosted = null, canConnect = true, keyRejected,
           </p>
         </div>
         <button type="button" onClick={() => run()} disabled={busy || count === 0} className={main && !asking ? "btn btn-primary" : "btn"}>
-          {busy ? "Preparing…" : count > 1 ? `Run Hunt on top ${count} matches` : count === 1 ? "Run Hunt on top match" : "Run Hunt"}
+          {busy ? "Preparing…" : count > 1 ? `Run Hunt on top ${count} by ${sort}` : count === 1 ? `Run Hunt on top match by ${sort}` : "Run Hunt"}
         </button>
       </div>
       {asking && <AgreeNotice onAgree={() => run(true)} onCancel={() => setAsking(false)} />}
