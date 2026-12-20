@@ -18,7 +18,7 @@ export default async function SharePage({ searchParams }: PageProps<"/share">) {
   const sp = await searchParams;
   const { supabase, user } = await requireUser();
   const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
-  const shared = readShared({ title: one("title"), text: one("text"), url: one("url"), company: one("company"), place: one("place") });
+  const shared = readShared({ title: one("title"), text: one("text"), url: one("url"), company: one("company"), place: one("place"), role: one("role") });
   const nothing = !shared.title && !shared.source_url;
   // Only a link came: it can be saved now and named later.
   const linkOnly = !shared.title && !!shared.source_url && !shared.notAJob;
