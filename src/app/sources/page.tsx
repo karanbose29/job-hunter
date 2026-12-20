@@ -22,6 +22,7 @@ import { FilterChip, SortChip } from "@/components/FilterChip";
 import { SORTS, homeCurrency, postingText, readSort } from "@/lib/fit/order";
 import { NEW_WITHIN, WORK_MODES, locationOptions, readQuickFilters } from "@/lib/sources/job-filters";
 import { addSourceAction, checkSourceAction, dismissAction, followChannelAction, removeSourceAction, saveFoundAction } from "./actions";
+import { TutorialButton } from "@/components/TutorialButton";
 
 export const metadata = { title: "Jobs · Job Hunter" };
 // Reading companies not read for a day (up to 20 s) runs after the page is sent, within this limit.
@@ -99,7 +100,7 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
   return (
     <section className="mx-auto max-w-[960px] space-y-5">
       <div>
-        <h1>Jobs</h1>
+        <div className="page-title"><h1>Jobs</h1><TutorialButton page="jobs" /></div>
         <p className="text-sm text-muted mt-0.5">Matched roles from {companyCount} hiring companies, updated daily. <a href="#channels" className="link no-underline font-medium">Add sources →</a></p>
       </div>
       <Flash ok={sp.ok} err={sp.err} />

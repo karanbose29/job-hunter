@@ -7,6 +7,7 @@ import { shortDate } from "@/lib/dates";
 import { alertEmailEnabled, getAlertSettings, myDigest, recentDeliveries, WEEKDAYS } from "@/lib/services/alerts";
 import { sourcesEnabled } from "@/lib/services/sources";
 import { saveAlertsAction } from "./actions";
+import { TutorialButton } from "@/components/TutorialButton";
 
 export const metadata = { title: "Job alerts · Job Hunter" };
 
@@ -21,7 +22,7 @@ export default async function AlertsPage({ searchParams }: PageProps<"/alerts">)
   return (
     <section className="mx-auto max-w-[720px] space-y-6">
       <div>
-        <h1>Job alerts</h1>
+        <div className="page-title"><h1>Job alerts</h1><TutorialButton page="alerts" /></div>
         <p className="text-secondary">What needs you in your search, in one place. The same list can come to you by email.</p>
       </div>
       <Flash ok={sp.ok} err={sp.err} />
