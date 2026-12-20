@@ -30,3 +30,10 @@ test("the tutorial icon opens a player that closes cleanly", async ({ page }) =>
     expect(res.status(), file).toBe(200);
   }
 });
+
+// Videos skip the sign-in check, like images, so seeking needs no server call first.
+test("tutorial videos are served without the sign-in check", async ({ request }) => {
+  const res = await request.get("/tutorials/hunt.mp4", { headers: { Range: "bytes=0-1023" }, maxRedirects: 0 });
+  expect(res.status()).toBe(206);
+  expect(res.headers()["content-type"]).toBe("video/mp4");
+});
