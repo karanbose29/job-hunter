@@ -10,10 +10,14 @@ export const STAGE_LABEL: Record<Stage, string> = {
   interviewing: "Interviewing", offer: "Offer", on_hold: "Ghosted", closed: "Closed",
 };
 
-/** How a closed application ended. Cards closed before outcomes existed may have none, only a note. */
-export const OUTCOMES = ["accepted", "rejected", "withdrawn"] as const;
+/**
+ * How a closed application ended. Cards closed before outcomes existed may have none, only a note.
+ * "ghosted" is an employer that never replied and that the candidate gave up on; the Ghosted column
+ * (stage on_hold) is for quiet ones that are still open.
+ */
+export const OUTCOMES = ["accepted", "rejected", "withdrawn", "ghosted"] as const;
 export type Outcome = (typeof OUTCOMES)[number];
-export const OUTCOME_LABEL: Record<Outcome, string> = { accepted: "Offer accepted", rejected: "Rejected", withdrawn: "Withdrew" };
+export const OUTCOME_LABEL: Record<Outcome, string> = { accepted: "Offer accepted", rejected: "Rejected", withdrawn: "Withdrew", ghosted: "Ghosted permanently" };
 
 export class UserError extends Error {}
 

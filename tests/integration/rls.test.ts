@@ -1058,6 +1058,22 @@ describe("Track board: outcomes, Ghosted, follow-ups and rounds", () => {
     expect(events.rows.find((e) => e.to_stage === "closed")?.detail).toEqual({ outcome: "rejected", reason: "Went with an internal candidate" });
   });
 
+  it("closes a quiet Ghosted card as ghosted for good, which takes it off the board until reopened", async () => {
+    const { application } = await addJob(ctxA(), { title: "Board 1b", company: "Wren" });
+    await moveStage(ctxA(), application.id, "on_hold");
+    const closed = await moveStage(ctxA(), application.id, "closed", "ghosted");
+    expect(closed).toMatchObject({ stage: "closed", close_outcome: "ghosted", closed_reason: null });
+    const board = await listBoard(ctxA());
+    expect(board.columns.some((c) => c.cards.some((x) => x.id === application.id))).toBe(false);
+    const { events } = await listTimeline(ctxA(), application.id);
+    expect(events.rows.find((e) => e.to_stage === "closed")?.detail).toEqual({ outcome: "ghosted" });
+    expect(await reopen(ctxA(), application.id)).toMatchObject({ stage: "on_hold", close_outcome: null });
+    // The database refuses outcomes it does not know, whichever way they arrive.
+    const rpc = await ctxA().supabase.rpc("move_application", { p_application_id: application.id, p_stage: "closed", p_outcome: "lost", p_note: null });
+    expect(rpc.error?.message).toMatch(/closing needs an outcome/);
+    await expect(moveStage(ctxA(), application.id, "closed", "lost")).rejects.toThrow(/Choose how this application ended/);
+  });
+
   it("Ghosted is a stage of its own, shown in its own column", async () => {
     const { application } = await addJob(ctxA(), { title: "Board 2", company: "Gull" });
     await moveStage(ctxA(), application.id, "on_hold");

@@ -59,6 +59,15 @@ test("the Track board moves, undoes, closes, follows up and reopens cards", asyn
   await expect(col("Saved")).not.toContainText("Head of Strategy");
   await expect(page.getByRole("status").filter({ hasText: "Find it in Closed jobs" })).toBeVisible();
 
+  // Ghosted permanently is a fourth outcome, told apart from the Ghosted column.
+  await page.getByRole("button", { name: "Move Chief of Staff, Kite Labs" }).click();
+  await page.getByRole("menuitem", { name: "Close…" }).click();
+  const ghosted = dialog.getByRole("radio", { name: "Ghosted permanently" });
+  await expect(ghosted).toHaveAccessibleDescription(/Move the card to Ghosted instead/);
+  await ghosted.check();
+  await dialog.getByRole("button", { name: "Close application" }).click();
+  await expect(col("Applied")).not.toContainText("Chief of Staff");
+
   // Closed jobs, in the account menu, shows the outcome and can reopen it. Its old address leads there too.
   await page.goto("/track?view=archive");
   await expect(page).toHaveURL(/\/track\/closed$/);
@@ -68,6 +77,7 @@ test("the Track board moves, undoes, closes, follows up and reopens cards", asyn
   const row = page.getByRole("row").filter({ hasText: "Head of Strategy" });
   await expect(row).toContainText("Rejected");
   await expect(row).toContainText("Went with an internal candidate");
+  await expect(page.getByRole("row").filter({ hasText: "Chief of Staff" })).toContainText("Ghosted permanently");
   await row.getByRole("button", { name: "Reopen Head of Strategy, Kite Labs" }).click();
   await expect(page.getByText("Application reopened.")).toBeVisible();
   await page.getByRole("link", { name: "← Track" }).click();
@@ -95,6 +105,15 @@ test("on a phone the board shows one stage at a time, picked from the stage list
   await card.getByRole("button", { name: /^Move Board Advisor/ }).click();
   await expect(page.getByRole("menu")).toBeVisible();
   await expect(page).toHaveURL(/\/track/);
+  // The close dialog fits the phone and offers all four outcomes.
+  await page.getByRole("menuitem", { name: "Close…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Close this application" });
+  for (const o of ["Offer accepted", "Rejected", "I withdrew", "Ghosted permanently"]) await expect(dialog.getByRole("radio", { name: o })).toBeVisible();
+  await dialog.getByRole("radio", { name: "Ghosted permanently" }).scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await card.getByRole("button", { name: /^Move Board Advisor/ }).click();
+  await expect(page.getByRole("menu")).toBeVisible();
   await page.keyboard.press("Escape");
   await card.getByText("Gull").click();
   await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}/);
