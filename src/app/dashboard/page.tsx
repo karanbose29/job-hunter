@@ -25,6 +25,7 @@ import { getProfileState } from "@/lib/services/profile";
 import { contactsAt } from "@/lib/services/referrals";
 import { sourcesEnabled } from "@/lib/services/sources";
 import type { Ctx } from "@/lib/services/types";
+import { TutorialButton } from "@/components/TutorialButton";
 
 export const metadata = { title: "Dashboard · Job Hunter" };
 // See freshen(): reading companies runs after the page is sent, within this limit.
@@ -76,7 +77,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   return (
     <section className="space-y-5">
       <div>
-        <h1>{first ? `Hello, ${first}` : "Dashboard"}</h1>
+        <div className="page-title"><h1>{first ? `Hello, ${first}` : "Dashboard"}</h1><TutorialButton page="dashboard" /></div>
         <p className="hint mt-1">{new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long" })}</p>
       </div>
       <Shortcuts items={chips} />

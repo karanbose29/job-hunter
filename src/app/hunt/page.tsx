@@ -38,6 +38,7 @@ import { HUNT_SORTS, fitLabel, readSort } from "@/lib/fit/order";
 import type { HuntSort } from "@/lib/services/hunt";
 import { skippedJob } from "@/lib/services/sort-rules";
 import { isUuid } from "@/lib/services/types";
+import { TutorialButton } from "@/components/TutorialButton";
 
 export const metadata = { title: "Hunt · Job Hunter" };
 // Reading companies not read for a day (up to 20 s) runs after the page is sent, within this limit.
@@ -87,7 +88,7 @@ export default async function HuntPage({ searchParams }: PageProps<"/hunt">) {
     <section className="mx-auto max-w-[960px] space-y-4">
       {pill && <BriefingPill text={pill} />}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        <h1>Hunt</h1>
+        <div className="page-title"><h1>Hunt</h1><TutorialButton page="hunt" /></div>
         <nav aria-label="Hunt views" className="seg">
           {tabs.map((t) => (
             <Link key={t.view} href={`/hunt?view=${t.view}`} aria-current={view === t.view ? "page" : undefined}>

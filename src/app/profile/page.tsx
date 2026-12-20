@@ -23,6 +23,7 @@ import { listSortRules } from "@/lib/services/sort-rules";
 import { SortedLower } from "@/components/profile/SortedLower";
 import { DeleteCvProfile } from "@/components/profile/DeleteCvProfile";
 import { discardDraftAction, manualDraftAction, saveDraftAction, saveDraftQuietAction, uploadCvAction } from "./actions";
+import { TutorialButton } from "@/components/TutorialButton";
 
 function ReplaceCv({ on, hasApproved }: { on: "draft" | "approved"; hasApproved: boolean }) {
   return (
@@ -103,7 +104,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
               <p className="hint m-0">
                 Approved version {approved.version}, {new Date(approved.approved_at ?? approved.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
               </p>
-              <h1 className="mt-0.5 text-[26px] leading-tight break-words">{d.full_name}</h1>
+              <div className="page-title mt-0.5"><h1 className="text-[26px] leading-tight break-words">{d.full_name}</h1><TutorialButton page="profile" /></div>
               {d.headline && <p className="m-0 text-base">{d.headline}</p>}
               <div className="flex flex-wrap gap-x-5 gap-y-1 mt-2 text-sm text-muted">
                 {d.location && <span>{d.location}</span>}
@@ -145,7 +146,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
       <Flash ok={sp.ok} err={sp.err} />
       <div className="profile-sheet">
         <div className="py-5">
-          <h1 className="text-[26px] leading-tight">Your profile</h1>
+          <div className="page-title"><h1 className="text-[26px] leading-tight">Your profile</h1><TutorialButton page="profile" /></div>
           <p className="m-0 text-muted">Start with your CV. You check everything before it is used.</p>
         </div>
         <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(260px,1fr))] pb-6">
