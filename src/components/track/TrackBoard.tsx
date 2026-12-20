@@ -256,15 +256,16 @@ function Details({ card, today }: { card: CardData; today: string }) {
   return (
     <>
       {due && <p>{card.followedUpAt ? "Followed up" : "Applied"} {card.daysSinceFollowUpClock} days ago</p>}
+      {!due && card.stage === "applied" && card.appliedAt && <p>Applied {fmt(card.appliedAt)}</p>}
+      {card.followUpDue && card.column === "applied" && (
+        <p data-testid="follow-up-date">Follow up by {fmt(card.followUpDue)}{card.followUpChosen ? " (your date)" : ""}</p>
+      )}
+      {/* Under the current date, so the card reads from now back to before. */}
       {shown.length > 0 && (
         <p data-testid="earlier-follow-ups">
           Earlier: {shown.map((d) => `${fmt(d.due)}, ${STATUS_TEXT[d.status]}`).join("; ")}
           {more > 0 && <> <Link href={`/jobs/${card.jobId}?tab=activity#follow-up-h`} className="link">and {more} more<span className="sr-only"> follow-up dates for {card.title}</span></Link></>}
         </p>
-      )}
-      {!due && card.stage === "applied" && card.appliedAt && <p>Applied {fmt(card.appliedAt)}</p>}
-      {card.followUpDue && card.column === "applied" && (
-        <p data-testid="follow-up-date">Follow up by {fmt(card.followUpDue)}{card.followUpChosen ? " (your date)" : ""}</p>
       )}
       {card.stage === "interviewing" && card.round && <p className="font-medium !text-foreground">{card.round}</p>}
       {card.confirmed && <p>Submission confirmed by you</p>}

@@ -270,6 +270,10 @@ dialog.sheet-dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 @media (max-width: 359px) { .install-why { display: none; } }
 html:has(.install-bar) { scroll-padding-bottom: 96px; } /* a focused control is not left behind the bar */
 body:has(.install-bar) .toast { bottom: 96px; }
+/* Phones: use the screen's width and sit above the Ask Job Hunter button (bottom 16px, 56px tall). */
+@media (max-width: 639px) {
+  .toast { left: 12px; right: 12px; transform: none; max-width: none; justify-content: space-between; bottom: calc(84px + env(safe-area-inset-bottom)); }
+}
 body:has(.checks-bar) .install-bar { display: none; } /* a draft profile has its own bar there */
 
 /* Profile: choosing from a list */
