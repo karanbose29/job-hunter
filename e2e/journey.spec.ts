@@ -87,7 +87,10 @@ test("a candidate goes from CV to a confirmed application", async ({ page, conte
     // Nothing is pre-ticked: the candidate ticks the faithful line deliberately, next to the fact it came from.
     const faithful = page.getByRole("checkbox", { name: /cutting onboarding time from 9 days to 4 days/ });
     await expect(faithful).not.toBeChecked();
-    await expect(page.getByText(/Your fact F\d+: Owned the merchant onboarding roadmap/).first()).toBeVisible();
+    await expect(page.getByText("From your CV: Owned the merchant onboarding roadmap").first()).toBeVisible();
+    // The model's reason cites "F3": the candidate reads it without our internal fact id.
+    await expect(page.getByText("This line of your CV shows the cut in onboarding time.").first()).toBeVisible();
+    await expect(page.getByText(/\bF\d+\b/)).toHaveCount(0);
     await faithful.check();
     await page.getByRole("button", { name: "Approve ticked lines" }).click();
     await expect(page.getByRole("link", { name: "Wording sheet (Word)" }).first()).toBeVisible();

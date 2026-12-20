@@ -1,6 +1,6 @@
 /** Claim checks on wording as a model really writes it: no false alarms, and nothing borrowed from the job ad. Synthetic data only. */
 import { describe, expect, it } from "vitest";
-import { barelyReworded, checkAims, checkBorrowed, checkClaims, checkLetter, checkTense, withoutFactLabels, type HandoffRequest } from "@/lib/ai/handoff";
+import { barelyReworded, checkAims, checkBorrowed, checkClaims, checkLetter, checkTense, readableReason, withoutFactLabels, type HandoffRequest } from "@/lib/ai/handoff";
 import type { Fact } from "@/lib/profile";
 import { buildHuntPrompt } from "@/lib/services/hunt";
 
@@ -99,6 +99,22 @@ describe("our fact ids inside the wording", () => {
     expect(strip("I used the F2 key and the HF4 model, F45.")).toBe("I used the F2 key and the HF4 model, F45.");
     const plain = "I run billing, surveys and support.\n\nHappy to talk.";
     expect(strip(plain)).toBe(plain);
+  });
+});
+
+describe("the reason shown with each suggestion", () => {
+  const ids = /\bF\d+\b/;
+  it("never shows our fact ids, however the model cites them", () => {
+    expect(readableReason("The job asks for P&L ownership. F41 shows end-to-end ownership.", "")).toBe("The job asks for P&L ownership. This line of your CV shows end-to-end ownership.");
+    expect(readableReason("This fact F41 shows end-to-end ownership with P&L responsibility.", "")).toBe("This fact shows end-to-end ownership with P&L responsibility.");
+    expect(readableReason("Based on fact F3, the job wants roadmap work.", "")).toBe("The job wants roadmap work.");
+    expect(readableReason("Your fact F3 matches the roadmap ask (F3).", "")).toBe("Your fact matches the roadmap ask.");
+    expect(readableReason("F37 and F49 show KPI reporting.", "")).toBe("These lines of your CV show KPI reporting.");
+    for (const r of ["Based on F41", "fact F3 and F12", "See F7; it fits", "The job asks this. F2 says so."]) expect(readableReason(r, "")).not.toMatch(ids);
+  });
+  it("keeps real words that look like ids, and plain reasons", () => {
+    expect(readableReason("The job needs an F1 visa, which F2 shows.", "Holds an F1 visa")).toBe("The job needs an F1 visa, which shows.");
+    expect(readableReason("Matches the onboarding focus", "")).toBe("Matches the onboarding focus");
   });
 });
 

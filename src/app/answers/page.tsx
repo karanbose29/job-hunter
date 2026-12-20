@@ -57,7 +57,7 @@ function AnswerCard({ a }: { a: SavedAnswer }) {
           <p className="text-sm notice notice-warn">Drafted by the Hunt Agent. Check it is true for you, edit it if needed, then save to make it yours.</p>
         )}
         {gaps.length > 0 && <p className="text-sm notice notice-warn">Fill in before using: {gaps.join(", ")}</p>}
-        {a.fact_ids.length > 0 && <p className="hint text-xs">Started from profile facts {a.fact_ids.join(", ")}.</p>}
+        {a.fact_ids.length > 0 && <p className="hint text-xs">Started from {a.fact_ids.length === 1 ? "a line" : `${a.fact_ids.length} lines`} in your profile.</p>}
         <div className="flex flex-wrap gap-2">
           <SubmitButton>{a.confidence === "inferred" ? "Confirm and save" : "Save"}</SubmitButton>
           <CopyButton text={a.answer} label="Copy answer" />

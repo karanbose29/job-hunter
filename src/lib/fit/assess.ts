@@ -117,7 +117,7 @@ export function assessFit(profile: ProfileData, prefs: Preferences, job: JobInpu
         if (found.length > 0) {
           result.unknowns.push({
             topic: req,
-            note: `You have about ${profile.years_experience} years in total and related evidence (${found.map(({ s }) => s.fact_id ?? s.text).join(", ")}), but your profile does not say how many of those years were in this area.`,
+            note: `You have about ${profile.years_experience} years in total and related evidence (${found.map(({ s }) => `"${s.text.length > 80 ? `${s.text.slice(0, 77).trimEnd()}...` : s.text}"`).join(", ")}), but your profile does not say how many of those years were in this area.`,
           });
         } else {
           result.gaps.push({ requirement: req, note: `Not found in your approved profile wording. Your ${profile.years_experience} years in total may not be in this area.` });

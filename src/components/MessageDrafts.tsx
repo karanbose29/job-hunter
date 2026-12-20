@@ -31,7 +31,7 @@ export function MessageDrafts({ jobId, drafts, approved, recipients = [], back, 
               <div><label htmlFor={`subj-${d.kind}`} className="label">Subject</label><input id={`subj-${d.kind}`} name="subject" defaultValue={d.subject} maxLength={300} className="input w-full" /></div>
               <div><label htmlFor={`body-${d.kind}`} className="label">Message</label><textarea id={`body-${d.kind}`} name="body" defaultValue={d.body} maxLength={6000} rows={12} className="textarea w-full" /></div>
               {gaps.length > 0 && <p className="text-sm notice notice-warn">Fill in before sending: {gaps.join(", ")}</p>}
-              {d.fact_ids.length > 0 && <p className="hint text-xs">Quotes profile facts {d.fact_ids.join(", ")}.</p>}
+              {d.fact_ids.length > 0 && <p className="hint text-xs">Quotes {d.fact_ids.length === 1 ? "a line" : `${d.fact_ids.length} lines`} from your profile.</p>}
               <div className="flex flex-wrap gap-2 items-center">
                 <SubmitButton className="btn btn-primary">Save draft</SubmitButton>
                 <CopyButton text={`${d.subject}\n\n${d.body}`} label="Copy" />
