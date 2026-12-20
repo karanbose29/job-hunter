@@ -28,17 +28,19 @@ Raise `version` in `extension/manifest.json` before every new upload. The store 
 
 ## 3. Store listing tab
 
-- **Name** (from the manifest): Job Hunter: Side-Panel Copilot
-- **Summary** (from the manifest, 132 characters at most): Save the job you are viewing and copy your approved cover note, CV highlights and answers into any application form.
+- **Name** (from the manifest): Job Hunter: Job Tracker & Application Helper
+- **Summary** (from the manifest, 132 characters at most): Save jobs from LinkedIn, Naukri or any job page to your tracker, then copy your approved cover note and answers into applications.
 - **Category:** Productivity → Workflow & Planning (or Tools)
 - **Language:** English (India). English (United States) also works.
 - **Description:**
 
-  > Job Hunter keeps your job search in one place. This side panel brings it to the page you are on.
+  > Job Hunter is a job tracker and application helper. Save jobs from LinkedIn, Naukri or any careers page, track every application from Saved to Offer, and apply in your own approved words.
   >
   > **Save a job in one click.** On any job page, click the Job Hunter icon and press Save to board, or right-click the page and choose Send job to Job Hunter. The page's link, title and job description (or the text you select) open in Job Hunter for you to check before saving.
   >
-  > **Apply faster, in your own words.** On an application page, the panel shows the cover note, CV highlights and answers you have already approved in Job Hunter, such as notice period and current CTC. Press Copy and paste them into the form. When you have submitted it, press Mark as applied.
+  > **Track every application.** Saved jobs land on your Job Hunter board: Saved, Ready, Applied, Follow up, Interviewing and Offer. Each application gets a follow-up date, so you know whom to chase and when.
+  >
+  > **Apply faster, in your own words.** On an application page, the panel shows the cover note, CV highlights and answers you have already approved in Job Hunter, such as notice period and current CTC. Press Copy and paste them into the form. When you have submitted it, press Mark as applied and the job moves to Applied on your tracker.
   >
   > **You stay in control.**
   > • It reads a page only after you click its icon or its right-click item there. Nothing runs in the background, and it never reads pages on its own.
@@ -46,8 +48,10 @@ Raise `version` in `extension/manifest.json` before every new upload. The store 
   > • Only wording you approved, and answers you verified, can be copied.
   > • It never reads ChatGPT, Claude or Gemini pages.
   >
-  > You need a free Job Hunter account: https://job-hunter.tech
+  > You need a Job Hunter account: https://job-hunter.tech
   > Privacy notice: https://job-hunter.tech/privacy
+
+  Why these words: people search the store for "job tracker", "job application tracker" and "save jobs from LinkedIn", so the name, summary and first sentence use them as plain description. Do not add keyword lists or other products' names beyond the job boards the extension handles (`extension/lib.js`): the store's spam policy penalises keyword stuffing.
 
 - **Store icon:** `dist/store-icon-128.png`
 - **Screenshots:** the three files in `dist/store-screenshots/`, in order.
@@ -100,6 +104,15 @@ Certify all three: not sold or transferred to third parties outside the approved
 1. The dashboard shows the item's **ID** (32 letters). Set it on Vercel as `CHROME_STORE_EXTENSION_ID` (Production) and redeploy. Until then the store copy's panel cannot load packages: the server accepts only the extension ids it knows (`src/lib/same-origin.ts`).
 2. Optional: to give your unpacked copy the same ID, open Package → View public key, and put that key (one line, without the BEGIN/END lines) in `extension/manifest.json` as `key`. Then update `EXTENSION_ORIGINS` to the new ID. Until you do, the unpacked copy keeps its current ID, which the server also accepts.
 3. Link the store page from Job Hunter (the extension's install instructions) once it is approved.
+
+## Getting found in store search
+
+The store ranks by how well the name, summary and description match the search, and by active users, ratings, uninstalls and trust signals. On 20 Dec 2026 the item showed first for its full name but not in the first 10 for "job hunter" or "job application tracker".
+
+- **Verified site:** verify job-hunter.tech in Google Search Console with the publisher account, then pick it as **Official URL** on the Store listing tab. The listing then shows the domain with a verified badge.
+- **Installs and ratings from the store copy:** beta testers on the zip do not count. Ask them to remove it and install from the store link on job-hunter.tech/extension, and to leave a rating if it helped.
+- **Fuller listing:** use all 5 screenshots and add the marquee promo tile (1400 × 560).
+- **Name changes go through review:** the name and summary come from `manifest.json`, so changing them needs a new version uploaded and reviewed.
 
 ## Beta testers, before the store approves it
 
