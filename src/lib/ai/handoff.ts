@@ -210,6 +210,31 @@ export function withoutFactLabels(text: string, factIds: string[], realWords: st
     .replace(/[ \t]+([,.;:!?])/g, "$1").replace(/[ \t]{2,}/g, " ").replace(/^[ \t:,-]+/, "").trim();
 }
 
+/**
+ * The model's reason for a line, as the candidate reads it: no fact ids at all. Reasons talk about
+ * facts ("This fact F41 shows…", "F37 shows…"), so an id is turned into words where it is the subject
+ * and dropped elsewhere. Any id is removed, not only ones that were shared, unless it is a real word
+ * in `realWords` (an F1 visa).
+ */
+export function readableReason(reason: string, realWords: string): string {
+  const real = new Set(realWords.toUpperCase().match(/\bF\d+\b/g) ?? []);
+  const ids = [...new Set(reason.match(/\bF\d+\b/g) ?? [])].filter((id) => !real.has(id));
+  if (!ids.length) return reason.trim();
+  const id = `(?:${ids.sort((a, b) => b.length - a.length).join("|")})\\b`;
+  const list = `(?:facts?\\s+)?${id}(?:\\s*(?:,|;|&|/|and)\\s*(?:and\\s+)?(?:facts?\\s+)?${id})*`;
+  const count = (s: string) => s.match(new RegExp(id, "g"))?.length ?? 0;
+  const text = reason
+    // "Based on F41, the job…" → "The job…"
+    .replace(new RegExp(`(^|[.!?]\\s+)(?:based on|as per|per|from|see)\\s+${list}\\s*[,:;.]?\\s*(\\p{L})`, "giu"), (_m, start: string, next: string) => start + next.toUpperCase())
+    // "this fact F41 shows" → "this fact shows"
+    .replace(new RegExp(`\\b(this|that|the|your|my|these|those|each|both)\\s+(facts?)\\s+${list}`, "giu"), "$1 $2")
+    // "F41 shows" at the start of a sentence → "This line of your CV shows"
+    .replace(new RegExp(`(^|[.!?]\\s+)${list}(?=\\s+\\p{Ll})`, "gu"), (m, start: string) =>
+      `${start}${count(m) > 1 ? "These lines of your CV" : "This line of your CV"}`);
+  const out = withoutFactLabels(text, ids, realWords);
+  return out.charAt(0).toUpperCase() + out.slice(1);
+}
+
 /** Lowercase, drop punctuation and collapse spaces, for comparing sentences. */
 export function normText(s: string) {
   return s.toLowerCase().replace(/[^a-z0-9%₹$]+/g, " ").trim();

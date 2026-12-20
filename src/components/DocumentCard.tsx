@@ -1,6 +1,7 @@
 import { approveDocAction, documentUseAction } from "@/app/jobs/[id]/actions";
 import { CopyButton } from "@/components/CopyButton";
 import { LetterField } from "@/components/LetterField";
+import { readableReason } from "@/lib/ai/handoff";
 import { aiSource } from "@/lib/ai/provenance";
 import type { DocumentVersion, SourceFact } from "@/lib/services/documents";
 
@@ -19,7 +20,7 @@ function Sources({ sources }: { sources?: SourceFact[] }) {
   if (!sources?.length) return null;
   return (
     <ul className="hint list-none space-y-0.5">
-      {sources.map((f) => <li key={f.id}>Your fact {f.id}: {f.text}</li>)}
+      {sources.map((f) => <li key={f.id}>From your CV: {f.text}</li>)}
     </ul>
   );
 }
@@ -95,6 +96,8 @@ export function DocumentCard({ doc, jobId, currentJob, unplaced, back, main = tr
       {"items" in c ? (
         <ul className="space-y-3">
           {c.items.map((item, i) => {
+            // Drafts saved before reasons were cleaned can still cite our fact ids, so clean them again here.
+            const reason = item.reason ? readableReason(item.reason, [item.original, item.proposed, ...(item.sources ?? []).map((f) => f.text), currentJob.title, currentJob.company].join("\n")) : "";
             const blocked = item.checks.some((x) => x.severity === "block");
             return (
               <li key={i} className="border-t border-border pt-3 space-y-1">
@@ -103,7 +106,7 @@ export function DocumentCard({ doc, jobId, currentJob, unplaced, back, main = tr
                   <span>
                     {item.original && <span className="block hint line-through">{item.original}</span>}
                     <span className="block">{item.proposed}</span>
-                    <span className="block hint">Based on {item.fact_ids.join(", ") || "no facts"}{item.reason ? ` · ${item.reason}` : ""}</span>
+                    {reason ? <span className="block hint">{reason}</span> : !item.fact_ids.length && <span className="block hint">Not based on any line of your CV.</span>}
                   </span>
                 </label>
                 <Sources sources={item.sources} />

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { assessFit, type Assessment } from "@/lib/fit/assess";
-import { barelyReworded, buildHandoffPackage, checkAims, checkBorrowed, checkClaims, checkLetter, checkOriginal, checkTense, inFactTense, normText, PACKAGE_VERSION, parseImportedResult, withoutFactLabels, type ClaimCheck, type HandoffRequest, type ImportedResult } from "@/lib/ai/handoff";
+import { barelyReworded, buildHandoffPackage, checkAims, checkBorrowed, checkClaims, checkLetter, checkOriginal, checkTense, inFactTense, normText, PACKAGE_VERSION, parseImportedResult, readableReason, withoutFactLabels, type ClaimCheck, type HandoffRequest, type ImportedResult } from "@/lib/ai/handoff";
 import { profileDataSchema } from "@/lib/profile";
 import { aiSource, HOSTED_SUFFIX, OWN_KEY_SUFFIX } from "@/lib/ai/provenance";
 import { getApprovedProfile } from "./profile";
@@ -95,10 +95,15 @@ export type ImportOutcome = "imported" | "already_imported";
 
 /** Takes our fact ids out of wording drafted for this request. */
 export function factLabelCleaner(req: Pick<HandoffRequest, "facts" | "job_snapshot" | "profile_header">) {
-  const job = req.job_snapshot;
-  const words = [...req.facts.map((f) => f.text), ...(req.profile_header.skills ?? []), req.profile_header.headline ?? "", job.title, job.company, job.description].join("\n");
+  const words = realWordsOf(req);
   const ids = req.facts.map((f) => f.id);
   return (text: string) => withoutFactLabels(text, ids, words);
+}
+
+/** Everything the candidate or the job really says, so an id-like word there (an F1 visa) is not taken for one of our fact ids. */
+function realWordsOf(req: Pick<HandoffRequest, "facts" | "job_snapshot" | "profile_header">) {
+  const job = req.job_snapshot;
+  return [...req.facts.map((f) => f.text), ...(req.profile_header.skills ?? []), req.profile_header.headline ?? "", job.title, job.company, job.description].join("\n");
 }
 
 /**
@@ -113,7 +118,8 @@ export function draftsFromReply(value: ImportedResult, req: HandoffRequest, adap
   const sourcesFor = (ids: string[]) => shared.filter((f) => ids.includes(f.id)).map((f) => ({ id: f.id, text: f.text }));
   const clean = factLabelCleaner(req);
   // A line that reads the same as the candidate's own is not a suggestion, so it is left out. Nor is one that only swaps a joining word.
-  const items: DocItem[] = value.suggestions.map((s) => ({ ...s, proposed: inFactTense(s.original, clean(s.proposed)) })).filter((s) => s.proposed)
+  const words = realWordsOf(req);
+  const items: DocItem[] = value.suggestions.map((s) => ({ ...s, proposed: inFactTense(s.original, clean(s.proposed)), reason: readableReason(s.reason, words) })).filter((s) => s.proposed)
     .filter((s) => ![s.original, ...shared.filter((f) => s.fact_ids.includes(f.id)).map((f) => f.text)].some((t) => barelyReworded(t, s.proposed)))
     .map((s) => ({
       ...s,

@@ -41,7 +41,8 @@ describe("fit check (JH-05)", () => {
   it("keeps specialist years unknown when there is related evidence", () => {
     const r = assessFit(base, preferencesSchema.parse({}), job("- 5+ years of marketing campaigns\n- a\n- b"));
     expect(r.strengths.some((s) => s.requirement.includes("5+ years"))).toBe(false);
-    expect(r.unknowns.find((u) => u.topic.includes("5+ years"))?.note).toMatch(/F1/);
+    expect(r.unknowns.find((u) => u.topic.includes("5+ years"))?.note).toMatch(/"Marketing manager running brand campaigns"/);
+    expect(r.unknowns.find((u) => u.topic.includes("5+ years"))?.note).not.toMatch(/\bF\d+\b/);
   });
   it("uses preferred locations before where the candidate lives", () => {
     const r = assessFit({ ...base, location: "Bangalore" }, preferencesSchema.parse({ locations: "Mumbai" }), job("x", "Bengaluru (Hybrid)"));

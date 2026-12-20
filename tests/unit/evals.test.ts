@@ -67,3 +67,15 @@ describe("the scorer", () => {
     expect(total([score(c, [line(c, "F2", "Led daily support.")])], 1)).toMatchObject({ drafts: 1, failed: 1, problems: 1, missed: 0 });
   });
 });
+
+describe("what the candidate reads with each suggestion", () => {
+  it("has no fact ids in the reason", () => {
+    const c = CASES[0];
+    const f = c.facts[0];
+    const { items } = draftsFromReply({
+      suggestions: [{ original: f.text, proposed: `Delivered results: ${f.text.toLowerCase()} for the business`, fact_ids: [f.id], reason: `The job asks for this. ${f.id} shows it, and so does fact F3.` }],
+      answers: [],
+    } as unknown as ImportedResult, requestFor(c));
+    for (const item of items) expect(item.reason).not.toMatch(/\bF\d+\b/);
+  });
+});
