@@ -361,6 +361,8 @@ function CloseDialog({ card, onDone }: { card: CardData; onDone: (r: { outcome: 
           <label className="choice"><input type="radio" name="outcome" value="accepted" required /><span>Offer accepted</span></label>
           <label className="choice"><input type="radio" name="outcome" value="rejected" /><span>Rejected</span></label>
           <label className="choice"><input type="radio" name="outcome" value="withdrawn" /><span>I withdrew</span></label>
+          <label className="choice"><input type="radio" name="outcome" value="ghosted" aria-describedby="ghosted-hint" /><span>Ghosted permanently</span></label>
+          <p id="ghosted-hint" className="hint">For an employer that never replied. Still hoping to hear back? Move the card to Ghosted instead, which keeps it on the board.</p>
         </fieldset>
         <div className="mt-3">
           <label htmlFor="close-note" className="label">Note (optional)</label>

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
 import { columnOf, followUpStatus, isQuiet } from "@/lib/services/applications";
+import { OUTCOME_LABEL, OUTCOMES, STAGE_LABEL } from "@/lib/services/types";
 
 const now = new Date("2026-12-12T10:00:00Z");
 const daysAgo = (n: number) => new Date(now.getTime() - n * 864e5).toISOString();
@@ -40,5 +42,20 @@ describe("Track board columns", () => {
     expect(isQuiet({ stage: "applied", updated_at: daysAgo(30) }, now)).toBe(true);
     expect(isQuiet({ stage: "interviewing", updated_at: daysAgo(45) }, now)).toBe(true);
     for (const stage of ["saved", "preparing", "offer", "on_hold", "closed"] as const) expect(isQuiet({ stage, updated_at: daysAgo(90) }, now)).toBe(false);
+  });
+});
+
+describe("Close outcomes", () => {
+  it("labels every outcome, and Ghosted permanently reads apart from the Ghosted column", () => {
+    for (const o of OUTCOMES) expect(OUTCOME_LABEL[o]).toBeTruthy();
+    expect(OUTCOME_LABEL.ghosted).toBe("Ghosted permanently");
+    expect(OUTCOME_LABEL.ghosted).not.toBe(STAGE_LABEL.on_hold);
+  });
+
+  it("matches the outcomes the latest move_application accepts", () => {
+    const dir = "supabase/migrations";
+    const sql = readdirSync(dir).sort().map((f) => readFileSync(`${dir}/${f}`, "utf8")).filter((t) => /function public\.move_application\(/.test(t)).at(-1)!;
+    const list = sql.match(/coalesce\(p_outcome, ''\) not in \(([^)]*)\)/)![1];
+    expect(list.split(",").map((x) => x.trim().replace(/'/g, ""))).toEqual([...OUTCOMES]);
   });
 });
