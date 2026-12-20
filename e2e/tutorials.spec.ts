@@ -25,7 +25,7 @@ test("the tutorial icon opens a player that closes cleanly", async ({ page }) =>
   await expect(icon).toBeFocused();
 
   // Every page that has a tutorial serves its video.
-  for (const file of ["guide", "profile", "jobs", "extension", "hunt", "alerts"]) {
+  for (const file of ["guide", "mobile", "profile", "jobs", "extension", "hunt", "alerts", "track", "referrals", "menu"]) {
     const res = await page.request.head(`/tutorials/${file}.mp4`);
     expect(res.status(), file).toBe(200);
   }
