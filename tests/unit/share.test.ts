@@ -156,3 +156,32 @@ describe("Naukri and iimjobs links, read from the link's own words (invented job
     expect(shareKind(readShared({ url: "https://www.linkedin.com/feed/" }))).toEqual({ site: "linkedin", filled: "not_a_job" });
   });
 });
+
+describe("LinkedIn jobs sent from the Chrome extension on a computer (invented jobs, real title shapes)", () => {
+  const view = "https://www.linkedin.com/jobs/view/4123456789/";
+  const search = "https://www.linkedin.com/jobs/search/?currentJobId=4123456789&keywords=product%20manager";
+  it("reads the desktop tab title's bars as title and company, keeping a dash and a city in the title", () => {
+    expect(readShared({ title: "(3) Senior Product Manager | Saffron Pay | LinkedIn", url: view })).toMatchObject({ title: "Senior Product Manager", company: "Saffron Pay" });
+    expect(readShared({ title: "Senior Product Manager – Search | Saffron Pay | LinkedIn", url: view })).toMatchObject({ title: "Senior Product Manager – Search", company: "Saffron Pay" });
+    // The mobile rule for "at Company — City | LinkedIn Jobs" once took "Mumbai | Pfizer" as the city, and left the company blank.
+    expect(readShared({ title: "(2) Manager AI/ML Engineer — Mumbai | Orbit Pharma | LinkedIn", url: view })).toMatchObject({ title: "Manager AI/ML Engineer — Mumbai", company: "Orbit Pharma", location: "" });
+    expect(readShared({ title: "Data Analyst | Orbit Pharma | Pune, Maharashtra, India | LinkedIn", url: view })).toMatchObject({ title: "Data Analyst", company: "Orbit Pharma", location: "Pune, Maharashtra" });
+    // The phone and signed-out titles still read as before.
+    expect(readShared({ title: "Head of Procurement at Acme Health — Bengaluru, Karnataka, India | LinkedIn Jobs", url: view })).toMatchObject({ title: "Head of Procurement", company: "Acme Health", location: "Bengaluru, Karnataka" });
+    expect(readShared({ title: "Saffron Pay hiring Senior Product Manager in Bengaluru, Karnataka, India | LinkedIn", url: view })).toMatchObject({ title: "Senior Product Manager", company: "Saffron Pay", location: "Bengaluru, Karnataka" });
+  });
+
+  it("does not take a search page's tab title for the job's title, and falls back to the job's number", () => {
+    for (const title of ["(12) Recommended jobs for you | LinkedIn", "(12) Product Manager Jobs in Bengaluru | LinkedIn", "Jobs | LinkedIn", "Top job picks for you | LinkedIn"]) {
+      expect(readShared({ title, url: search, text: "Own the roadmap. ".repeat(30) })).toMatchObject({ title: "", company: "", notAJob: null });
+    }
+    expect(nameLater(search)).toEqual({ title: "LinkedIn job 4123456789", company: UNNAMED_COMPANY });
+  });
+
+  it("prefers the title and company the extension read off the page", () => {
+    expect(readShared({ title: "(12) Recommended jobs for you | LinkedIn", url: search, role: "Senior Product Manager", company: "Saffron Pay" }))
+      .toMatchObject({ title: "Senior Product Manager", company: "Saffron Pay" });
+    // Only the title came from the page: the tab title still gives the company.
+    expect(readShared({ title: "Senior PM | Saffron Pay | LinkedIn", url: view, role: "Senior Product Manager" })).toMatchObject({ title: "Senior Product Manager", company: "Saffron Pay" });
+  });
+});

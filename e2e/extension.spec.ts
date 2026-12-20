@@ -153,6 +153,26 @@ test("the side panel saves the page in front, and copies only approved wording",
     await share.close();
   });
 
+  await test.step("on LinkedIn's desktop search, the job open beside the list is saved with its title and company", async () => {
+    // A synthetic copy of the page, served in LinkedIn's place: its tab title names the search, not the job.
+    const linkedin = "https://www.linkedin.com/jobs/search/?currentJobId=4123456789&keywords=product%20manager";
+    await context.route(/^https:\/\/www\.linkedin\.com\//, (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: readFileSync("fixtures/linkedin/desktop-search-panel.html", "utf8") }));
+    const li = await context.newPage();
+    await li.goto(linkedin);
+    await clickIcon(linkedin);
+    await expect.poll(panelText).toContain("Recommended jobs for you");
+    const opened = context.waitForEvent("page");
+    await inPanel("document.getElementById('clip').click()");
+    const share = await opened;
+    await expect(share.getByLabel("Job title *")).toHaveValue("Senior Product Manager – Search");
+    await expect(share.getByLabel("Company *")).toHaveValue("Saffron Pay");
+    await expect(share.getByLabel("Link")).toHaveValue(linkedin);
+    await expect(share.getByLabel("Description")).toHaveValue(/Own the Search roadmap/);
+    await share.close();
+    await li.close();
+    await context.unroute(/^https:\/\/www\.linkedin\.com\//);
+  });
+
   await test.step("a page it was not clicked on stays unread, and the panel says what to do", async () => {
     const other = await context.newPage();
     await other.goto(otherUrl);

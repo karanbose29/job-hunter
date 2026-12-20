@@ -220,6 +220,9 @@ describe("reading the page on click", () => {
     const q = Object.fromEntries(new URL(shareUrl("https://job-hunter.tech", { url: "https://www.naukri.com/job-listings-x-1", title: "VP", text: "", company: "Orbit Retail", place: "Mumbai" })).searchParams);
     expect(q).toMatchObject({ company: "Orbit Retail", place: "Mumbai" });
     expect(new URL(shareUrl("https://job-hunter.tech", { url: "https://x.example/1", title: "VP", text: "" })).searchParams.has("company")).toBe(false);
+    // The job's title read off the page goes as "role", and the share page prefers it to the tab title.
+    const li = Object.fromEntries(new URL(shareUrl("https://job-hunter.tech", { url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4123456789", title: "Top job picks for you | LinkedIn", text: "", role: "Senior Product Manager", company: "Saffron Pay" })).searchParams);
+    expect(readShared(li)).toMatchObject({ title: "Senior Product Manager", company: "Saffron Pay" });
     vi.unstubAllGlobals();
   });
 

@@ -55,9 +55,15 @@ function titleAndCompany(line: string): { title: string; company: string; locati
   // LinkedIn's tab title: "Acme Pay hiring Senior Product Manager in Bengaluru, Karnataka, India | LinkedIn"
   const h = linkedin ? t.match(/^(.+?) hiring (?:an? )?(.+?)(?: in (.+))?$/i) : null;
   if (h && !/\bis$/i.test(h[1])) return { company: clean(h[1]), title: clean(h[2]), location: where(h[3]) };
+  // LinkedIn's desktop job title: "Senior Product Manager – Search | Acme Pay | LinkedIn". The bars
+  // separate title and company; a dash belongs to the title, even before a city.
+  const bars = linkedin ? t.split(/\s+\|\s+/).map(clean).filter(Boolean) : [];
+  if (bars.length >= 2) return { title: bars[0], company: bars[1], location: where(bars.slice(2).filter((x) => isPlace(where(x).split(",")[0])).join(", ")) };
+  // Beside a search list LinkedIn's tab title names the search, not the job: "Recommended jobs for you | LinkedIn".
+  if (linkedin && /\bjobs?\b/i.test(t) && !/\s(?:at|hiring)\s/i.test(t)) return { title: "", company: "", location: "" };
   // LinkedIn's other title: "Head of Procurement at Acme Pay — Bengaluru, Karnataka, India | LinkedIn Jobs".
   // A dash-separated part at the end that is only a place is the city, not part of the company.
-  const dash = t.match(/^(.+?)\s+[–—]\s+([^–—]+)$/);
+  const dash = t.match(/^(.+?)\s+[–—]\s+([^–—|]+)$/);
   // The city is checked on its own: the state that follows ("Karnataka") need not be a known place.
   if (dash && isPlace(where(dash[2]).split(",")[0])) return { ...titleAndCompanyOnly(clean(dash[1])), location: where(dash[2]) };
   // Naukri: "Senior Product Manager - Acme Pay - 5 to 8 years of experience - Bengaluru"
@@ -90,10 +96,11 @@ function titleAndCompanyOnly(t: string): { title: string; company: string } {
 }
 
 /**
- * `company` and `place` come only from our Chrome extension, read from the page's own job listing
- * data; when present they win over what the tab title suggests.
+ * `role` (the job's title), `company` and `place` come only from our Chrome extension, read from the
+ * page's own job listing data or the job's heading on LinkedIn; when present they win over what the
+ * tab title suggests.
  */
-export function readShared(p: { title?: string; text?: string; url?: string; company?: string; place?: string }): Shared {
+export function readShared(p: { title?: string; text?: string; url?: string; company?: string; place?: string; role?: string }): Shared {
   const title = (p.title ?? "").slice(0, 1000);
   const text = (p.text ?? "").slice(0, 4000);
   const source_url = safeUrl(p.url ?? "") || safeUrl(text) || safeUrl(title);
@@ -109,6 +116,9 @@ export function readShared(p: { title?: string; text?: string; url?: string; com
   }
   const notAJob = notJobPage(source_url);
   if (notAJob) return { title: "", company: "", location: "", source_url, description, notAJob };
+  // The extension read the job's title off the page; it wins over the tab title.
+  const role = clean(p.role ?? "");
+  if (role) best = { ...best, title: role };
   // Only a link came (LinkedIn's app often sends just that): its own words may still name the job.
   if (!best.title) best = { ...best, ...fromLink(source_url) };
   const company = (p.company ?? "").trim() || best.company;
