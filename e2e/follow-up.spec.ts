@@ -65,6 +65,9 @@ test("candidates drag a card into Follow up, pick its date, and see every date t
   await expect(card().getByTestId("earlier-follow-ups")).toContainText(`${short(0)}, changed`);
   await expect(card().getByTestId("earlier-follow-ups")).toContainText(`${short(3)}, changed`);
   await expect(card().getByTestId("earlier-follow-ups")).toContainText("and 1 more");
+  // The current date comes first, the earlier ones under it.
+  const lines = await card().locator("p").evaluateAll((ps) => ps.map((p) => p.getAttribute("data-testid")));
+  expect(lines.indexOf("follow-up-date")).toBeLessThan(lines.indexOf("earlier-follow-ups"));
 
   // The job page lists them all, and changes the date without script.
   await card().getByRole("link", { name: "Head of Growth", exact: true }).click();
@@ -94,6 +97,12 @@ test("on a phone, the ⋯ menu moves a card into Follow up with a quick date", a
   await expect(dialog.getByRole("alert")).toHaveText("Pick today or a later date.");
   await dialog.getByLabel(/^Today/).check();
   await dialog.getByRole("button", { name: "Save date" }).click();
+  // The message uses the screen's width and stays clear of the Ask Job Hunter button.
+  const toast = page.getByRole("status").filter({ hasText: "Ops Lead" });
+  const box = (await toast.boundingBox())!;
+  expect(box.width).toBeGreaterThan(330);
+  const ask = (await page.getByRole("button", { name: /Ask Job Hunter/ }).boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(ask.y);
   // The phone shows the stage the card went to.
   await expect(page.getByLabel("Stage", { exact: true })).toHaveValue("followup");
   await expect(col(page, "Follow up")).toBeVisible();
