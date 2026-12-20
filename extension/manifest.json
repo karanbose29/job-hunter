@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Job Hunter: Side-Panel Copilot",
+  "name": "Job Hunter: Job Tracker & Application Helper",
   "short_name": "Job Hunter",
-  "version": "1.0.1",
-  "description": "Save the job you are viewing and copy your approved cover note, CV highlights and answers into any application form.",
+  "version": "1.0.2",
+  "description": "Save jobs from LinkedIn, Naukri or any job page to your tracker, then copy your approved cover note and answers into applications.",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuQZ5RIaUp21hjy/aEcAxnAXIyynY+g9CRprK6nCtGsLxP+Wmv+SCJPbEsaUsJOP5uSChiiyM2avEJyaFSJlvInJB1DRVY/aGmvKFyhlokKGff0ES2RPlvZWPe/yB05X8smlzk/OufL+Y12sBC5mHgLD3cG5SFWtXSh2cHT7Xv0Wv0MYpWmhTXlgB4AcL5UnYssL8dcXIWaVQfdrixGqdUcfr7HexT+eLK1LCl7vGnV0Lh2zE60ffCRUonPLnRnwM/XZyJxepsuWor7kLwODfNy7bF5qfvQW3gMnZW4Gk7Nb6P3FO9SCCja5YRg9bKuQ62R2Uri+6pWpkQyz7VmtlVQIDAQAB",
   "permissions": [
