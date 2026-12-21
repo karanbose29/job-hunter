@@ -34,6 +34,17 @@ test("a visitor drops a CV and sees matched roles without an account", async ({ 
   await expect(page.getByText("Create a free account to open these jobs.")).toBeVisible();
 });
 
+test("a visitor can watch the complete guide on the landing page", async ({ page }) => {
+  await page.goto("/");
+  const section = page.getByRole("region", { name: "See it in 2 min" });
+  const video = section.locator("video");
+  await expect(video).toBeVisible();
+  await expect(video).toHaveAttribute("src", "/tutorials/guide.mp4");
+  await expect(video).toHaveAttribute("controls", "");
+  const res = await page.request.get("/tutorials/guide.mp4");
+  expect(res.status()).toBe(200);
+});
+
 test("signed-in candidates go straight to their dashboard", async ({ page }) => {
   await signIn(page, await newUser());
   await page.goto("/");
