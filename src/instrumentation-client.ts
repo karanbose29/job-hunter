@@ -34,18 +34,24 @@ let lastPage = "";
 const gaOff = () => {
   try { return localStorage.getItem(GA_OFF_FLAG) === "1"; } catch { return false; }
 };
-function sendGaPage(path: string) {
-  if (!gtag || !ga || gaOff()) return;
+/** The cleaned page, previous page and fixed title, or null when the page has not changed. */
+function gaPage(path: string) {
   const page = location.origin + gaPath(path);
-  if (page === lastPage) return;
+  if (page === lastPage) return null;
   // The first page keeps where the visitor came from, as a site only (no path or query).
   let referrer = lastPage;
   if (!referrer && document.referrer) {
     try { referrer = new URL(document.referrer).origin + "/"; } catch { referrer = ""; }
   }
   lastPage = page;
+  return { page_location: page, page_referrer: referrer, page_title: "Job Hunter" };
+}
+function sendGaPage(path: string) {
+  if (!gtag || !ga || gaOff()) return;
+  const params = gaPage(path);
+  if (!params) return;
   try {
-    gtag("set", { page_location: page, page_referrer: referrer, page_title: "Job Hunter" });
+    gtag("set", params);
     gtag("event", "page_view");
   } catch { /* analytics must never break a page */ }
 }
@@ -55,9 +61,13 @@ if (ga && allowed && !gaOff()) {
   // gtag.js reads the arguments object itself, so this must stay a plain function.
   w.gtag = function () { w.dataLayer!.push(arguments); }; // eslint-disable-line prefer-rest-params
   gtag = w.gtag;
+  // Google's tag always sends a page view of its own as it starts (send_page_view does not stop
+  // it), so the cleaned page is set before the tag is configured, and the app sends no first page
+  // view of its own; it sends one on each later route change (onRouterTransitionStart).
+  const first = gaPage(location.pathname)!;
+  gtag("set", first);
   gtag("js", new Date());
-  gtag("config", ga, { send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false });
-  sendGaPage(location.pathname);
+  gtag("config", ga, { ...first, send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false });
   const s = document.createElement("script");
   s.async = true;
   s.src = `https://www.googletagmanager.com/gtag/js?id=${ga}`;
