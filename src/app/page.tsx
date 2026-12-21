@@ -6,7 +6,7 @@ import { Icon } from "@/components/Icon";
 import { MatchPreview } from "@/components/MatchPreview";
 import { hostedCopy, hostedEnabled, hostedEngine } from "@/lib/ai/hosted";
 import { byokEnabled } from "@/lib/services/ai-connections";
-import { GUIDE, minutes } from "@/lib/tutorials";
+import { GUIDE } from "@/lib/tutorials";
 import { sourcesEnabled } from "@/lib/services/sources";
 import { createClient } from "@/lib/supabase/server";
 
@@ -46,8 +46,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         </>
       )}
       <section id="see-it" aria-labelledby="see-it-title" className="max-w-3xl pt-10 space-y-3 scroll-mt-4">
-        <h2 id="see-it-title">See it in {minutes(GUIDE.seconds)}</h2>
-        <p className="text-secondary">Karan, who built Job Hunter, walks you through every page, from your profile to tracking your applications.</p>
+        <h2 id="see-it-title">See how it works (Under 2 minutes)</h2>
         <video className="tutorial-video" src={GUIDE.src} poster={GUIDE.poster} controls playsInline preload="metadata" aria-label="Job Hunter complete guide video, with captions">
           Your browser can&apos;t play this video. <a href={GUIDE.src} className="link">Open it on its own</a>.
         </video>
