@@ -50,3 +50,30 @@ export const recordingAllowed = (path: string) =>
 /** Global Privacy Control or Do Not Track: nothing is sent at all. */
 export const optedOut = (signals: { gpc?: unknown; dnt?: unknown }) =>
   signals.gpc === true || signals.gpc === "1" || signals.dnt === "1" || signals.dnt === "yes";
+
+/** Google Analytics for the website: its measurement id, or null when it is not set or is not a GA4 id. */
+export function gaId(): string | null {
+  const id = process.env.NEXT_PUBLIC_GA_ID?.trim();
+  return id && /^G-[A-Z0-9]{4,20}$/.test(id) ? id : null;
+}
+
+/**
+ * The page as Google Analytics sees it: the path only, never the query or #fragment (which can hold
+ * sign-in codes, search words or shared job text), and with ids and invite codes replaced by a
+ * placeholder, so an invite code never leaves the browser and pages group together in reports.
+ */
+const GA_PATHS: [RegExp, string][] = [
+  [/^\/invite\/[^/]+/, "/invite/[code]"],
+  [/^\/join\/[^/]+/, "/join/[group]"],
+  [/^\/contacts\/[^/]+/, "/contacts/[id]"],
+  [/^\/jobs\/[^/]+\/documents\/[^/]+/, "/jobs/[id]/documents/[docId]"],
+  [/^\/jobs\/(?!new(?:\/|$))[^/]+/, "/jobs/[id]"],
+];
+export function gaPath(path: string): string {
+  const bare = path.split(/[?#]/)[0] || "/";
+  for (const [re, to] of GA_PATHS) if (re.test(bare)) return bare.replace(re, to);
+  return bare;
+}
+
+/** Admin and test accounts are left out of Google Analytics in this browser, as they are in PostHog. */
+export const GA_OFF_FLAG = "jh-ga-off";
