@@ -27,6 +27,7 @@ export function describeLog(r: LogRow): string {
     case "purge": return "Deleted a binned account for good";
     case "engine": return `Switched Job Hunter's AI to ${engineLabel(r.detail)}`;
     case "batch": return r.detail ? `Moved ${who} to folder "${r.detail}"` : `Took ${who} out of their folder`;
+    case "test_flag": return r.detail === "test" ? `Marked ${who} as a test account` : `Marked ${who} as a real account`;
     case "bulk_credits": return bulkCreditsLine(r);
     case "bulk_batch": {
       const d = readJson(r.detail);
@@ -75,7 +76,7 @@ function readJson(s: string | null | undefined): Record<string, unknown> {
   }
 }
 
-const FILTER_NAMES: Record<string, string> = { batch: "folder", source: "join link", loc: "location", exp: "experience", role: "target role", act: "activity" };
+const FILTER_NAMES: Record<string, string> = { batch: "folder", source: "join link", loc: "location", exp: "experience", role: "target role", act: "activity", kind: "accounts" };
 
 /** " (everyone matching: folder Wave 1)" when a bulk change reached everyone matching a filter. */
 function filterNote(d: Record<string, unknown>): string {

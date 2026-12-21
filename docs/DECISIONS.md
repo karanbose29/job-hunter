@@ -205,3 +205,10 @@
 - /admin → Sources shows open catalog jobs with no description, or under 200 characters, by board.
 - Saving a found job whose full description moves its fit % by 15 points or more, or between scored and open to check, sends `match_score_drift` to PostHog with the points and the kind of board only. The privacy notice says so.
 - The extension's **Check my fit** sends the page's title, company, place and description to `POST /api/extension/preview-fit`, which scores it with no AI and stores nothing. Extension 1.0.4; the store copy updates when it is uploaded.
+
+## Test accounts and clean numbers (21 Dec 2026)
+- Why: the Chrome Web Store showed 68 installs, PostHog 36 active users and /admin 7 accounts, of which 6 were test accounts. Installs count install events (synced profiles, reinstalls, reviews), PostHog counts browsers (mostly anonymous visitors), and /admin counts accounts; only /admin counts sign-ups. Non-admin test accounts were counted in the funnel and in PostHog.
+- Karan chose (21 Dec 2026) a test-account flag first. An admin marks one account at a time in its /admin panel ("Mark as a test account"), logged in Recent changes. The Funnel tab counts real accounts only unless "Include test accounts" is picked; the Users tab can show only real or only test accounts and labels test accounts "Test". Nothing changes for the account itself.
+- PostHog: signed-in visits and server events carry the person property `test_account` (true or false), never anything else about the person. In PostHog, leave them out with a "Test accounts" cohort (person property `test_account` = true) in the project's internal and test user filters.
+- Email sign-ups now count as `signup_completed` when the address was confirmed in the last hour, not when the account was made, so a confirmation clicked hours later is no longer lost.
+

@@ -23,7 +23,7 @@ import { missingDbChanges } from "@/lib/admin-health";
 import { engineOptions } from "@/lib/admin-engine";
 import { MAX_CV, MAX_RUNS } from "@/lib/admin-credits";
 import {
-  ACTIVITY, EXP_BANDS, filterChips, hasFilter, NONE, pageCount, pageList, PER_PAGES, rangeText, readView, SORTS, viewHref, type View,
+  ACTIVITY, EXP_BANDS, filterChips, KINDS, hasFilter, NONE, pageCount, pageList, PER_PAGES, rangeText, readView, SORTS, viewHref, type View,
 } from "@/lib/admin-people";
 import { hostedEngineName, hostedKeysSet, HOSTED_KEY_ENV, readEngine } from "@/lib/ai/hosted";
 import { requireAdmin, purgeDue } from "@/lib/services/admin-auth";
@@ -33,12 +33,12 @@ import { hostedLimits } from "@/lib/services/hunt";
 import { splitBank, SUGGEST_AT, type BankRow } from "@/lib/services/role-bank";
 import {
   approveTitleAction, binAction, emptyBinAction, giveAction, giveCvAction, otherAmountAction, pauseAction, purgeAction, rejectTitleAction,
-  renameFolderAction, restoreAction, resumeAction, setBatchAction, switchEngineAction, takeAction, takeCvAction, testEngineAction,
+  renameFolderAction, restoreAction, resumeAction, setBatchAction, setTestAction, switchEngineAction, takeAction, takeCvAction, testEngineAction,
 } from "./actions";
 
 export const metadata = { title: "Admin · Job Hunter" };
 
-type Summary = { accounts: number; with_credits: number; calls_today: number; calls_month: number; paused: boolean; binned?: number };
+type Summary = { accounts: number; with_credits: number; calls_today: number; calls_month: number; paused: boolean; binned?: number; tests?: number };
 const TABS = { users: "Users", invites: "Invites", funnel: "Funnel", sources: "Sources", ai: "AI use", learning: "Learning", log: "Recent changes", titles: "Role titles", bin: "Bin" } as const;
 type Tab = keyof typeof TABS;
 const whenTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
@@ -65,7 +65,9 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const usageCall = supabase.rpc("admin_ai_usage");
   const fBatch = typeof sp.batch === "string" ? sp.batch.slice(0, 40) : "";
   const fSource = typeof sp.source === "string" ? sp.source.slice(0, 60) : "";
-  const funnelCall = tab === "funnel" ? supabase.rpc("admin_funnel", { p_filter: { batch: fBatch || null, source: fSource || null } }) : null;
+  // The funnel counts real accounts only, unless asked to include test accounts (?kind=all).
+  const fWithTests = sp.kind === "all";
+  const funnelCall = tab === "funnel" ? supabase.rpc("admin_funnel", { p_filter: { batch: fBatch || null, source: fSource || null, kind: fWithTests ? null : "real" } }) : null;
   const [{ data: summary, error: summaryError }, { data: logRows, error: logError }, { data: bankRows, error: bankError }, { data: binRows, error: binError }, { data: engineRow, error: engineError }, people, facets, person] = await Promise.all([
     supabase.rpc("admin_summary"),
     supabase.rpc("admin_list_log", { p_limit: tab === "log" ? 200 : 1 }),
@@ -119,7 +121,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
         <div className="min-w-0 flex-1">
           <h1>Admin</h1>
           <p className="hint mt-1 tabular-nums">
-            {s.accounts.toLocaleString("en-IN")} accounts · {s.with_credits} with beta credits · Job Hunter&apos;s AI today {s.calls_today} of 100 calls, this month {s.calls_month} of 1,500
+            {s.accounts.toLocaleString("en-IN")} accounts{s.tests ? ` (${s.tests.toLocaleString("en-IN")} test)` : ""} · {s.with_credits} with beta credits · Job Hunter&apos;s AI today {s.calls_today} of 100 calls, this month {s.calls_month} of 1,500
             {usage && left && <> · <Link href="/admin?tab=ai" className="link">about {left.over ? `${usd(usage.budget.spent - usage.budget.amount)} over` : `${usd(left.left)} left`} of {usd(usage.budget.amount)}</Link></>}
           </p>
         </div>
@@ -201,7 +203,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
       {tab === "log" && <Log log={log} />}
       {tab === "titles" && <Titles bank={bank} />}
       {tab === "bin" && <Bin bin={bin} />}
-      {tab === "funnel" && (funnelRes && !funnelRes.error ? <FunnelView f={readFunnel(funnelRes.data)} batch={fBatch} source={fSource} batches={facets.batches} sources={facets.sources} posthog={posthogAppUrl()} /> : <p className="card">The funnel could not be read.</p>)}
+      {tab === "funnel" && (funnelRes && !funnelRes.error ? <FunnelView f={readFunnel(funnelRes.data)} batch={fBatch} source={fSource} batches={facets.batches} sources={facets.sources} withTests={fWithTests} tests={s.tests ?? 0} posthog={posthogAppUrl()} /> : <p className="card">The funnel could not be read.</p>)}
       {tab === "learning" && (learningRes && !learningRes.error ? <LearningView l={readLearning(learningRes.data)} queue={queueRes && !queueRes.error ? readQueue(queueRes.data) : null} rules={rulesRes && !rulesRes.error ? readRules(rulesRes.data) : null} filter={lFilter} here={here} replay={replayRes && !replayRes.error ? readReplayRuns(replayRes.data) : null} /> : <p className="card">Learning could not be read.</p>)}
       {tab === "ai" && (usage ? <AiUse u={usage} current={engine ? `${engine.provider} ${engine.model}` : null} /> : <p className="card">AI use could not be read.</p>)}
     </section>
@@ -273,6 +275,7 @@ function Users({ view, people, facets, openId, here, done }: {
         <Facet id="exp" label="Experience" value={f.exp} options={Object.entries(EXP_BANDS)} />
         <Facet id="role" label="Target role" value={f.role} none="Not given" options={facets.roles.map((b) => [b.value, `${b.label ?? b.value} (${b.n})`])} />
         <Facet id="act" label="Activity" value={f.act} options={Object.entries(ACTIVITY)} />
+        <Facet id="kind" label="Accounts" value={f.kind} options={Object.entries(KINDS)} />
         <button className="btn min-h-10 justify-self-start">Apply</button>
       </form>
       {chips.length > 0 && (
@@ -361,6 +364,7 @@ function Panel({ person: p, view, here, self, folders }: { person: PersonDetail 
           ["Last signed in", p.last_sign_in_at ? when(p.last_sign_in_at) : "Never"],
           ["Join link", p.join_source ?? "—"],
           ["Folder", p.batch ?? "—"],
+          ["Account", p.is_test ? "Test account" : "Real"],
         ])}
 
         <section className="space-y-2">
@@ -428,6 +432,16 @@ function Panel({ person: p, view, here, self, folders }: { person: PersonDetail 
             <SubmitButton formAction={setBatchAction} className="btn">Move</SubmitButton>
           </form>
           <p className="hint">Pick a folder or type a new name. Only admins see folders. Leave it empty to take them out.</p>
+        </section>
+
+        <section className="space-y-2">
+          <h3 className="text-sm font-medium">Test account</h3>
+          <form className="flex flex-wrap items-center gap-2">
+            {hidden}
+            <input type="hidden" name="test" value={p.is_test ? "0" : "1"} />
+            <SubmitButton formAction={setTestAction} className="btn">{p.is_test ? "Mark as a real account" : "Mark as a test account"}</SubmitButton>
+          </form>
+          <p className="hint">Test accounts are left out of the funnel, and their visits are tagged in PostHog so its reports can leave them out too. Nothing changes for the account itself.</p>
         </section>
 
         {!self && (
