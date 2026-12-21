@@ -4,7 +4,7 @@
  * request headers and bodies are not recorded; some pages are never recorded (src/lib/analytics.ts).
  * The library loads only when it is needed, so without a key nothing extra reaches the browser.
  */
-import { optedOut, posthogHost, recordingAllowed } from "@/lib/analytics";
+import { GA_OFF_FLAG, gaId, gaPath, optedOut, posthogHost, recordingAllowed } from "@/lib/analytics";
 
 type PostHog = typeof import("posthog-js").default;
 let ph: PostHog | null = null;
@@ -20,7 +20,51 @@ function syncRecording(path: string) {
 
 const key = process.env.NEXT_PUBLIC_POSTHOG_KEY;
 const nav = typeof navigator === "undefined" ? null : (navigator as Navigator & { globalPrivacyControl?: boolean; doNotTrack?: string | null });
-if (key && nav && !optedOut({ gpc: nav.globalPrivacyControl, dnt: nav.doNotTrack ?? (window as Window & { doNotTrack?: string }).doNotTrack })) {
+const allowed = !!nav && !optedOut({ gpc: nav.globalPrivacyControl, dnt: nav.doNotTrack ?? (window as Window & { doNotTrack?: string }).doNotTrack });
+
+/**
+ * Google Analytics, only when NEXT_PUBLIC_GA_ID is set, under the same Global Privacy Control and Do
+ * Not Track rule as PostHog. Google gets the cleaned path only (gaPath), the same title on every page,
+ * no account id, and no Google signals or ad personalisation. Admin and test accounts are left out.
+ */
+type Gtag = (...args: unknown[]) => void;
+const ga = gaId();
+let gtag: Gtag | null = null;
+let lastPage = "";
+const gaOff = () => {
+  try { return localStorage.getItem(GA_OFF_FLAG) === "1"; } catch { return false; }
+};
+function sendGaPage(path: string) {
+  if (!gtag || !ga || gaOff()) return;
+  const page = location.origin + gaPath(path);
+  if (page === lastPage) return;
+  // The first page keeps where the visitor came from, as a site only (no path or query).
+  let referrer = lastPage;
+  if (!referrer && document.referrer) {
+    try { referrer = new URL(document.referrer).origin + "/"; } catch { referrer = ""; }
+  }
+  lastPage = page;
+  try {
+    gtag("set", { page_location: page, page_referrer: referrer, page_title: "Job Hunter" });
+    gtag("event", "page_view");
+  } catch { /* analytics must never break a page */ }
+}
+if (ga && allowed && !gaOff()) {
+  const w = window as Window & { dataLayer?: unknown[]; gtag?: Gtag };
+  w.dataLayer = w.dataLayer || [];
+  // gtag.js reads the arguments object itself, so this must stay a plain function.
+  w.gtag = function () { w.dataLayer!.push(arguments); }; // eslint-disable-line prefer-rest-params
+  gtag = w.gtag;
+  gtag("js", new Date());
+  gtag("config", ga, { send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false });
+  sendGaPage(location.pathname);
+  const s = document.createElement("script");
+  s.async = true;
+  s.src = `https://www.googletagmanager.com/gtag/js?id=${ga}`;
+  document.head.appendChild(s);
+}
+
+if (key && allowed) {
   import("posthog-js").then(({ default: posthog }) => {
     posthog.init(key, {
       api_host: posthogHost(),
@@ -49,6 +93,8 @@ if (key && nav && !optedOut({ gpc: nav.globalPrivacyControl, dnt: nav.doNotTrack
 
 export function onRouterTransitionStart(url: string) {
   try {
-    syncRecording(new URL(url, location.href).pathname);
+    const path = new URL(url, location.href).pathname;
+    syncRecording(path);
+    sendGaPage(path);
   } catch { /* ignore */ }
 }

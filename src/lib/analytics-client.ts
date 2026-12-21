@@ -1,6 +1,6 @@
 "use client";
 /** Calls into PostHog from components. Each does nothing when PostHog is off or blocked. */
-import type { AnalyticsEvent, EventProps } from "@/lib/analytics";
+import { GA_OFF_FLAG, gaId, type AnalyticsEvent, type EventProps } from "@/lib/analytics";
 
 type PostHog = typeof import("posthog-js").default;
 const get = () => (typeof window === "undefined" ? undefined : (window as Window & { __jhPosthog?: PostHog }).__jhPosthog);
@@ -36,3 +36,17 @@ export const markAdmin = (admin: boolean) => whenReady((ph) => {
 });
 /** After signing out, later visits in this browser are no longer linked to the account. */
 export const forgetUser = () => whenReady((ph) => { if (ph._isIdentified()) ph.reset(); });
+
+/**
+ * Leave this browser out of Google Analytics while an admin or test account is signed in here: it
+ * stops at once and stays off on later visits. A later sign-in to a real account turns it back on
+ * from the next page load.
+ */
+export const markGaOff = (off: boolean) => tryIt(() => {
+  const id = gaId();
+  if (!id) return;
+  if (off) {
+    localStorage.setItem(GA_OFF_FLAG, "1");
+    (window as unknown as Record<string, unknown>)[`ga-disable-${id}`] = true;
+  } else localStorage.removeItem(GA_OFF_FLAG);
+});

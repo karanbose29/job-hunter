@@ -75,7 +75,9 @@ describe("admin controls", () => {
     const found = (await boss.client.rpc("admin_list_accounts", { p_search: u.email })).data as { user_id: string; cv_used: number; cv_bonus: number }[];
     expect(found).toEqual([expect.objectContaining({ user_id: u.userId, cv_used: 0, cv_bonus: 20 })]);
 
-    const log = (await boss.client.rpc("admin_list_log", { p_limit: 4 })).data as { action: string; amount: number; admin_email: string; target_email: string }[];
+    // Other test files write to the same log at the same time, so read past them and keep this user's rows.
+    const all = (await boss.client.rpc("admin_list_log", { p_limit: 200 })).data as { action: string; amount: number; admin_email: string; target_email: string }[];
+    const log = all.filter((r) => r.target_email === u.email);
     expect(log.map((r) => r.amount)).toEqual([1, -1, 1, 1]);
     expect(log[0]).toMatchObject({ action: "cv_bonus", admin_email: boss.email, target_email: u.email });
   });

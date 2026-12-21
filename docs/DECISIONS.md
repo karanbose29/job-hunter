@@ -212,3 +212,8 @@
 - PostHog: signed-in visits and server events carry the person property `test_account` (true or false), never anything else about the person. In PostHog, leave them out with a "Test accounts" cohort (person property `test_account` = true) in the project's internal and test user filters.
 - Email sign-ups now count as `signup_completed` when the address was confirmed in the last hour, not when the account was made, so a confirmation clicked hours later is no longer lost.
 
+
+## Google Analytics on the website (21 Dec 2026)
+- Karan asked (21 Dec 2026) for Google Analytics on the whole website, not only the Chrome Web Store listing, and chose the same rule as PostHog: no banner, not loaded when the browser sends Global Privacy Control or Do Not Track, and described in the privacy notice. It lives under Job Hunter's own Google account (k.bose29@gmail.com), never a Hula one, in a property separate from the Web Store listing's.
+- Built: `src/instrumentation-client.ts` loads gtag.js only when `NEXT_PUBLIC_GA_ID` is a GA4 id (`gaId`). Google gets the path only, with no query or fragment and with invite codes and record ids replaced (`gaPath`); the referrer as a site only; the same page title everywhere; no account id. Google signals and ad personalisation are off. Page views are sent by the app on load and on each route change; the stream's "page changes based on browser history events" and site search must stay off, or Google would read the full address itself.
+- Admin and test accounts turn Google Analytics off in that browser (`markGaOff`, stored as `jh-ga-off`) until a real account signs in there.

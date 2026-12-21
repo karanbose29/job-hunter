@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { hostedCopy, hostedEnabled, hostedEngine } from "@/lib/ai/hosted";
 import { PROVIDER_INFO } from "@/lib/ai/providers";
-import { sessionRecordingEnabled } from "@/lib/analytics";
+import { gaId, sessionRecordingEnabled } from "@/lib/analytics";
 
 export const metadata = { title: "Privacy · Job Hunter" };
 
@@ -13,10 +13,11 @@ export default async function PrivacyPage() {
     .filter((p) => p !== engine.provider)
     .map((p) => hostedCopy({ provider: p, model: PROVIDER_INFO[p].defaultModel }));
   const recording = sessionRecordingEnabled();
+  const ga = gaId() !== null;
   return (
     <article className="max-w-3xl space-y-4 text-sm leading-relaxed">
       <h1>Privacy notice</h1>
-      <p className="hint">Last updated 17 December 2026</p>
+      <p className="hint">Last updated 21 December 2026</p>
 
       <h2>What we keep</h2>
       <ul className="list-disc pl-5 space-y-1">
@@ -103,6 +104,20 @@ export default async function PrivacyPage() {
         </>
       )}
 
+      {ga && (
+        <>
+          <h2 id="google-analytics">How we count visits</h2>
+          <p>We use Google Analytics to count visits to the Job Hunter website and to see where visitors come from, such as a search engine or LinkedIn.</p>
+          <ul className="list-disc pl-5 space-y-1">
+            <li>It receives the address of each page you open, without anything after a ? or #, and with job, contact and invite numbers replaced by a placeholder. It also receives the site you came from (not the page), your browser, device type, screen size, language and approximate location worked out from your IP address.</li>
+            <li>It does not receive your name, email address, account number, page titles or anything you type.</li>
+            <li>Google stores an identifier in a cookie in your browser so that it can tell visits apart. We have turned off Google signals and ad personalisation, so this data is not used to show you ads.</li>
+            <li>Google may process this data outside India. We keep it for up to 14 months.</li>
+            <li>If your browser sends Global Privacy Control or Do Not Track, Google Analytics is not loaded.</li>
+          </ul>
+        </>
+      )}
+
       <h2 id="emails">Emails we send you</h2>
       <ul className="list-disc pl-5 space-y-1">
         <li><strong>Account emails</strong>, such as sign-up confirmation, password reset, account deletion, security notices, payment receipts and changes to these terms. We send these while you have an account.</li>
@@ -127,8 +142,8 @@ export default async function PrivacyPage() {
         <li>We do not sell your data, or share it with employers, recruiters or our partners unless you ask us to for a particular job or offer.</li>
         <li>We do not show ads from advertising networks, and they cannot track you on Job Hunter.</li>
         <li>We do not send your data to any AI provider unless you {hosted ? "agree to use Job Hunter's AI or connect your own key, and then" : "connect your own key and"} ask us to prepare an application, build or improve your CV, or find skills for it. If you copy a request into your own AI app (such as ChatGPT, Claude or Gemini), that app&apos;s own terms and privacy settings apply to what you paste there.</li>
-        {recording ? (
-          <li>We do not use advertising cookies. Apart from the cookies that keep you signed in, PostHog stores an identifier in your browser, as described above. If you pick the light or dark theme, that choice is saved in your browser only.</li>
+        {recording || ga ? (
+          <li>We do not use advertising cookies. Apart from the cookies that keep you signed in, {recording && ga ? "PostHog and Google Analytics each store" : recording ? "PostHog stores" : "Google Analytics stores"} an identifier in your browser, as described above. If you pick the light or dark theme, that choice is saved in your browser only.</li>
         ) : (
           <li>We do not use analytics or advertising cookies. The only cookies keep you signed in. If you pick the light or dark theme, that choice is saved in your browser only.</li>
         )}
@@ -144,6 +159,7 @@ export default async function PrivacyPage() {
         <li><strong>Google</strong> and <strong>LinkedIn</strong>, only if you choose to sign in with them. They learn that you signed in to Job Hunter. Our sign-in page also shows Google&apos;s own sign-in button, which loads from Google, so Google can see that you opened that page even if you do not use it.</li>
         <li><strong>Resend</strong> sends our emails: account emails, alert emails if you turn them on, beta invites, and updates and offers unless you unsubscribe. It receives your email address and the email it sends, which for alerts and matching jobs includes the titles of jobs and tasks.</li>
         {recording && <li><strong>PostHog</strong> keeps the recordings described above, possibly outside India.</li>}
+        {ga && <li><strong>Google Analytics</strong> keeps the visit counts described above, possibly outside India.</li>}
       </ul>
 
       <h2>How long we keep it</h2>
