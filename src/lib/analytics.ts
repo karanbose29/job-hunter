@@ -28,6 +28,18 @@ export type AnalyticsEvent = (typeof EVENTS)[number];
 export type EventProps = Record<string, string | number | boolean>;
 
 /**
+ * Is this sign-in the account's first? Google or LinkedIn: the account was made in the last hour.
+ * Email: the address was confirmed in the last hour, because people often click the confirmation
+ * link hours or days after signing up, and those sign-ups were not counted before.
+ */
+export function isNewSignUp(user: { created_at: string; email_confirmed_at?: string | null }, via: string, now = Date.now()) {
+  const at = via === "email" ? user.email_confirmed_at : user.created_at;
+  if (!at) return false;
+  const age = now - new Date(at).getTime();
+  return age >= -60_000 && age < 60 * 60 * 1000;
+}
+
+/**
  * Pages never recorded: signing in and resetting a password (as the privacy notice says), and
  * the account and admin pages. Page views there are still counted.
  */

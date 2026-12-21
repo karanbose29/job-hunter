@@ -4,7 +4,7 @@ import { pct, type Funnel } from "@/lib/admin-funnel";
 import { NONE, type Facet } from "@/lib/admin-people";
 
 /** /admin's Funnel tab: how many people reach each step, by folder and join link. Counts only. */
-export function FunnelView({ f, batch, source, batches, sources, posthog }: { f: Funnel; batch: string; source: string; batches: Facet[]; sources: Facet[]; posthog: string | null }) {
+export function FunnelView({ f, batch, source, batches, sources, withTests, tests, posthog }: { f: Funnel; batch: string; source: string; batches: Facet[]; sources: Facet[]; withTests: boolean; tests: number; posthog: string | null }) {
   const all = f.steps[0].n;
   const select = (id: string, label: string, value: string, none: string, opts: Facet[]) => (
     <span className="grid gap-1">
@@ -22,8 +22,15 @@ export function FunnelView({ f, batch, source, batches, sources, posthog }: { f:
         <input type="hidden" name="tab" value="funnel" />
         {select("batch", "Folder", batch, "No folder", batches)}
         {select("source", "Join link", source, "No join link", sources)}
+        <span className="grid gap-1">
+          <label htmlFor="fn-kind" className="hint">Accounts</label>
+          <AutoSubmitSelect id="fn-kind" name="kind" defaultValue={withTests ? "all" : ""} className="select min-h-10 w-full sm:w-56">
+            <option value="">Real accounts only</option>
+            <option value="all">Include test accounts{tests ? ` (${tests})` : ""}</option>
+          </AutoSubmitSelect>
+        </span>
         <button className="btn min-h-10 justify-self-start">Apply</button>
-        {(batch || source) && <Link href="/admin?tab=funnel" className="btn-link text-sm self-center">Reset</Link>}
+        {(batch || source || withTests) && <Link href="/admin?tab=funnel" className="btn-link text-sm self-center">Reset</Link>}
       </form>
 
       <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -59,7 +66,7 @@ export function FunnelView({ f, batch, source, batches, sources, posthog }: { f:
         </div>
         {posthog && <a href={posthog} target="_blank" rel="noopener noreferrer" className="btn min-h-10">Open PostHog<span className="sr-only"> (opens in a new tab)</span></a>}
       </section>
-      <p className="hint">Counts only, from what Job Hunter already stores; people in the bin are left out.</p>
+      <p className="hint">Counts only, from what Job Hunter already stores; people in the bin are left out{withTests ? "" : ", and so are test accounts (mark them in each person's panel on the Users tab)"}.</p>
     </div>
   );
 }

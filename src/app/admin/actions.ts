@@ -151,6 +151,22 @@ async function adjustCredits(formData: FormData, asked: { runs: number; cv: numb
   });
 }
 
+/** Mark one account as a test account, or back as a real one. Test accounts are left out of the funnel and tagged in PostHog. */
+export async function setTestAction(formData: FormData) {
+  const { supabase } = await requireAdmin();
+  const user = formData.get("user");
+  const who = String(formData.get("who") ?? "this person").slice(0, 200);
+  const test = formData.get("test") === "1";
+  await runAction(backFrom(formData), () => (test ? `Marked ${who} as a test account.` : `Marked ${who} as a real account.`), async () => {
+    if (!isId(user)) throw new Error("bad user id");
+    const { error } = await supabase.rpc("admin_set_test", { p_user: user, p_test: test });
+    if (error) {
+      if (/no one to change/.test(error.message)) throw new UserError("That account is in the bin or was deleted, so it cannot change.");
+      throw new Error(error.message);
+    }
+  });
+}
+
 export async function pauseAction(formData: FormData) {
   await setPaused(formData, true);
 }

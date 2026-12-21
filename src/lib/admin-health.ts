@@ -26,6 +26,7 @@ export function missingDbChanges(r: AdminReads): string[] {
   if (r.summary.error) out.push("the totals at the top");
   else if (summary && !("paused" in summary)) out.push("the pause switch (admin controls)");
   if (r.accounts.first && !("cv_used" in r.accounts.first && "cv_bonus" in r.accounts.first)) out.push("free CV build counts (admin controls)");
+  if (r.accounts.first && !("is_test" in r.accounts.first)) out.push("marking test accounts (test accounts)");
   if (r.log.error) out.push("recent changes (admin controls)");
   if (r.bank.error) out.push("role titles to review (role title bank)");
   if (r.bin?.error) out.push("the bin (admin bin)");

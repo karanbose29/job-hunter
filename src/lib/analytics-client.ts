@@ -15,8 +15,14 @@ function whenReady(fn: (ph: PostHog) => void) {
 const tryIt = (fn: () => void) => { try { fn(); } catch { /* analytics must never break a page */ } };
 
 export const captureEvent = (event: AnalyticsEvent, props?: EventProps) => whenReady((ph) => ph.capture(event, props));
-/** Link this browser's visits to the account, by its id only (no email or name). */
-export const identifyUser = (userId: string) => whenReady((ph) => { if (ph.get_distinct_id() !== userId) ph.identify(userId); });
+/**
+ * Link this browser's visits to the account, by its id only (no email or name), and say whether an
+ * admin marked it as a test account, so PostHog can leave test accounts out of its reports.
+ */
+export const identifyUser = (userId: string, test = false) => whenReady((ph) => {
+  if (ph.get_distinct_id() !== userId) ph.identify(userId, { test_account: test });
+  else ph.setPersonProperties({ test_account: test });
+});
 const ADMIN_FLAG = "jh-admin-optout";
 /** Admin accounts send nothing from this browser, so testing never counts; a later non-admin sign-in turns it back on. */
 export const markAdmin = (admin: boolean) => whenReady((ph) => {

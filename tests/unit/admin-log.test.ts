@@ -73,3 +73,12 @@ describe("free CV builds line on /admin", () => {
     expect(runsUsed(undefined)).toBe(0);
   });
 });
+
+describe("test account changes in the log", () => {
+  it("say which way the account was marked", async () => {
+    const { describeLog: d } = await import("@/lib/admin-log");
+    const base = { at: "", amount: null, admin_email: null, target_email: "a@x.test", target_name: "Asha" };
+    expect(d({ ...base, action: "test_flag", detail: "test" })).toBe("Marked Asha as a test account");
+    expect(d({ ...base, action: "test_flag", detail: "real" })).toBe("Marked Asha as a real account");
+  });
+});

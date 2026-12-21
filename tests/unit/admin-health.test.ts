@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { missingDbChanges, type AdminReads } from "@/lib/admin-health";
 
 const ok: AdminReads = {
-  accounts: { error: null, first: { user_id: "u", cv_used: 0, cv_bonus: 0 } },
+  accounts: { error: null, first: { user_id: "u", cv_used: 0, cv_bonus: 0, is_test: false } },
   summary: { error: null, data: { accounts: 1, paused: false } },
   log: { error: null },
   bank: { error: null },
@@ -24,9 +24,13 @@ describe("/admin warning when the database is behind", () => {
     })).toEqual([
       "the pause switch (admin controls)",
       "free CV build counts (admin controls)",
+      "marking test accounts (test accounts)",
       "recent changes (admin controls)",
       "role titles to review (role title bank)",
     ]);
+  });
+  it("names test accounts when that migration is missing", () => {
+    expect(missingDbChanges({ ...ok, accounts: { error: null, first: { user_id: "u", cv_used: 0, cv_bonus: 0 } } })).toEqual(["marking test accounts (test accounts)"]);
   });
   it("names the bin when its migration is missing", () => {
     expect(missingDbChanges({ ...ok, bin: { error: { message: "function admin_list_bin does not exist" } } })).toEqual(["the bin (admin bin)"]);

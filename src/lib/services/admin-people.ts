@@ -9,6 +9,8 @@ export type Person = {
   user_id: string; email: string | null; name: string | null; provider: string | null; join_source: string | null; batch: string | null;
   created_at: string; last_sign_in_at: string | null; runs_used: number; bonus: number; cv_used: number; cv_bonus: number;
   location: string | null; years: number | null; role: string | null; approved: boolean;
+  /** Marked by an admin as a test account (migration 20270104100000_test_accounts.sql). */
+  is_test?: boolean;
 };
 export type PersonDetail = Person & {
   tracked: number; applied: number; prepared: number;
@@ -37,6 +39,7 @@ export function toRow(p: Person, view: View, openId: string | null): PersonRow {
     batch: p.batch,
     place: placeLine(p),
     role: p.role,
+    test: p.is_test === true,
     runs: `${runsUsed(p.runs_used)} / ${runs}`,
     runsExtra: p.bonus > 0,
     cv: `${cv.used} / ${cv.allowed}`,
