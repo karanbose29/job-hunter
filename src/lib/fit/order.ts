@@ -5,7 +5,8 @@
  * readable pay come last.
  */
 import type { Preferences, ProfileData } from "@/lib/profile";
-import { assessFit, fitScore } from "./assess";
+import type { SkillRules } from "@/lib/skills";
+import { scoreJobFit } from "./score";
 export { fitLabel } from "./assess";
 import { parsePay } from "./match";
 
@@ -43,7 +44,10 @@ export function postingText(f: { department?: string | null; summary?: string | 
   return f.catalog_jobs?.details || [f.department, f.summary].filter(Boolean).join("\n");
 }
 
-/** Fit % as Jobs has always shown it: the share of the posting's requirements the approved profile shows. Null when none could be checked. */
-export function fitPct(profile: ProfileData, prefs: Preferences, job: { title: string; company: string; location: string | null; description: string }): number | null {
-  return fitScore(assessFit(profile, prefs, job))?.percent ?? null;
+/**
+ * Fit % kept for sorting: scoreJobFit's percentage, the same one every card shows. Null when there
+ * is too little of the posting to score (it then sorts below every scored job).
+ */
+export function fitPct(profile: ProfileData, prefs: Preferences, job: { title: string; company: string; location: string | null; description: string }, rules?: SkillRules): number | null {
+  return scoreJobFit(profile, prefs, job, rules).percentage;
 }

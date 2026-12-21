@@ -15,7 +15,7 @@ import { hasRoles, rolePhrases, rolesFor } from "@/lib/fit/match";
 import { deliverForMe, deliveryDue, fillCatalogIfStale, lastDelivery } from "@/lib/services/catalog";
 import { anonClient } from "@/lib/supabase/anon";
 import { getApprovedProfile } from "@/lib/services/profile";
-import { assessFit, fitScore } from "@/lib/fit/assess";
+import { scoreJobFit } from "@/lib/fit/score";
 import { FitDetails, fitTone } from "@/components/FitDetails";
 import { CloseFilters } from "@/components/CloseFilters";
 import { FilterChip, SortChip } from "@/components/FilterChip";
@@ -278,10 +278,9 @@ function SourceRow({ s, roles, profileSince }: { s: JobSource; roles: string; pr
 
 function FoundRow({ f, source, back, profile }: { f: FoundJob; source?: JobSource; back: string; profile: Awaited<ReturnType<typeof getApprovedProfile>> }) {
   // The same fit check a saved job gets, worked out here and not stored: plain wording comparison, no AI.
-  const fit = profile ? assessFit(profile.data, profile.preferences, {
+  const fit = profile ? scoreJobFit(profile.data, profile.preferences, {
     title: f.title, company: f.company, location: f.location, description: postingText(f),
   }) : null;
-  const score = fit ? fitScore(fit) : null;
   const credit = channelByUrl(source?.feed_url);
   const facts = [f.location, f.workplace ? WORKPLACE[f.workplace] : "", f.employment_type, f.department].filter(Boolean);
   return (
@@ -299,11 +298,11 @@ function FoundRow({ f, source, back, profile }: { f: FoundJob; source?: JobSourc
         <div className="text-sm space-y-1" data-testid="card-fit">
           <p className="m-0">
             <span className="text-secondary">Fit check: </span>
-            {score
-              ? <><span className={`font-semibold ${fitTone(score.percent)}`}>{score.percent}%</span> <span className="font-semibold">{score.label}</span><span className="hint"> · {score.matched} of {score.checked} requirements shown in your profile</span></>
-              : <span className="hint">No requirements could be checked in this posting.</span>}
+            {fit.percentage !== null
+              ? <><span className={`font-semibold ${fitTone(fit.percentage)}`}>{fit.percentage}%</span> <span className="font-semibold">{fit.bucket}</span><span className="hint"> · {fit.matched} of {fit.checked} requirements shown in your profile</span></>
+              : <><span className="font-semibold">Open to check</span><span className="hint"> · too little of this posting is here to score it. Save it to read the full description.</span></>}
           </p>
-          {score && <FitDetails result={fit} level={4} />}
+          {fit.percentage !== null && <FitDetails result={fit.assessment} level={4} />}
         </div>
       )}
       <PayLine f={f} />

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { assessFit, type Assessment } from "@/lib/fit/assess";
+import { type Assessment } from "@/lib/fit/assess";
+import { scoreJobFit } from "@/lib/fit/score";
 import { barelyReworded, buildHandoffPackage, checkAims, checkBorrowed, checkClaims, checkLetter, checkOriginal, checkTense, inFactTense, normText, PACKAGE_VERSION, parseImportedResult, readableReason, withoutFactLabels, type ClaimCheck, type HandoffRequest, type ImportedResult } from "@/lib/ai/handoff";
 import { profileDataSchema } from "@/lib/profile";
 import { aiSource, HOSTED_SUFFIX, OWN_KEY_SUFFIX } from "@/lib/ai/provenance";
@@ -15,7 +16,8 @@ export async function runAssessment(ctx: Ctx, jobId: string) {
   if (!profile) throw new UserError("Approve your profile first.");
   const found = await getJobWithApplication(ctx, jobId);
   if (!found) throw new UserError("Job not found.");
-  const result = assessFit(profile.data, profile.preferences, found.job);
+  // The check scoreJobFit makes everywhere else, on the same normalised text.
+  const result = scoreJobFit(profile.data, profile.preferences, found.job).assessment;
   must(await ctx.supabase.from("assessments").insert({
     user_id: ctx.userId, job_id: jobId, profile_version_id: profile.id, method: result.method, result,
   }).select("id").single(), "save assessment");

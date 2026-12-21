@@ -81,3 +81,10 @@ A `found_jobs` row now comes from a followed board (`source_id`), the catalog (`
 - `applications.follow_up_chosen_on`: the follow-up date the candidate picked, set only by `set_follow_up_date`; a stage change or a follow-up clears it (trigger). `applications.follow_up_due_on` (generated): that date, else 7 India calendar days after `follow_up_from`. An Applied card shows in Follow up from this date; the board, email digest and assistant all read it.
 - `set_follow_up_date(application, date)`: moves a card that is not yet Applied there first (through `move_application`), sets the date (within a year either side of today) and logs `follow_up_date_set`. Closed cards are refused.
 - `follow_up_dates`: every follow-up date a card has had while Applied: `due_on`, `set_by` (auto or you), `ended_at` and `ended_how` (followed_up, changed, left_applied). Written only by a trigger on `applications`; candidates can read their own rows, nobody writes them directly. At most one open row per card. Frozen during deletion, deleted with the card or account, in the export.
+
+## Catalog description backfill (20270105100000)
+- `catalog_jobs.details_tried_at`: when the daily run last tried to read the posting's own page for its text (SmartRecruiters only).
+- `cron_catalog_missing_details(p_secret, p_limit)`: up to 300 open SmartRecruiters postings with no text, newest first, not tried in 7 days; marks each as tried. Cron secret only.
+- `cron_record_catalog_details` now skips empty text and clears `found_jobs.fit_profile_version` for copies of a posting whose text changed, so their fit % is worked out again.
+- `admin_catalog_description_health()`: open catalog jobs by board, with counts of no text and under 200 characters. Admins only.
+- The migration clears every `found_jobs.fit_profile_version` once, so stored fit % follow the new rule on each candidate's next visit.

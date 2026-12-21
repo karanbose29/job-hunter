@@ -138,6 +138,15 @@ export async function captureTab(tab) {
   return result;
 }
 
+/** What the fit preview is sent about a page readPage() read: its job title, employer, place and description, line breaks kept. */
+export function previewRequest(page) {
+  const s = (v, n) => String(v ?? "").trim().slice(0, n);
+  return {
+    title: s(page.role || page.title, 300), company: s(page.company, 300), location: s(page.place, 300), salaryText: "",
+    descriptionText: String(page.text ?? "").replace(/\r\n?/g, "\n").slice(0, 30000), jobUrl: s(page.url, 2000),
+  };
+}
+
 export async function openShare(tab, page) {
   await chrome.tabs.create({ url: shareUrl(await getBase(), page), index: tab.index + 1, windowId: tab.windowId });
 }

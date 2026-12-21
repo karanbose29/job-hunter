@@ -12,6 +12,7 @@ It needs Chrome 116 or later. After changing a file here, press the reload arrow
 
 ## Use it
 
+- **Check your fit:** on the job's page, after clicking the Job Hunter icon, press **Check my fit**. The panel shows the same fit score as Jobs and Hunt (plain rules, no AI, no credits), the skills of yours the job asks for, skills it names that your profile does not list, and whether the job is already on your board. With too little of the description on the page it says "Fit: open to check". Nothing is saved.
 - **Save a job:** on the job's page, click the Job Hunter icon. The panel shows the page's title and site; press **Save to board**. Or right-click the page and choose **Send job to Job Hunter**. The job's description goes with it, and its title, company and location when the page's job listing data names them (on LinkedIn, the job's heading and company on screen, in every layout: the job's own page, the job open beside a search list, and narrow windows) (up to about 4,000 characters; fewer in Hindi and other non-Latin scripts). If the wrong text comes through, select the description first: what you select is sent instead. You check the details in Job Hunter before saving.
 - **Apply:** click the icon on the application page. If it is a Ready job's page, that application opens, marked "This page"; otherwise open it from the list. Copy what you need, submit the form, then press **Mark as applied**.
 
@@ -25,7 +26,7 @@ Open the panel's settings (the gear, top right) and choose **Local Dev**. Sign i
 
 ## Limits kept on purpose
 
-- No content scripts, no access to all sites, nothing read in the background. The page's address and title are shown in the panel only for a tab where you clicked the icon (Chrome shows nothing else), and stay in the panel. Only when you press **Save to board** (or the right-click item) does it read the text you selected or, with nothing selected, the job's description (from the job listing data the page publishes for search engines, or a known job board's description box), and the job's title and company (from that listing data or, on LinkedIn, the job's heading and the company named beside it). Nothing else on the page is read.
+- No content scripts, no access to all sites, nothing read in the background. The page's address and title are shown in the panel only for a tab where you clicked the icon (Chrome shows nothing else), and stay in the panel. Only when you press **Check my fit** or **Save to board** (or the right-click item) does it read the text you selected or, with nothing selected, the job's description (from the job listing data the page publishes for search engines, or a known job board's description box), and the job's title and company (from that listing data or, on LinkedIn, the job's heading and the company named beside it). Nothing else on the page is read.
 - ChatGPT, Claude and Gemini pages are never read.
 - It never fills in or submits a form.
 

@@ -10,6 +10,7 @@ import { getApprovedProfile } from "./profile";
 import { MATCH_METHOD, matchPosting, rolesFor, titleHasRole, type Match, type MatchLevel } from "@/lib/fit/match";
 import { cityCondition, exactLike, type QuickFilters } from "@/lib/sources/job-filters";
 import { fitPct, homeCurrency, payKey, postingText, type SortKey } from "@/lib/fit/order";
+import { trackEvent } from "@/lib/analytics-server";
 
 /** Job discovery from employers' public boards and job feeds. Off unless JOB_SOURCES_ENABLED=1. */
 export const sourcesEnabled = () => process.env.JOB_SOURCES_ENABLED === "1";
@@ -246,6 +247,34 @@ export async function dismissFound(ctx: Ctx, foundId: string, dismissed: boolean
   if (res.error) fail("dismiss", res.error.message);
 }
 
+/** A change of this many points, or between scored and open to check, is worth noting. */
+export const DRIFT_POINTS = 15;
+
+/** What changed between the list's fit % and the full description's: null when nothing worth noting. Numbers and labels only. */
+export function scoreDrift(before: number | null, after: number | null, provider: string): Record<string, string | number> | null {
+  if (before === null && after === null) return null;
+  if (before !== null && after !== null && Math.abs(after - before) < DRIFT_POINTS) return null;
+  return {
+    provider, delta: before !== null && after !== null ? after - before : 0,
+    before: before === null ? "open" : "scored", after: after === null ? "open" : "scored",
+  };
+}
+
+/**
+ * When the full description read on saving scores the job differently from the list, note by how
+ * much and on which kind of board (never the job's text or title), so boards whose list text
+ * misleads the score show up. Never stops the save.
+ */
+async function noteScoreDrift(ctx: Ctx, listed: number | null, description: string, job: { title: string; company: string; location: string | null }, provider: string) {
+  try {
+    const profile = await getApprovedProfile(ctx);
+    if (!profile) return;
+    const now = fitPct(profile.data, profile.preferences, { title: job.title, company: job.company, location: job.location, description });
+    const drift = scoreDrift(listed, now, provider);
+    if (drift) await trackEvent(ctx, "match_score_drift", drift);
+  } catch { /* only a measure */ }
+}
+
 /**
  * Save a posting to the tracker as a Saved card. Re-reads the board for the full description
  * (only a summary is kept); if that fails, the summary is used and the candidate can paste the
@@ -283,6 +312,7 @@ export async function saveFound(ctx: Ctx, foundId: string, fetcher?: Fetcher): P
   });
   if (res.error) fail("save found job", res.error.message);
   const out = res.data as { job: Job; application: Application; created: boolean };
+  if (description !== null && out.created && origin) await noteScoreDrift(ctx, found.fit_pct, description, found, origin.provider);
   return { ...out, full: description !== null };
 }
 

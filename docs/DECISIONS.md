@@ -196,6 +196,16 @@
 - Every date a card has had is kept (`follow_up_dates`), with how it ended: followed up, changed, missed (it passed before the candidate followed up or changed it) or the card moved on. Board cards show the current date and the last three earlier ones; the job page lists them all and can change the date without script.
 - The email digest and the assistant use the same date.
 
+## One fit score, never from too little text (21 Dec 2026)
+- Jobs and Hunt showed 100% for Swiggy, Wise, Freshworks and ixigo jobs while the saved job showed 16%. SmartRecruiters lists postings without their text, so about 750 catalog jobs were scored on their department alone: one "requirement", met, 100%. They also sorted to the top, so "Run Hunt on top 4 by fit" would have spent runs on them.
+- Every surface now scores through `scoreJobFit` (`src/lib/fit/score.ts`): Jobs, the stored fit % Hunt and the Jobs sort read, the job page (its stored check re-read through `fitOutcome`) and the Chrome extension's preview. A unit test fails if a page or service calls the lower-level `assessFit` or `fitScore` itself.
+- A posting with under 200 characters of text, or under 3 requirements read from it, gets no percentage: "Fit: open to check". With no fit % it sorts below every scored job (as before for nulls).
+- Catalog descriptions keep their line breaks (the bullets requirements are read from). A list read that sends no text never blanks text read before. A changed text marks every candidate's copy of the posting for its fit % to be worked out again; the migration does that for all stored fit % once.
+- The daily run reads up to 150 SmartRecruiters postings' own pages through the official Posting API, newest first; one that cannot be read is tried again after 7 days. The backlog of about 750 fills in over about 5 mornings. The cron's limit went from 60 to 120 seconds (Vercel Pro).
+- /admin → Sources shows open catalog jobs with no description, or under 200 characters, by board.
+- Saving a found job whose full description moves its fit % by 15 points or more, or between scored and open to check, sends `match_score_drift` to PostHog with the points and the kind of board only. The privacy notice says so.
+- The extension's **Check my fit** sends the page's title, company, place and description to `POST /api/extension/preview-fit`, which scores it with no AI and stores nothing. Extension 1.0.4; the store copy updates when it is uploaded.
+
 ## Test accounts and clean numbers (21 Dec 2026)
 - Why: the Chrome Web Store showed 68 installs, PostHog 36 active users and /admin 7 accounts, of which 6 were test accounts. Installs count install events (synced profiles, reinstalls, reviews), PostHog counts browsers (mostly anonymous visitors), and /admin counts accounts; only /admin counts sign-ups. Non-admin test accounts were counted in the funnel and in PostHog.
 - Karan chose (21 Dec 2026) a test-account flag first. An admin marks one account at a time in its /admin panel ("Mark as a test account"), logged in Recent changes. The Funnel tab counts real accounts only unless "Include test accounts" is picked; the Users tab can show only real or only test accounts and labels test accounts "Test". Nothing changes for the account itself.

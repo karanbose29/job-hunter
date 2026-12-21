@@ -197,7 +197,7 @@ function QueueCard({ i, known, automatic, ask, canPrepare, main }: { i: QueueIte
       <p className="text-sm flex flex-wrap gap-x-4 gap-y-1">
         <span data-testid="card-fit"><span className="text-secondary">Fit: </span>{i.fitPct !== null
           ? <><span className={`font-semibold ${fitTone(i.fitPct)}`}>{i.fitPct}%</span> <span className="font-semibold">{fitLabel(i.fitPct)}</span></>
-          : <span className="hint">Not checked</span>}</span>
+          : <span className="hint">Open to check</span>}</span>
         <span data-testid="card-pay"><span className="text-secondary">Pay: </span>{i.pay
           ? <><span className="font-medium">{i.pay}</span>{i.payForeign && <span className="hint"> · in {i.payForeign}, not converted</span>}</>
           : <span className="hint">Not stated</span>}</span>

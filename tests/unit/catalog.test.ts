@@ -124,10 +124,14 @@ describe("Jobs for you: picking", () => {
     expect(hasRoles({ desired_roles: "Product Manager" }, { full_name: "x" })).toBe(true);
   });
 
-  it("keeps up to 6,000 characters of each posting's text, whitespace squeezed", () => {
-    const [row] = detailRows([{ external_id: "a", description: "Own   the\n\nroadmap " + "x".repeat(7000) } as never]);
-    expect(row.details.startsWith("Own the roadmap x")).toBe(true);
+  it("keeps up to 6,000 characters of each posting's text, with its line breaks", () => {
+    const [row] = detailRows([{ external_id: "a", description: "Own   the\n\n\n\n• roadmap \r\n• Run SQL " + "x".repeat(7000) } as never]);
+    expect(row.details.startsWith("Own the\n\n• roadmap\n• Run SQL x")).toBe(true);
     expect(row.details).toHaveLength(6000);
+  });
+
+  it("leaves out postings with no text, so a list without descriptions never blanks one read before", () => {
+    expect(detailRows([{ external_id: "a", description: "" }, { external_id: "b", description: "  \n " }, { external_id: "c", description: "Lead pricing" }] as never)).toEqual([{ external_id: "c", details: "Lead pricing" }]);
   });
 
   it("gives at most 200", () => {

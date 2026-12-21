@@ -25,7 +25,8 @@ import { cvForDocument, latestAssessment, listDocuments } from "@/lib/services/d
 import { ASKING, contactsAt } from "@/lib/services/referrals";
 import { getApprovedProfile } from "@/lib/services/profile";
 import { OUTCOME_LABEL, STAGE_LABEL } from "@/lib/services/types";
-import { ASSESSMENT_METHOD, fitScore } from "@/lib/fit/assess";
+import { ASSESSMENT_METHOD } from "@/lib/fit/assess";
+import { fitOutcome } from "@/lib/fit/score";
 import { FitDetails, fitTone } from "@/components/FitDetails";
 import { addNoteAction, followedUpAction, followUpDateAction, nextActionAction, roundAction } from "@/app/track/actions";
 import { addDescriptionAction, assessAction } from "./actions";
@@ -77,7 +78,9 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   const back = tabHref(tab);
   const outdated = assessment && profile && assessment.profile_version_id !== profile.id;
   const oldMethod = assessment && assessment.result.method !== ASSESSMENT_METHOD;
-  const score = assessment ? fitScore(assessment.result) : null;
+  // The same headline and gate as Jobs and Hunt (src/lib/fit/score.ts), on this job's description.
+  const fit = assessment ? fitOutcome(assessment.result, job.description ?? "", profile?.data ?? { skills: [] }) : null;
+  const score = fit && fit.percentage !== null ? { percent: fit.percentage, label: fit.bucket!, matched: fit.matched, checked: fit.checked } : null;
   // Jobs sent from a page with nothing selected arrive with no description, or only a line or two.
   const noDescription = (job.description ?? "").trim().length < 200;
   const employerUrl = app ? app.employer_url ?? job.source_url ?? "" : "";
@@ -124,7 +127,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
               <span className={`text-2xl font-semibold ${fitTone(score.percent)}`}>{score.percent}%</span>
               {" "}<span className="font-semibold">{score.label}</span>
             </p>
-          ) : <p className="m-0 font-semibold">No requirements could be checked.</p>}
+          ) : <p className="m-0" data-testid="fit-open"><span className="font-semibold">Open to check.</span> <span className="text-secondary">Too little of this description could be read to score it. Paste the full description to get a score.</span></p>}
           {score && <p className="m-0 text-secondary">{score.matched} of {score.checked} requirements shown in your profile.</p>}
           {assessment.result.stretch.is_stretch && <p className="notice notice-warn">{assessment.result.stretch.note}</p>}
           <FitDetails result={assessment.result} />
