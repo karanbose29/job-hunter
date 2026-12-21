@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { JOIN_COOKIE, readJoinCookie } from "@/lib/beta";
 import { INVITE_COOKIE, normaliseInviteCode } from "@/lib/invites";
 import { trackEvent } from "@/lib/analytics-server";
+import { isNewSignUp } from "@/lib/analytics";
 
 type Jar = { get(name: string): string | undefined; delete(name: string): void };
 
@@ -13,8 +14,7 @@ type Jar = { get(name: string): string | undefined; delete(name: string): void }
  */
 export async function afterProviderSignIn(supabase: SupabaseClient, jar: Jar, via: string) {
   const { data: { user } } = await supabase.auth.getUser();
-  // An account made in the last hour is a sign-up; an older one is just signing in again.
-  if (user && Date.now() - new Date(user.created_at).getTime() < 60 * 60 * 1000) {
+  if (user && isNewSignUp(user, via)) {
     await trackEvent({ supabase, userId: user.id }, "signup_completed", { via });
   }
   const source = readJoinCookie(jar.get(JOIN_COOKIE));

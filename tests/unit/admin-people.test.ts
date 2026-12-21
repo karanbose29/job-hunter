@@ -68,3 +68,13 @@ describe("bulk change wording", () => {
     expect(describeLog({ ...row("batch", 1, {}), detail: "Wave 2", target_email: "a@example.test" })).toBe('Moved a@example.test to folder "Wave 2"');
   });
 });
+
+describe("the real or test accounts filter", () => {
+  it("is read from the link, shown as a chip, and ignores unknown values", async () => {
+    const { readView: rv, filterChips: chips } = await import("@/lib/admin-people");
+    const v = rv({ kind: "test" });
+    expect(v.filter.kind).toBe("test");
+    expect(chips(v, { batches: [], sources: [], locations: [], roles: [] }).map((c) => c.label)).toEqual(["Test accounts"]);
+    expect(rv({ kind: "staff" }).filter.kind).toBeUndefined();
+  });
+});

@@ -9,6 +9,8 @@ export type PerPage = (typeof PER_PAGES)[number];
 export const SORTS = { joined: "Newest first", oldest: "Oldest first", seen: "Last signed in", runs: "Most runs used" } as const;
 export type Sort = keyof typeof SORTS;
 export const EXP_BANDS = { "0-2": "0–2 years", "3-5": "3–5 years", "6-10": "6–10 years", "10+": "10+ years", none: "Not given" } as const;
+/** Real candidates, or the accounts an admin marked as test accounts (accounts.is_test). */
+export const KINDS = { real: "Real accounts", test: "Test accounts" } as const;
 export const ACTIVITY = { recent: "Signed in, last 7 days", ai: "Used AI this month", credits: "Has extra credits", no_cv: "No CV yet" } as const;
 /** "-" in a filter means "has none" (no folder, no join link...). Folders are stored as accounts.admin_batch. */
 export const NONE = "-";
@@ -18,7 +20,7 @@ export const TYPE_ABOVE = 50;
 export const BIN_MAX = 50;
 export const BATCH_RE = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,39}$/u;
 
-export type Filter = { q?: string; batch?: string; source?: string; loc?: string; exp?: keyof typeof EXP_BANDS; role?: string; act?: keyof typeof ACTIVITY };
+export type Filter = { q?: string; batch?: string; source?: string; loc?: string; exp?: keyof typeof EXP_BANDS; role?: string; act?: keyof typeof ACTIVITY; kind?: keyof typeof KINDS };
 export type View = { filter: Filter; sort: Sort; page: number; per: PerPage };
 type Params = Record<string, string | string[] | undefined>;
 
@@ -36,6 +38,8 @@ export function readView(sp: Params): View {
   if (exp) filter.exp = exp;
   const act = pick(one(sp.act), ACTIVITY);
   if (act) filter.act = act;
+  const kind = pick(one(sp.kind), KINDS);
+  if (kind) filter.kind = kind;
   const per = Number(one(sp.per));
   const page = Math.floor(Number(one(sp.page)));
   return {
@@ -64,7 +68,7 @@ export function viewHref(v: View, extra: Record<string, string | null> = {}): st
 /** One table row as the server worked it out: display text only. */
 export type PersonRow = {
   id: string; name: string; email: string; signIn: string; batch: string | null; place: string; role: string | null;
-  runs: string; runsExtra: boolean; cv: string; cvExtra: boolean; seen: string; href: string; open: boolean;
+  test: boolean; runs: string; runsExtra: boolean; cv: string; cvExtra: boolean; seen: string; href: string; open: boolean;
 };
 
 export const hasFilter = (f: Filter) => Object.values(f).some(Boolean);
@@ -83,6 +87,7 @@ export function filterChips(v: View, facets: Facets): { label: string; href: str
     ["exp", `Experience: ${v.filter.exp ? EXP_BANDS[v.filter.exp] : ""}`],
     ["role", v.filter.role === NONE ? "No target role" : `Target role: ${label(facets.roles, v.filter.role ?? "")}`],
     ["act", v.filter.act ? ACTIVITY[v.filter.act] : ""],
+    ["kind", v.filter.kind ? KINDS[v.filter.kind] : ""],
   ];
   return names.filter(([k]) => v.filter[k]).map(([k, text]) => {
     const filter = { ...v.filter };

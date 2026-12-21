@@ -91,6 +91,16 @@ describe("server events", () => {
     expect(sent).toEqual([]);
   });
 
+  it("tag accounts an admin marked as test accounts, and say false for the rest", async () => {
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_test");
+    const row = (is_test: boolean) => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { is_test }, error: null }) }) }) });
+    const withRow = (is_test: boolean) => ({ ...ctx(), supabase: { ...ctx().supabase, from: () => row(is_test) } } as unknown as Parameters<typeof trackEvent>[0]);
+    await trackEvent(withRow(true), "cv_saved");
+    await trackEvent(withRow(false), "cv_saved");
+    await trackEvent(ctx(), "cv_saved"); // the flag cannot be read: not a test account
+    expect(sent.map((e) => (e.properties.$set as { test_account: boolean }).test_account)).toEqual([true, false, false]);
+  });
+
   it("send nothing for admin accounts, so testing never counts", async () => {
     vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_test");
     await trackEvent(ctx(true), "application_marked_applied", { how: "moved" });
@@ -104,5 +114,22 @@ describe("server events", () => {
     insideRequest = true;
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("down"); }));
     await expect(trackEvent(ctx(), "cv_saved")).resolves.toBeUndefined();
+  });
+});
+
+describe("isNewSignUp", async () => {
+  const { isNewSignUp } = await import("@/lib/analytics");
+  const now = Date.parse("2026-12-21T10:00:00Z");
+  const hoursAgo = (h: number) => new Date(now - h * 3600_000).toISOString();
+  it("counts an email sign-up confirmed days after the account was made", () => {
+    expect(isNewSignUp({ created_at: hoursAgo(72), email_confirmed_at: hoursAgo(0.01) }, "email", now)).toBe(true);
+  });
+  it("does not count a confirmation from long ago", () => {
+    expect(isNewSignUp({ created_at: hoursAgo(72), email_confirmed_at: hoursAgo(48) }, "email", now)).toBe(false);
+    expect(isNewSignUp({ created_at: hoursAgo(72), email_confirmed_at: null }, "email", now)).toBe(false);
+  });
+  it("counts a Google or LinkedIn account made in the last hour, not an older one", () => {
+    expect(isNewSignUp({ created_at: hoursAgo(0.1) }, "google", now)).toBe(true);
+    expect(isNewSignUp({ created_at: hoursAgo(5), email_confirmed_at: hoursAgo(0.01) }, "linkedin_oidc", now)).toBe(false);
   });
 });

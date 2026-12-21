@@ -89,6 +89,7 @@ export function PeopleTable({ rows, total, back, batches }: { rows: PersonRow[];
                 </td>
                 <td className="min-w-48">
                   <Link href={r.href} scroll={false} className="font-medium hover:underline">{r.name}</Link>
+                  {r.test && <span className="tag ml-1.5">Test</span>}
                   <span className="block truncate text-xs text-muted">{[r.email, r.signIn].filter(Boolean).join(" · ")}</span>
                 </td>
                 <td>{r.batch ?? <span className="text-muted">—</span>}</td>
