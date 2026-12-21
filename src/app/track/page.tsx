@@ -14,6 +14,7 @@ import { todayInIndia } from "@/lib/dates";
 import { countOpenTasks } from "@/lib/services/crm";
 import { getAccount, getProfileState, trialEndsAt } from "@/lib/services/profile";
 import { sourcesEnabled } from "@/lib/services/sources";
+import { TutorialButton } from "@/components/TutorialButton";
 
 const EMPTY: Record<Column, string> = {
   saved: "No saved jobs.",
@@ -95,7 +96,7 @@ export default async function TrackPage({ searchParams }: PageProps<"/track">) {
   return (
     <section className={`track-page ${empty ? "" : "track-fit"}`}>
       <div className="track-bar">
-        <h1>Track</h1>
+        <div className="page-title"><h1>Track</h1><TutorialButton page="track" /></div>
         {tasks > 0 && <Link href="/tasks" className="link text-sm">{tasks} open {tasks === 1 ? "task" : "tasks"}</Link>}
         <div className="track-end">
           {ends && <span className="hint">Free period ends {ends.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}</span>}

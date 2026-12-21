@@ -16,6 +16,7 @@ import { getEmailChoices, saveEmailChoices } from "@/lib/services/email-choices"
 import { getTelegramLink } from "@/lib/services/messaging";
 import { telegramEnabled } from "@/lib/telegram";
 import { TelegramChannel } from "@/components/assistant/TelegramChannel";
+import { TutorialButton } from "@/components/TutorialButton";
 
 const STOPPED = "We could not finish deleting your account. It stays locked, so nothing new is saved, and nothing is lost by trying again. Press Finish deleting, or email hello@job-hunter.tech if it keeps failing.";
 
@@ -59,7 +60,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
   const fmt = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
   return (
     <section className="max-w-2xl space-y-5">
-      <h1>Settings</h1>
+      <div className="page-title"><h1>Settings</h1><TutorialButton page="settings" /></div>
       <Flash ok={sp.ok} err={sp.err} />
       <div className="card space-y-1">
         <p><strong>Signed in as</strong> {user.email}</p>

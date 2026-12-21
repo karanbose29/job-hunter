@@ -16,6 +16,7 @@ import { CONTACTS_MAX, listContacts, referralAsks } from "@/lib/services/crm";
 import { getApprovedProfile } from "@/lib/services/profile";
 import { askCounts, companyParam, contactCounts, referralPaths, SOURCE_LABEL, targetCompanies, warmPaths, type AskProfile, type ImportSource } from "@/lib/services/referrals";
 import { removeImportedAction, saveContactAction } from "./actions";
+import { TutorialButton } from "@/components/TutorialButton";
 
 export const metadata = { title: "Referrals · Job Hunter" };
 
@@ -49,7 +50,7 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
   return (
     <section className="track-page">
       <div className="track-bar">
-        <h1>Referrals</h1>
+        <div className="page-title"><h1>Referrals</h1><TutorialButton page="referrals" /></div>
         <div className="track-end">
           <CloseFilters name="add-contacts" />
           <details name="add-contacts" className="add-menu">

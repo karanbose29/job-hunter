@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { captureEvent } from "@/lib/analytics-client";
-import { minutes, TUTORIALS, type TutorialPage } from "@/lib/tutorials";
+import { GUIDE, minutes, TUTORIALS, type TutorialPage } from "@/lib/tutorials";
 
 /**
  * The play icon next to a page title. It opens a pop-up player with that page's tutorial, which
@@ -13,7 +13,7 @@ import { minutes, TUTORIALS, type TutorialPage } from "@/lib/tutorials";
 export function TutorialButton({ page }: { page: TutorialPage }) {
   const { title, videos } = TUTORIALS[page];
   const guide = page === "dashboard" ? null : TUTORIALS.dashboard;
-  const all = guide ? [...videos, ...guide.videos] : videos;
+  const all = guide ? [...videos, GUIDE] : videos;
   const dialog = useRef<HTMLDialogElement>(null);
   const player = useRef<HTMLVideoElement>(null);
   const [pick, setPick] = useState(0);
@@ -68,7 +68,7 @@ export function TutorialButton({ page }: { page: TutorialPage }) {
         {guide && !onGuide && (
           <div className="tutorial-foot">
             <button type="button" className="link font-medium" onClick={() => choose(videos.length)}>
-              Watch the full guide ({minutes(guide.videos[0].seconds)})
+              Watch the full guide ({minutes(GUIDE.seconds)})
             </button>
           </div>
         )}
