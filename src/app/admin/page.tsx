@@ -10,6 +10,7 @@ import { readLearning, readQueue, readQueueFilter, readReplayRuns, readRules } f
 import { FunnelView } from "@/components/admin/FunnelView";
 import { InvitesView } from "@/components/admin/InvitesView";
 import { SourcesView } from "@/components/admin/SourcesView";
+import { DescriptionHealth, readDescriptionHealth } from "@/components/admin/DescriptionHealth";
 import { channelUrls, readSourceFilter, readSources } from "@/lib/admin-sources";
 import { sourcesEnabled } from "@/lib/services/sources";
 import { readInvites } from "@/lib/invites";
@@ -78,7 +79,9 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const { data: usageRaw, error: usageError } = await usageCall;
   const funnelRes = funnelCall ? await funnelCall : null;
   const invitesRes = tab === "invites" ? await supabase.rpc("admin_list_invites") : null;
-  const sourcesRes = tab === "sources" ? await supabase.rpc("admin_sources", { p_channels: channelUrls() }) : null;
+  const [sourcesRes, healthRes] = tab === "sources"
+    ? await Promise.all([supabase.rpc("admin_sources", { p_channels: channelUrls() }), supabase.rpc("admin_catalog_description_health")])
+    : [null, null];
   const [learningRes, queueRes, rulesRes, replayRes] = tab === "learning"
     ? await Promise.all([supabase.rpc("admin_learning_summary", { p_days: 90 }), supabase.rpc("admin_learning_queue", { p_type: lFilter || null }), supabase.rpc("admin_list_learning_rules"), supabase.rpc("admin_cv_replay_runs", { p_limit: 14 })])
     : [null, null, null, null];
@@ -190,7 +193,10 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
         ? <InvitesView {...readInvites(invitesRes.data)} origin={await siteOrigin()} canEmail={!!process.env.RESEND_API_KEY} />
         : <p className="card">Invites could not be read.</p>)}
       {tab === "sources" && (sourcesRes && !sourcesRes.error
-        ? <SourcesView s={readSources(sourcesRes.data)} filter={sFilter} q={sQuery} here={here} enabled={sourcesEnabled()} />
+        ? <>
+          <SourcesView s={readSources(sourcesRes.data)} filter={sFilter} q={sQuery} here={here} enabled={sourcesEnabled()} />
+          {healthRes && !healthRes.error ? <DescriptionHealth rows={readDescriptionHealth(healthRes.data)} /> : <p className="card">Description health could not be read.</p>}
+        </>
         : <p className="card">Sources could not be read.</p>)}
       {tab === "log" && <Log log={log} />}
       {tab === "titles" && <Titles bank={bank} />}

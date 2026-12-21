@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { matchPosting, rolesFor, titleHasRole, type Match, type PostingFacts } from "@/lib/fit/match";
 import { preferencesSchema, profileDataSchema } from "@/lib/profile";
-import { BoardError, fetchBoard, type FeedProvider, type Fetcher, type Posting } from "@/lib/sources/boards";
+import { BoardError, fetchBoard, fetchDescription, type FeedProvider, type Fetcher, type Posting } from "@/lib/sources/boards";
+import { fitText } from "@/lib/fit/score";
 import { postingRows } from "./sources";
 import type { Ctx } from "./types";
 
@@ -153,11 +154,16 @@ export async function deliverForMe(ctx: Ctx, o: { force?: boolean } = {}): Promi
   return rec.data as number;
 }
 
-/** Most of a posting's text kept for the skills check (whitespace squeezed). */
+/** Most of a posting's text kept for the fit and skills checks. */
 export const DETAILS_MAX = 6000;
 
+/**
+ * The text kept for each posting, with its line breaks (they mark the bullets the fit check reads
+ * requirements from). Postings that came with no text are left out, so a board that lists jobs
+ * without descriptions (SmartRecruiters) never blanks a description read from the posting itself.
+ */
 export const detailRows = (postings: Posting[]) =>
-  postings.map((p) => ({ external_id: p.external_id, details: p.description.replace(/\s+/g, " ").trim().slice(0, DETAILS_MAX) }));
+  postings.map((p) => ({ external_id: p.external_id, details: fitText(p.description).slice(0, DETAILS_MAX) })).filter((r) => r.details.length > 0);
 
 /** A company not read for this long (the daily run failed, or never ran), or never read, is read when a candidate opens Jobs. */
 const STALE_MS = 26 * 60 * 60 * 1000;
@@ -267,6 +273,46 @@ async function readOne(o: Run, c: Claimed, out: CatalogRunResult) {
     const rec = await o.anon.rpc("cron_record_catalog_failure", { p_secret: o.secret, p_company: c.company_id, p_status: err.status, p_error: err.message });
     if (rec.error && !/no check in progress/.test(rec.error.message)) throw new Error("record catalog failure: " + rec.error.message);
   }
+}
+
+/** Postings without text read from their own page in one daily run, and how many at once. */
+export const BACKFILL_MAX = 150;
+const BACKFILL_PARALLEL = 5;
+
+export type BackfillResult = { tried: number; filled: number; failed: number };
+
+/**
+ * Boards that list postings without their text (SmartRecruiters): read the text from each posting
+ * through the board's official Posting API, newest postings first, at most `limit` a run and
+ * until `budgetMs` has passed. A posting that could not be read is tried again after 7 days; one
+ * handed out but not reached before the time ran out waits as long. Public key and cron secret only.
+ */
+export async function backfillDetails(o: Run & { budgetMs?: number; limit?: number }): Promise<BackfillResult> {
+  const now = o.now ?? Date.now;
+  const until = now() + (o.budgetMs ?? 20_000);
+  const out: BackfillResult = { tried: 0, filled: 0, failed: 0 };
+  const res = await o.anon.rpc("cron_catalog_missing_details", { p_secret: o.secret, p_limit: o.limit ?? BACKFILL_MAX });
+  if (res.error) throw new Error("missing job text: " + res.error.message);
+  const queue = [...((res.data ?? []) as { company_id: string; provider: FeedProvider; board: string; company: string; external_id: string }[])];
+  const found = new Map<string, { external_id: string; details: string }[]>();
+  const worker = async () => {
+    for (let item = queue.shift(); item && now() < until; item = queue.shift()) {
+      out.tried++;
+      const text = await fetchDescription(item.provider, item.board, item.company, item.external_id, o.fetcher).catch(() => null);
+      const details = fitText(text).slice(0, DETAILS_MAX);
+      if (!details) { out.failed++; continue; }
+      found.set(item.company_id, [...(found.get(item.company_id) ?? []), { external_id: item.external_id, details }]);
+    }
+  };
+  await Promise.all(Array.from({ length: BACKFILL_PARALLEL }, worker));
+  for (const [company, items] of found) {
+    for (let i = 0; i < items.length; i += TEXT_CHUNK) {
+      const det = await o.anon.rpc("cron_record_catalog_details", { p_secret: o.secret, p_company: company, p_items: items.slice(i, i + TEXT_CHUNK) });
+      if (det.error) throw new Error("record job text: " + det.error.message);
+      out.filled += det.data as number;
+    }
+  }
+  return out;
 }
 
 /** A database call that failed while delivering to one candidate. */

@@ -195,3 +195,13 @@
 - Moving a card from Follow up back to Applied means "not yet": its date moves 7 days out. Following up, or any stage change, drops the chosen date, so the 7-day rule applies again.
 - Every date a card has had is kept (`follow_up_dates`), with how it ended: followed up, changed, missed (it passed before the candidate followed up or changed it) or the card moved on. Board cards show the current date and the last three earlier ones; the job page lists them all and can change the date without script.
 - The email digest and the assistant use the same date.
+
+## One fit score, never from too little text (21 Dec 2026)
+- Jobs and Hunt showed 100% for Swiggy, Wise, Freshworks and ixigo jobs while the saved job showed 16%. SmartRecruiters lists postings without their text, so about 750 catalog jobs were scored on their department alone: one "requirement", met, 100%. They also sorted to the top, so "Run Hunt on top 4 by fit" would have spent runs on them.
+- Every surface now scores through `scoreJobFit` (`src/lib/fit/score.ts`): Jobs, the stored fit % Hunt and the Jobs sort read, the job page (its stored check re-read through `fitOutcome`) and the Chrome extension's preview. A unit test fails if a page or service calls the lower-level `assessFit` or `fitScore` itself.
+- A posting with under 200 characters of text, or under 3 requirements read from it, gets no percentage: "Fit: open to check". With no fit % it sorts below every scored job (as before for nulls).
+- Catalog descriptions keep their line breaks (the bullets requirements are read from). A list read that sends no text never blanks text read before. A changed text marks every candidate's copy of the posting for its fit % to be worked out again; the migration does that for all stored fit % once.
+- The daily run reads up to 150 SmartRecruiters postings' own pages through the official Posting API, newest first; one that cannot be read is tried again after 7 days. The backlog of about 750 fills in over about 5 mornings. The cron's limit went from 60 to 120 seconds (Vercel Pro).
+- /admin → Sources shows open catalog jobs with no description, or under 200 characters, by board.
+- Saving a found job whose full description moves its fit % by 15 points or more, or between scored and open to check, sends `match_score_drift` to PostHog with the points and the kind of board only. The privacy notice says so.
+- The extension's **Check my fit** sends the page's title, company, place and description to `POST /api/extension/preview-fit`, which scores it with no AI and stores nothing. Extension 1.0.4; the store copy updates when it is uploaded.

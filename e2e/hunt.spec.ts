@@ -6,6 +6,8 @@ import { env, newUser, signIn } from "./helpers";
 const opts = { auth: { persistSession: false } };
 const admin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_TEST_SECRET_KEY, opts);
 const FACT = "Owned the merchant onboarding roadmap and cut onboarding time from 9 days to 4 days";
+// Enough of a posting to be given a fit % (at least 200 characters and 3 requirements).
+const SUMMARY = "Own merchant onboarding for our payments app. Experience owning a merchant onboarding roadmap is required. Knowledge of SQL for onboarding analysis. 5+ years of product experience in payments or fintech.";
 
 /** A candidate with an approved profile, one strong match from a feed and one answer the agent drafted. */
 async function candidate(titles: string[]) {
@@ -22,7 +24,7 @@ async function candidate(titles: string[]) {
   ok(await admin.from("catalog_deliveries").upsert({ user_id, profile_version: pv.id, delivered_at: new Date().toISOString() }));
   const src = ok(await admin.from("job_sources").insert({ user_id, provider: "rss", board: "e2e-feed", company: "E2E feed", feed_url: "https://feeds.example.com/e2e" }).select("id").single())!;
   ok(await admin.from("found_jobs").insert(titles.map((title, i) => ({
-    user_id, source_id: src.id, external_id: `e-${i}`, title, company: "Acme Pay", location: "Pune", url: "https://jobs.example.com/1", summary: "Own merchant onboarding.",
+    user_id, source_id: src.id, external_id: `e-${i}`, title, company: "Acme Pay", location: "Pune", url: "https://jobs.example.com/1", summary: SUMMARY,
     match_level: "meets", match_profile_version: pv.id, fit_profile_version: pv.id,
     match: { method: "preferences_v3", level: "meets", criteria: [{ topic: "Role", result: "meets", note: "The title matches." }], to_check: 0, skills: ["SQL"] },
   }))));
@@ -132,7 +134,7 @@ test("with a connected key: runs left, batch results and clear failures", async 
   reply = { status: 429, json: { error: "You have used all 25 agent runs for this month." } };
   await run.click();
   await expect(agent.getByRole("alert")).toContainText("all 25 agent runs");
-  expect(sent.at(-1)).toEqual({ batchLimit: 5 });
+  expect(sent.at(-1)).toEqual({ batchLimit: 5, sort: "fit" });
 
   const id = "11111111-1111-4111-8111-111111111111";
   const item = (title: string) => ({ foundJobId: title, title, company: "Acme Pay" });
@@ -204,9 +206,14 @@ test("a match like an earlier package offers to adapt it, or to start fresh", as
 
 test("each card on Jobs shows its fit check, with strengths and gaps on request", async ({ page }) => {
   test.skip(env.JOB_SOURCES_ENABLED !== "1", "Needs the job list turned on (JOB_SOURCES_ENABLED=1 in .env.local).");
-  const { u } = await candidate(["Head of Onboarding"]);
+  const { u, client } = await candidate(["Head of Onboarding", "Product Lead"]);
+  // A posting with only a line of text is never given a fit %.
+  const thin = await admin.from("found_jobs").update({ summary: "Own merchant onboarding." }).eq("user_id", (await client.auth.getUser()).data.user!.id).eq("title", "Product Lead");
+  expect(thin.error).toBeNull();
   await signIn(page, u);
   await page.goto("/sources");
+  const open = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Product Lead" }) }).getByTestId("card-fit");
+  await expect(open).toContainText("Fit check: Open to check · too little of this posting is here to score it.");
   const card = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Head of Onboarding" }) });
   const fit = card.getByTestId("card-fit");
   await expect(fit).toContainText(/Fit check: \d+% (Strong|Partial|Low) match · \d+ of \d+ requirements shown in your profile/);

@@ -1,4 +1,4 @@
-import { BASES, captureTab, getSite, isWebPage, matchPackage, offLimits, openShare } from "./lib.js";
+import { BASES, captureTab, getSite, isWebPage, matchPackage, offLimits, openShare, previewRequest } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 let site = "production";
@@ -92,6 +92,57 @@ async function clip() {
     return;
   }
   await openShare(tab, page);
+}
+
+// ---------- fit preview ----------
+
+function hideFit() {
+  $("fit").hidden = true;
+  $("fit").replaceChildren();
+}
+
+/** The preview card: the same plain-rules score as Jobs and Hunt, with the skills behind it. */
+function renderFit(f) {
+  const kind = { "Strong match": "strong", "Partial match": "partial", "Low match": "low" }[f.bucket] ?? "";
+  const parts = [el("p", { className: "fit-head" },
+    el("strong", { textContent: f.percentage === null ? "Fit: open to check" : `Fit: ${f.percentage}%` }),
+    ...(f.bucket ? [el("span", { className: `badge ${kind}`, textContent: f.bucket })] : []))];
+  if (f.fitStatus === "insufficient_text") parts.push(el("p", { className: "hint", textContent: "Too little of the job description is on this page to score it. Open the full description, or select it, and check again." }));
+  if (f.matchedSkills.length) parts.push(el("p", { textContent: "Your skills it asks for:" }), el("div", { className: "fit-skills" }, ...f.matchedSkills.map((s) => el("span", { textContent: s }))));
+  if (f.missingSkills.length) parts.push(el("p", { textContent: "Skills it names that your profile does not list:" }), el("div", { className: "fit-skills missing" }, ...f.missingSkills.map((s) => el("span", { textContent: s }))));
+  if (f.percentage !== null && f.gapNotes.length) parts.push(el("p", { textContent: "Not shown in your profile yet:" }), el("ul", {}, ...f.gapNotes.slice(0, 3).map((g) => el("li", { textContent: g }))));
+  if (f.alreadySaved) parts.push(el("p", { className: "note", textContent: "This job is already on your board." }));
+  $("fit").replaceChildren(...parts);
+  $("fit").hidden = false;
+}
+
+async function checkFit() {
+  clipNote("");
+  hideFit();
+  const tab = await activeTab();
+  if (!tab) return;
+  if (tab.url && offLimits(tab.url)) {
+    clipNote("Open a job's page in this tab first. AI chats and Job Hunter's own pages are never read.");
+    return;
+  }
+  let page;
+  try {
+    page = await captureTab(tab);
+  } catch {
+    clipNote("Chrome needs your OK for this page first: click the Job Hunter icon in the toolbar, then press this again.");
+    return;
+  }
+  const button = $("check-fit");
+  button.disabled = true;
+  try {
+    const res = await api("/api/extension/preview-fit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(previewRequest(page)) });
+    if (res.ok) renderFit(res.body);
+    else clipNote(res.status === 401 ? "Sign in to Job Hunter to check your fit." : res.body?.error ?? "Could not check your fit. Please try again.");
+  } catch {
+    clipNote(`Could not reach ${new URL(base()).host}. Check your connection and try again.`);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 // ---------- ready packages ----------
@@ -227,6 +278,7 @@ function switchSite(next) {
 }
 
 $("clip").addEventListener("click", clip);
+$("check-fit").addEventListener("click", checkFit);
 $("refresh").addEventListener("click", () => load());
 $("settings-toggle").addEventListener("click", (e) => {
   const open = $("settings").hidden;
@@ -241,12 +293,12 @@ $("site").addEventListener("change", async (e) => {
 chrome.runtime.onMessage.addListener((m) => {
   if (m?.type === "tab-allowed") { clipNote(""); void followTab(); }
 });
-chrome.tabs.onActivated.addListener(() => { clipNote(""); void followTab(); });
+chrome.tabs.onActivated.addListener(() => { clipNote(""); hideFit(); void followTab(); });
 chrome.tabs.onUpdated.addListener((_, change, tab) => {
   if (change.status !== "complete" || !tab.active) return;
   // Something may have changed on Job Hunter itself: signed in, approved a draft, moved a card.
   if (tab.url?.startsWith(`${base()}/`)) void load();
-  else void followTab();
+  else { hideFit(); void followTab(); }
 });
 
 void showPage();
