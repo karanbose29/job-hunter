@@ -36,7 +36,7 @@ test("a visitor drops a CV and sees matched roles without an account", async ({ 
 
 test("a visitor can watch the complete guide on the landing page", async ({ page }) => {
   await page.goto("/");
-  const section = page.getByRole("region", { name: "See it in 2 min" });
+  const section = page.getByRole("region", { name: "See how it works (Under 2 minutes)" });
   const video = section.locator("video");
   await expect(video).toBeVisible();
   await expect(video).toHaveAttribute("src", "/tutorials/guide.mp4");
