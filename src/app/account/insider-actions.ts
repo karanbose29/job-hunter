@@ -5,7 +5,7 @@ import { joinInsiders, leaveInsiders } from "@/lib/services/friend-invites";
 import { INSIDER_RUNS } from "@/lib/credits";
 
 // runAction adds ?ok= / ?err= to this path, so it carries no #fragment.
-const BACK = "/account";
+const BACK = "/account#insiders";
 
 export async function joinInsidersAction(fd: FormData) {
   const { supabase, user } = await requireUser();
