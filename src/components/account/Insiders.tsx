@@ -34,10 +34,11 @@ export function Insiders({ insider, given, email }: { insider: Insider | null; g
     <section id="insiders" aria-labelledby="insiders-h" className="set-tile scroll-mt-4">
       <details data-hash-open>
         <summary>
-          <span className="set-tag">{INSIDER_RUNS} extra runs</span>
-          <strong id="insiders-h" className="set-name">Join Job Hunter Insiders</strong>
-          <span className="hint">Optional. Share feedback and try new features first.</span>
-          <span className="set-go" aria-hidden="true">Join</span>
+          <span className="set-tile-text">
+            <span className="set-tag">{INSIDER_RUNS} extra runs</span>
+            <strong id="insiders-h" className="set-name">Join Insiders</strong>
+          </span>
+          <span className="btn set-go" aria-hidden="true">Join</span>
         </summary>
         <div className="space-y-3 mt-3">
           <p className="text-sm">Help shape Job Hunter. Insiders are the people we ask first about what works and what to build next.</p>

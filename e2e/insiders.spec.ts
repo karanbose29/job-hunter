@@ -19,7 +19,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 900 }, { name: "phon
     await signIn(page, u);
     await page.goto("/account#insiders");
 
-    const box = page.getByRole("region", { name: /Job Hunter Insiders/ });
+    const box = page.getByRole("region", { name: /Insiders/ });
     await expect(box).toContainText("10 extra runs");
     const consent = box.getByRole("checkbox", { name: /may contact me by email, phone or WhatsApp/ });
     await expect(consent).not.toBeChecked();

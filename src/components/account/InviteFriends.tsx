@@ -10,10 +10,11 @@ export function InviteFriends({ link, state }: { link: string; state: InviteStat
     <section id="invite" aria-labelledby="invite-h" className="set-tile scroll-mt-4">
       <details data-hash-open>
       <summary>
-        <span className="set-tag">{state.runs} extra runs each</span>
-        <strong id="invite-h" className="set-name">Invite friends</strong>
-        <span className="hint">{state.paid} of {state.cap} friends counted.</span>
-        <span className="set-go" aria-hidden="true">Get your link</span>
+        <span className="set-tile-text">
+          <span className="set-tag">{state.runs} extra runs each</span>
+          <strong id="invite-h" className="set-name">Invite friends</strong>
+        </span>
+        <span className="btn set-go" aria-hidden="true">Get link</span>
       </summary>
       <div className="space-y-3 mt-3">
       <p className="text-sm">
