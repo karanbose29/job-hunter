@@ -30,6 +30,7 @@ import { requireAdmin, purgeDue } from "@/lib/services/admin-auth";
 import { daysLeft, type BinRow } from "@/lib/services/admin-bin";
 import { expLabel, listPeople, peopleFacets, personDetail, PROVIDER, toRow, when, type PersonDetail } from "@/lib/services/admin-people";
 import { hostedLimits } from "@/lib/services/hunt";
+import { InsidersView, readFriends, readInsiders } from "@/components/admin/InsidersView";
 import { splitBank, SUGGEST_AT, type BankRow } from "@/lib/services/role-bank";
 import {
   approveTitleAction, binAction, emptyBinAction, giveAction, giveCvAction, otherAmountAction, pauseAction, purgeAction, rejectTitleAction,
@@ -39,7 +40,7 @@ import {
 export const metadata = { title: "Admin · Job Hunter" };
 
 type Summary = { accounts: number; with_credits: number; calls_today: number; calls_month: number; paused: boolean; binned?: number; tests?: number };
-const TABS = { users: "Users", invites: "Invites", funnel: "Funnel", sources: "Sources", ai: "AI use", learning: "Learning", log: "Recent changes", titles: "Role titles", bin: "Bin" } as const;
+const TABS = { users: "Users", invites: "Invites", insiders: "Insiders", funnel: "Funnel", sources: "Sources", ai: "AI use", learning: "Learning", log: "Recent changes", titles: "Role titles", bin: "Bin" } as const;
 type Tab = keyof typeof TABS;
 const whenTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
@@ -81,6 +82,8 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const { data: usageRaw, error: usageError } = await usageCall;
   const funnelRes = funnelCall ? await funnelCall : null;
   const invitesRes = tab === "invites" ? await supabase.rpc("admin_list_invites") : null;
+  const [insidersRes, friendsRes] = tab === "insiders"
+    ? await Promise.all([supabase.rpc("admin_list_insiders"), supabase.rpc("admin_list_referrals")]) : [null, null];
   const [sourcesRes, healthRes] = tab === "sources"
     ? await Promise.all([supabase.rpc("admin_sources", { p_channels: channelUrls() }), supabase.rpc("admin_catalog_description_health")])
     : [null, null];
@@ -111,7 +114,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const engine = readEngine(engineRow);
   const keys = hostedKeysSet();
   const options = engineOptions(keys);
-  const count = { users: s.accounts, invites: null, funnel: null, sources: null, ai: null, learning: null, log: null, titles: bank.pending.length, bin: bin.length };
+  const count = { users: s.accounts, invites: null, insiders: null, funnel: null, sources: null, ai: null, learning: null, log: null, titles: bank.pending.length, bin: bin.length };
   const usage = usageError ? null : readUsageSummary(usageRaw);
   const left = usage ? budgetLeft(usage.budget) : null;
 
@@ -191,6 +194,9 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
 
       {tab === "users" && <Users view={view} people={people} facets={facets} openId={openId} here={here} done={typeof sp.ok === "string" ? sp.ok : ""} />}
       {tab === "users" && openId && <Panel person={person} view={view} here={here} self={openId === me.user.id} folders={facets.batches.map((b) => b.value)} />}
+      {tab === "insiders" && (insidersRes && !insidersRes.error && friendsRes && !friendsRes.error
+        ? <InsidersView insiders={readInsiders(insidersRes.data)} friends={readFriends(friendsRes.data)} />
+        : <p className="card">Insiders and friend invites could not be read. If this is new, run migration 20270106100000_referrals_insiders.sql on production.</p>)}
       {tab === "invites" && (invitesRes && !invitesRes.error
         ? <InvitesView {...readInvites(invitesRes.data)} origin={await siteOrigin()} canEmail={!!process.env.RESEND_API_KEY} />
         : <p className="card">Invites could not be read.</p>)}

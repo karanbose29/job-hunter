@@ -1,8 +1,8 @@
 import { maybe, type Ctx } from "./types";
 
-const TABLES = ["account_deletions", "accounts", "profile_versions", "cv_documents", "cv_upload_attempts", "jobs", "applications", "application_events", "notes", "assessments", "handoff_requests", "document_versions", "job_sources", "found_jobs", "saved_answers", "message_drafts", "contacts", "application_contacts", "tasks", "alert_settings", "alert_deliveries", "email_choices", "catalog_deliveries", "user_ai_connections", "inbound_verifications", "company_watchlist", "assistant_actions", "hunt_sort_rules", "cv_parse_metrics", "learning_signals", "user_messaging_links", "assistant_messages", "follow_up_dates"] as const;
+const TABLES = ["account_deletions", "accounts", "profile_versions", "cv_documents", "cv_upload_attempts", "jobs", "applications", "application_events", "notes", "assessments", "handoff_requests", "document_versions", "job_sources", "found_jobs", "saved_answers", "message_drafts", "contacts", "application_contacts", "tasks", "alert_settings", "alert_deliveries", "email_choices", "catalog_deliveries", "user_ai_connections", "inbound_verifications", "company_watchlist", "assistant_actions", "hunt_sort_rules", "cv_parse_metrics", "learning_signals", "user_messaging_links", "assistant_messages", "follow_up_dates", "insiders", "referrals"] as const;
 /** Tables whose rows have no created_at; ordered by this column instead. */
-const ORDER_BY: Record<string, string> = { account_deletions: "requested_at", found_jobs: "first_seen_at", catalog_deliveries: "delivered_at", inbound_verifications: "received_at", follow_up_dates: "set_at" };
+const ORDER_BY: Record<string, string> = { account_deletions: "requested_at", found_jobs: "first_seen_at", catalog_deliveries: "delivered_at", inbound_verifications: "received_at", follow_up_dates: "set_at", insiders: "agreed_at" };
 const PAGE = 500;
 const BUCKET = "cvs";
 /** How long the CV download links in an export work. */
@@ -14,7 +14,7 @@ async function allRows(ctx: Ctx, table: string) {
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await ctx.supabase.from(table).select("*").eq("user_id", ctx.userId)
       .order(ORDER_BY[table] ?? "created_at", { ascending: true })
-      .order(["accounts", "account_deletions", "alert_settings", "email_choices", "catalog_deliveries", "inbound_verifications"].includes(table) ? "user_id" : "id", { ascending: true })
+      .order(["accounts", "account_deletions", "alert_settings", "email_choices", "catalog_deliveries", "inbound_verifications", "insiders", "referrals"].includes(table) ? "user_id" : "id", { ascending: true })
       .range(from, from + PAGE - 1);
     if (error) throw new Error(`export ${table}: ${error.message}`);
     rows.push(...(data ?? []));

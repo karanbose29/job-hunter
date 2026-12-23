@@ -25,6 +25,7 @@ describe("gaPath", () => {
   });
   it("replaces invite codes and record ids with placeholders", () => {
     expect(gaPath("/invite/ABCD-1234")).toBe("/invite/[code]");
+    expect(gaPath("/r/ab12cd34")).toBe("/r/[code]");
     expect(gaPath("/join/friends-of-karan")).toBe("/join/[group]");
     expect(gaPath("/contacts/5b1e2f9a-1111-2222-3333-444455556666")).toBe("/contacts/[id]");
     expect(gaPath("/jobs/abc/documents/def")).toBe("/jobs/[id]/documents/[docId]");

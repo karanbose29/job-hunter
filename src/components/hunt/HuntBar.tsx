@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { extraRunsText, INSIDER_RUNS, runsNum } from "@/lib/credits";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { BatchItem, BatchSummary } from "@/lib/services/hunt";
@@ -16,7 +17,8 @@ export type HuntBarProps = {
   canConnect?: boolean;
   /** A key is saved but its provider refused it last time. */
   keyRejected: boolean;
-  quota: { cap: number; remaining: number; resets: string };
+  /** remaining counts every run usable now; monthly, extra and insiderWaiting split it up (Job Hunter's AI only). */
+  quota: { cap: number; remaining: number; resets: string; monthly?: number; extra?: number; insiderWaiting?: number; suggestInsiders?: boolean };
   /** Matches waiting to be prepared. */
   matches: number;
   /** Whether running it is the screen's main action. */
@@ -55,6 +57,7 @@ export function HuntBar({ engine, hosted = null, canConnect = true, keyRejected,
   }
 
   const count = Math.min(BATCH, matches, Math.floor(quota.remaining));
+  const monthly = quota.monthly ?? quota.remaining;
   async function run(agree = false) {
     setAsking(!!hosted?.ask && !agree);
     if (hosted?.ask && !agree) return;
@@ -74,8 +77,9 @@ export function HuntBar({ engine, hosted = null, canConnect = true, keyRejected,
         <div className="flex-1 min-w-60 space-y-0.5">
           <p className="flex flex-wrap items-center gap-2"><span className="tag tag-ok">{hosted ? "Included" : "Connected"}</span> <span className="font-medium">{hosted ? "Job Hunter's AI drafts your CV wording and cover note" : engine}</span></p>
           <p className="hint">
-            <strong>{quota.remaining} of {quota.cap}</strong> {hosted ? "free " : ""}runs left this month{quota.remaining === 0 || (hosted && quota.remaining < 1) ? `; they reset on ${quota.resets}` : `. Each job uses one, or a quarter when adapted from a similar package${hosted ? "" : ", billed by your AI provider, not by Job Hunter"}`}.
+            <strong>{runsNum(monthly)} of {quota.cap}</strong> {hosted ? "free " : ""}runs left this month{hosted ? extraRunsText({ monthly, extra: quota.extra ?? 0, insiderWaiting: quota.insiderWaiting ?? 0 }) : ""}{quota.remaining === 0 || (hosted && quota.remaining < 1) ? `; they reset on ${quota.resets}` : `. Each job uses one, or a quarter when adapted from a similar package${hosted ? "" : ", billed by your AI provider, not by Job Hunter"}`}.
             {hosted && quota.remaining < 1 && <> Until then you can prepare jobs below with your own AI app{canConnect && <>, or <Link href="/account#ai-engine" className="link">connect your own AI key</Link></>}.</>}
+            {hosted && quota.suggestInsiders && <> Running low? <Link href="/account#insiders" className="link">Join Job Hunter Insiders</Link> for {INSIDER_RUNS} extra runs, or <Link href="/account#invite" className="link">invite a friend</Link>.</>}
             {keyRejected && <> Your own AI key was rejected last time, so it is not being used. <Link href="/account#ai-engine" className="link">Replace your key</Link></>}
           </p>
         </div>

@@ -1,4 +1,9 @@
 import Link from "next/link";
+import { siteOrigin } from "@/lib/site-origin";
+import { InviteFriends } from "@/components/account/InviteFriends";
+import { Insiders } from "@/components/account/Insiders";
+import { getInsider, getInviteState } from "@/lib/services/friend-invites";
+import { extraRunsText, runsNum } from "@/lib/credits";
 import { Flash } from "@/components/Flash";
 import { requireUser } from "@/lib/auth";
 import { runAction } from "@/lib/action";
@@ -51,11 +56,15 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
   const byok = byokEnabled();
   const [hostedOn, engine] = await Promise.all([hostedEnabled(), hostedEngine()]);
   const ai = hostedCopy(engine);
-  const [account, deletion, connections, hosted, emails, telegram] = await Promise.all([
+  const [account, deletion, connections, hosted, emails, telegram, invites, insiders] = await Promise.all([
     getAccount(ctx), getDeletionState(ctx), byok ? listAiConnections(ctx) : Promise.resolve([]), hostedOn ? getHostedQuota(ctx, new Date(), engine.provider) : null, getEmailChoices(ctx),
     // A convenience: the page shows without it.
     getTelegramLink(ctx).catch(() => null),
+    // Extra runs come from Job Hunter's AI, so these show only while it is on. Conveniences too.
+    hostedOn ? getInviteState(ctx).catch(() => null) : null,
+    hostedOn ? getInsider(ctx).catch(() => null) : null,
   ]);
+  const origin = await siteOrigin();
   const ends = trialEndsAt(account?.trial_started_at ?? null);
   const fmt = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
   return (
@@ -77,7 +86,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
           <h2>Job Hunter&apos;s AI</h2>
           <p>
             {hosted.agreed ? "On. " : "Off. "}
-            Drafts your CV wording and cover notes on the Hunt page, with nothing to set up. You have {hosted.remaining} of {hosted.cap} free runs left this month.
+            Drafts your CV wording and cover notes on the Hunt page, with nothing to set up. You have {runsNum(hosted.monthly)} of {hosted.cap} free runs left this month{extraRunsText(hosted)}.
           </p>
           <p className="hint">
             It sends your approved profile facts, headline, skills and years of experience, any new screening questions, and the job&apos;s details to {ai.name}, only when you press Prepare. Your one free CV build sends what you enter there, only when you press Build.
@@ -87,6 +96,8 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
           <button className="btn">{hosted.agreed ? "Turn off" : "Agree and turn on"}</button>
         </form>
       )}
+      {hosted && !deletion && insiders && <Insiders insider={insiders.insider} given={insiders.given} email={user.email ?? ""} />}
+      {hosted && !deletion && invites && <InviteFriends link={`${origin}/r/${invites.code}`} state={invites} />}
       {byok && !deletion && (
         <details id="ai-engine" className="card" open={!hosted || connections.length > 0}>
           <summary className="cursor-pointer"><h2 className="inline">{hosted ? "Advanced: use your own AI key" : "AI engine: bring your own key"}</h2></summary>

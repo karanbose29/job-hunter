@@ -64,6 +64,7 @@ export function gaId(): string | null {
  */
 const GA_PATHS: [RegExp, string][] = [
   [/^\/invite\/[^/]+/, "/invite/[code]"],
+  [/^\/r\/[^/]+/, "/r/[code]"],
   [/^\/join\/[^/]+/, "/join/[group]"],
   [/^\/contacts\/[^/]+/, "/contacts/[id]"],
   [/^\/jobs\/[^/]+\/documents\/[^/]+/, "/jobs/[id]/documents/[docId]"],

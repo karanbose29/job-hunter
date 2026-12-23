@@ -17,7 +17,7 @@ export default async function PrivacyPage() {
   return (
     <article className="max-w-3xl space-y-4 text-sm leading-relaxed">
       <h1>Privacy notice</h1>
-      <p className="hint">Last updated 21 December 2026</p>
+      <p className="hint">Last updated 23 December 2026</p>
 
       <h2>What we keep</h2>
       <ul className="list-disc pl-5 space-y-1">
@@ -126,8 +126,25 @@ export default async function PrivacyPage() {
         <li><strong>Offers from our partners</strong>: from time to time we may tell you about offers from companies we work with, such as courses, CV reviews, interview coaching, recruitment firms and other services for people looking for work. We may earn a fee or commission if you take one up. We send these emails ourselves, and we do not give partners your email address, CV, profile or any other personal data. If you open an offer, the partner may learn that you came from Job Hunter, and anything you give them is covered by their own terms.</li>
         <li>Every update and offer email has an unsubscribe link that stops them in one click. Unsubscribing does not stop account emails, or alerts you have turned on.</li>
         <li>We may also show news about Job Hunter and partner offers inside the app. An offer is always marked as one.</li>
-        <li>We do not use the phone number in your CV, or any other phone number, to call, text or WhatsApp you with updates or offers.</li>
+        <li>We do not use the phone number in your CV, or any other phone number, to call, text or WhatsApp you with updates or offers. If you join <a href="#insiders" className="link">Job Hunter Insiders</a>, we use the WhatsApp number you give for that only to ask for feedback.</li>
         <li><strong>Beta invites</strong>: during the beta we may email someone an invite because they asked us for one or we know them. We keep that address, and a first name if we have one for the greeting, only to send the invite, and delete them when they sign up, when we cancel the invite, or 30 days after we sent it, whichever comes first. If they sign up from it, we keep which invite or group link they used and the extra applications or CV builds it gave them.</li>
+      </ul>
+
+      <h2 id="insiders">If you join Job Hunter Insiders</h2>
+      <ul className="list-disc pl-5 space-y-1">
+        <li>Insiders is optional. Not joining changes nothing else about your account or what you can use.</li>
+        <li>When you join, we keep the WhatsApp number and email address you give for it, the date you agreed, and which wording you agreed to. We do not take them from your CV or contacts.</li>
+        <li>We use them only to ask for your feedback about Job Hunter: by email, WhatsApp message or a phone or WhatsApp call. Not for updates, offers or partners, and we never give them to anyone else.</li>
+        <li>You get 10 extra AI runs once, when your free runs for the month are used up. They are kept until you use them.</li>
+        <li>Leave at any time on the <Link href="/account#insiders" className="link">Settings</Link> page, or by emailing us. Leaving deletes the number and email straight away. We keep only the date your 10 runs were given, so they are not given twice.</li>
+      </ul>
+
+      <h2 id="invites">If you invite a friend</h2>
+      <ul className="list-disc pl-5 space-y-1">
+        <li>Your invite link carries a short code. If a friend signs up with it, we record that you invited them.</li>
+        <li>When your friend approves their profile, we check it is a different person: we compare its name, email, phone and CV lines with your profiles and with those of other friends you invited. This happens inside our database, and nobody sees the other person&apos;s profile. If they look alike, someone from Job Hunter reviews the two accounts before deciding.</li>
+        <li>If it is a different person, you each get 5 extra AI runs, kept until you use them, for up to 5 friends.</li>
+        <li>You see only how many friends signed up and were counted, never who. Your friend does not see your details either.</li>
       </ul>
 
       <h2>If you try the preview without an account</h2>
@@ -185,6 +202,7 @@ export default async function PrivacyPage() {
         <li>Turn updates and partner offers off, separately, on the <Link href="/account#emails" className="link">Settings</Link> page, or stop both with the link in any of those emails, or by emailing us.</li>
         {recording && <li>Ask us to stop recording your visits.</li>}
         <li>Delete your CV and profile at any time on the Profile page, to start again: every CV file and the text we read from it, your profile, and the fit checks and documents prepared from it. Your account, jobs and applications stay.</li>
+        <li>Leave Job Hunter Insiders at any time; your WhatsApp number and contact email are deleted.</li>
         <li>Delete your account at any time.</li>
       </ul>
 
