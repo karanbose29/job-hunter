@@ -26,7 +26,8 @@ describe("the candidate's allowance with beta credits", () => {
     const now = new Date("2026-12-16T10:00:00Z");
     const ctx = (row: Record<string, unknown>) => ({
       userId: "u",
-      supabase: { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row, error: null }) }) }) }) },
+      // Not an Insider: their table has no row for this candidate.
+      supabase: { from: (t: string) => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: t === "insiders" ? null : row, error: null }) }) }) }) },
     }) as unknown as Parameters<typeof getHostedQuota>[0];
     const base = { hosted_ai_used: 2, hosted_ai_calls: 3, hosted_ai_period_start: "2026-12-01T00:00:00Z", hosted_ai_agreed_at: "2026-12-02T00:00:00Z" };
     expect(await getHostedQuota(ctx({ ...base, hosted_ai_bonus: 0 }), now)).toMatchObject({ cap: 5, remaining: 3 });

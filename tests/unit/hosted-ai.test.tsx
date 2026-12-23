@@ -116,7 +116,7 @@ describe("a run on Job Hunter's key", () => {
   });
   it("a batch asks for agreement first and takes no more jobs than the allowance", async () => {
     const found = [1, 2, 3].map((n) => ({ id: `f${n}`, title: "PM", company: "Acme", match_level: "meets" as const, match: null, first_seen_at: `2026-12-0${n}` }));
-    const state = { runs: 3, cap: 5, remaining: 2, periodStart: PERIOD, resetsAt: PERIOD };
+    const state = { runs: 3, cap: 5, remaining: 2, monthly: 2, extra: 0, insiderWaiting: 0, insider: false, insiderGiven: false, periodStart: PERIOD, resetsAt: PERIOD };
     const no = deps({ listCandidates: vi.fn(async () => found), getHostedQuota: vi.fn(async () => ({ ...state, agreed: false })) });
     await expect(runBatchHunt(ctx, {}, no)).rejects.toBeInstanceOf(ConsentNeededError);
     expect(no.saveFound).not.toHaveBeenCalled();
@@ -126,7 +126,8 @@ describe("a run on Job Hunter's key", () => {
   });
   it("reads as used up once the month's calls are, and starts again next month", async () => {
     const row = { hosted_ai_used: 1, hosted_ai_calls: 20, hosted_ai_period_start: "2026-12-01T00:00:00Z", hosted_ai_agreed_at: null };
-    const c = { ...ctx, supabase: { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row, error: null }) }) }) }) } as never };
+    // Not an Insider: their table has no row for this candidate.
+    const c = { ...ctx, supabase: { from: (t: string) => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: t === "insiders" ? null : row, error: null }) }) }) }) } as never };
     expect(await getHostedQuota(c, new Date("2026-12-14T00:00:00Z"))).toMatchObject({ remaining: 0, cap: 5, agreed: false });
     expect(await getHostedQuota(c, new Date("2027-01-02T00:00:00Z"))).toMatchObject({ remaining: 5 });
   });

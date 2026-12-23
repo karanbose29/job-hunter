@@ -23,6 +23,7 @@ import { cvForDocument, listDocuments } from "@/lib/services/documents";
 import { freshen } from "@/lib/services/freshen";
 import { hostedEnabled } from "@/lib/ai/hosted";
 import { ADAPT_RUN, FULL_RUN, getAgentQuota, getHostedQuota, pickEngine } from "@/lib/services/hunt";
+import { suggestInsiders } from "@/lib/credits";
 import { countApplications, listQueue, listReady, reviewOrder, safeLink, type QueueItem, type ReadyItem } from "@/lib/services/hunt-page";
 import { listAnswers } from "@/lib/services/prep";
 import { getProfileState } from "@/lib/services/profile";
@@ -108,7 +109,8 @@ export default async function HuntPage({ searchParams }: PageProps<"/hunt">) {
           hosted={hosted && { ask }}
           canConnect={byok}
           keyRejected={engine?.kind !== "own" && connections.length > 0}
-          quota={{ cap: quota.cap, remaining: quota.remaining, resets: new Date(quota.resetsAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", timeZone: "UTC" }) }}
+          quota={{ cap: quota.cap, remaining: quota.remaining, resets: new Date(quota.resetsAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", timeZone: "UTC" }),
+            ...(hosted ? { monthly: hosted.monthly, extra: hosted.extra, insiderWaiting: hosted.insiderWaiting, suggestInsiders: suggestInsiders(hosted) } : {}) }}
           matches={queue.matches}
           main={view === "matches" && !picked && agentCanRun}
           sort={sort}

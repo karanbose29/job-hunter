@@ -9,6 +9,8 @@ import { createClient } from "@/lib/supabase/server";
 import { PROVIDERS, enabledProviders, isProvider } from "@/lib/auth-providers";
 import { afterSignIn } from "@/lib/share";
 import { JOIN_COOKIE, readJoinCookie } from "@/lib/beta";
+import { FRIEND_COOKIE, normaliseFriendCode } from "@/lib/insiders";
+import { REFERRAL_RUNS } from "@/lib/credits";
 import { INVITE_COOKIE, normaliseInviteCode } from "@/lib/invites";
 import { GoogleButton } from "@/components/GoogleButton";
 
@@ -45,11 +47,13 @@ async function signUp(formData: FormData) {
   const source = readJoinCookie(jar.get(JOIN_COOKIE)?.value);
   // A beta invite this browser opened: the database gives its bonus when the account is made.
   const invite = normaliseInviteCode(jar.get(INVITE_COOKIE)?.value);
+  // A friend's invite link (/r/<code>): the database records who invited them.
+  const friend = normaliseFriendCode(jar.get(FRIEND_COOKIE)?.value);
   const { data, error } = await supabase.auth.signUp({
     ...parsed.data,
     options: {
       ...(origin ? { emailRedirectTo: `${origin}/auth/confirm` } : {}),
-      ...(source || invite ? { data: { ...(source ? { join_source: source } : {}), ...(invite ? { invite_code: invite } : {}) } } : {}),
+      ...(source || invite || friend ? { data: { ...(source ? { join_source: source } : {}), ...(invite ? { invite_code: invite } : {}), ...(friend ? { referral_code: friend } : {}) } } : {}),
     },
   });
   if (error?.status === 429) {
@@ -100,6 +104,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         <div className="mt-5 space-y-4">
           <Flash ok={sp.ok} err={sp.err} />
           {next && <p className="notice">Sign in to save the job you shared.</p>}
+          {!next && sp.from === "friend" && <p className="notice">A friend invited you. Create a free account and approve your profile, and you both get {REFERRAL_RUNS} extra AI runs.</p>}
           {!next && sp.from === "preview" && <p className="notice">Create a free account to open these jobs. Then add your CV once more, and they appear in Jobs with new ones as they open.</p>}
           {providers.length > 0 && (
             <>

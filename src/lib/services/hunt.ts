@@ -1,4 +1,5 @@
 import "server-only";
+import { INSIDER_RUNS } from "@/lib/credits";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildHandoffPackage, normText, sameWording, tenseRules, type HandoffRequest, type ImportedResult } from "@/lib/ai/handoff";
 import { ByokConfigurationError, ByokProviderError, runByokCompletion, runHostedCompletion, type ByokCompletion } from "@/lib/ai/byok-router";
@@ -102,21 +103,47 @@ export const HOSTED_MONTHLY_CALLS = 20;
 /** The monthly limits on Job Hunter's AI with any beta credits from /admin (accounts.hosted_ai_bonus), as hosted_claim_run counts them. */
 export const hostedLimits = (bonus = 0) => ({ runs: HOSTED_MONTHLY_RUNS + bonus, calls: HOSTED_MONTHLY_CALLS + 4 * bonus });
 
-export type HostedState = QuotaState & { agreed: boolean };
+/**
+ * On Job Hunter's AI. `remaining` is every run the candidate can use now: this month's own
+ * (`monthly`), then top-up runs (`extra`, migration 20270106100000_referrals_insiders.sql), then an
+ * Insider's 10 not yet given (`insiderWaiting`), which hosted_claim_run gives when the month's run out.
+ */
+export type HostedState = QuotaState & {
+  agreed: boolean; monthly: number; extra: number; insiderWaiting: number;
+  /** In Job Hunter Insiders now, and whether their 10 were already given (once per account, ever). */
+  insider: boolean; insiderGiven: boolean;
+};
+
+
 
 /** The candidate's allowance on Job Hunter's key and whether they agreed to use it. */
 export async function getHostedQuota(ctx: Ctx, now = new Date(), provider?: Provider): Promise<HostedState> {
-  const [res, nowProvider] = await Promise.all([
-    ctx.supabase.from("accounts").select("hosted_ai_used, hosted_ai_calls, hosted_ai_period_start, hosted_ai_agreed_at, hosted_ai_agreed_providers, hosted_ai_bonus").eq("user_id", ctx.userId).maybeSingle(),
+  const [res, nowProvider, insider] = await Promise.all([
+    ctx.supabase.from("accounts").select("hosted_ai_used, hosted_ai_calls, hosted_ai_period_start, hosted_ai_agreed_at, hosted_ai_agreed_providers, hosted_ai_bonus, hosted_ai_extra, insider_bonus_at").eq("user_id", ctx.userId).maybeSingle(),
     provider ?? hostedEngine().then((e) => e.provider),
+    ctx.supabase.from("insiders").select("user_id").eq("user_id", ctx.userId).maybeSingle(),
   ]);
   if (res.error) throw new Error("load hosted runs: " + res.error.message);
-  const a = res.data as { hosted_ai_used: number; hosted_ai_calls: number; hosted_ai_period_start: string; hosted_ai_agreed_at: string | null; hosted_ai_agreed_providers?: string[] | null; hosted_ai_bonus?: number } | null;
+  const a = res.data as HostedRow | null;
+  return hostedState(a, !!insider.data, nowProvider, now);
+}
+
+type HostedRow = {
+  hosted_ai_used: number; hosted_ai_calls: number; hosted_ai_period_start: string; hosted_ai_agreed_at: string | null;
+  hosted_ai_agreed_providers?: string[] | null; hosted_ai_bonus?: number; hosted_ai_extra?: number | string; insider_bonus_at?: string | null;
+};
+
+/** The allowance from the accounts row, as hosted_claim_run would count it. */
+export function hostedState(a: HostedRow | null, isInsider: boolean, provider: Provider, now = new Date()): HostedState {
   const limits = hostedLimits(a?.hosted_ai_bonus ?? 0);
   const state = quotaState({ monthly_agent_runs: a?.hosted_ai_used ?? 0, quota_period_start: a?.hosted_ai_period_start ?? monthStart(now).toISOString() }, now, limits.runs);
   const current = !!a && new Date(a.hosted_ai_period_start).getTime() >= monthStart(now).getTime();
   const spent = current && a.hosted_ai_calls >= limits.calls;
-  return { ...state, remaining: spent ? 0 : state.remaining, agreed: agreedTo(a, nowProvider) };
+  const monthly = spent ? 0 : state.remaining;
+  // numeric(6,2) arrives as a string.
+  const extra = Math.max(0, Number(a?.hosted_ai_extra ?? 0) || 0);
+  const insiderWaiting = isInsider && !a?.insider_bonus_at ? INSIDER_RUNS : 0;
+  return { ...state, remaining: monthly + extra + insiderWaiting, monthly, extra, insiderWaiting, insider: isInsider, insiderGiven: !!a?.insider_bonus_at, agreed: agreedTo(a, provider) };
 }
 
 /** Whether the candidate agreed to the provider Job Hunter's AI uses now (a switch on /admin asks again). */

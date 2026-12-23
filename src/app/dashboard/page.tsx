@@ -20,6 +20,7 @@ import { COLUMN_LABEL, listAwaitingConfirmation, listBoard } from "@/lib/service
 import { openTasks } from "@/lib/services/crm";
 import { freshen } from "@/lib/services/freshen";
 import { FULL_RUN, getAgentQuota, getHostedQuota, pickEngine } from "@/lib/services/hunt";
+import { extraRunsText, runsNum } from "@/lib/credits";
 import { listQueue } from "@/lib/services/hunt-page";
 import { getProfileState } from "@/lib/services/profile";
 import { contactsAt } from "@/lib/services/referrals";
@@ -133,7 +134,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
               <h2 id="runs-h">AI runs</h2>
               {engine ? (
                 <>
-                  <p><strong>{quota.remaining} of {quota.cap}</strong> left this month</p>
+                  <p><strong>{runsNum(hostedQuota && engine.kind === "hosted" ? hostedQuota.monthly : quota.remaining)} of {quota.cap}</strong> left this month{hostedQuota && engine.kind === "hosted" ? extraRunsText(hostedQuota) : ""}</p>
                   <p className="hint">{engine.kind === "hosted" ? "Free, on Job Hunter's AI." : "On your own AI key, billed by your provider."} Preparing one job uses one run.{quota.remaining < FULL_RUN && ` They reset on ${new Date(quota.resetsAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", timeZone: "UTC" })}.`}</p>
                 </>
               ) : <p className="hint"><Link href="/account#ai-engine" className="link">Connect an AI key</Link> to prepare applications automatically.</p>}

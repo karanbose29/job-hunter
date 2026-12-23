@@ -511,6 +511,27 @@ export async function revokeInviteAction(formData: FormData) {
   });
 }
 
+// ---------- Insiders and friend invites ----------
+
+/** Pay or refuse a friend invite held because the two profiles looked alike. The 5-friend limit still applies. */
+export async function decideFriendInviteAction(formData: FormData) {
+  const { supabase } = await requireAdmin();
+  const friend = formData.get("friend");
+  const pay = formData.get("pay") === "1";
+  let result = "";
+  await runAction("/admin?tab=insiders", () => result === "paid" ? "Paid: both people got 5 extra runs."
+    : result === "capped" ? "Not paid: the person who invited them already has 5 friends counted."
+    : "Refused. Nobody gets extra runs for this invite.", async () => {
+    if (!isId(friend)) throw new Error("bad friend id");
+    const { data, error } = await supabase.rpc("admin_decide_referral", { p_friend: friend, p_pay: pay });
+    if (error) {
+      if (/only a referral being checked/.test(error.message)) throw new UserError("That invite was already decided.");
+      throw new Error(error.message);
+    }
+    result = String(data);
+  });
+}
+
 // ---------- sources: Job Hunter's company list ----------
 
 const CATALOG_PROVIDERS = ["greenhouse", "lever", "ashby", "smartrecruiters"] as const;
