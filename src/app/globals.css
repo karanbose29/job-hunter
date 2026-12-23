@@ -228,11 +228,13 @@ dialog.sheet-dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .set-check input { margin-top: 4px; width: 16px; height: 16px; flex: none; }
 .set-earn { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; margin-top: 12px; align-items: start; }
 .set-tile { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 14px 16px; }
-.set-tile summary { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; cursor: pointer; list-style: none; }
+.set-tile summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; list-style: none; }
+.set-tile-text { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.set-tile summary:hover .set-go { background: var(--soft); }
+.set-tile summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
 .set-tile summary::-webkit-details-marker { display: none; }
-.set-tile summary .hint { font-size: 0.8125rem; }
 .set-tag { display: inline-block; font-size: 12px; line-height: 20px; font-weight: 600; color: var(--ok); border: 1px solid currentColor; border-radius: 999px; padding: 0 8px; margin-bottom: 4px; }
-.set-go { margin-top: 4px; color: var(--accent); font-size: 0.8125rem; font-weight: 600; }
+.set-go { flex: none; }
 .set-tile details[open] .set-go { display: none; }
 .set-danger { padding: 14px 16px; }
 .set-danger > summary { cursor: pointer; color: var(--bad); font-weight: 600; font-size: 0.875rem; min-height: 24px; }
