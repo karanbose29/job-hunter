@@ -30,6 +30,8 @@ test("deleting from the Account page asks for DELETE and signs out", async ({ pa
   const u = await newUser();
   await signIn(page, u);
   await page.goto("/account");
+  // Delete starts closed at the bottom of Your data; a failed try keeps it open.
+  await page.getByText("Delete your account").click();
   await page.getByRole("button", { name: "Delete my account" }).click();
   await expect(page.getByText("Type DELETE to confirm.")).toBeVisible();
   await page.getByLabel("Type DELETE to confirm").fill("delete");

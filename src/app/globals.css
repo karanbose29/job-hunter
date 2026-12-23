@@ -206,6 +206,37 @@ main:has(> .track-page) { max-width: none; }
 .track-table tr:last-child td { border-bottom: 0; }
 dialog.sheet-dialog { border: 1px solid var(--border); border-radius: 10px; padding: 20px; max-width: 440px; width: calc(100% - 24px); background: var(--surface); color: var(--foreground); }
 dialog.sheet-dialog::backdrop { background: rgb(0 0 0 / 0.35); }
+/* Settings: four groups of rows, each a name, one plain line and its control. Fine print sits behind small links. */
+.fine { font-size: 0.8125rem; line-height: 1.5; color: var(--muted); }
+.set-head { font-size: 0.9375rem; font-weight: 600; color: var(--secondary); margin: 28px 0 8px; }
+.set-group { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.set-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 16px; }
+.set-row + .set-row, .set-group > * + * { border-top: 1px solid var(--border); }
+.set-what { flex: 1 1 260px; min-width: 0; }
+.set-what > span { display: block; color: var(--secondary); font-size: 0.875rem; }
+.set-name { display: block; font-size: 0.9375rem; line-height: 1.4; font-weight: 600; margin: 0; }
+.set-full { flex-basis: 100%; margin: 0; }
+.set-pill { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 999px; font-size: 12px; line-height: 20px; font-weight: 600; vertical-align: 1px; background: var(--soft); color: var(--muted); }
+.set-pill-on { background: var(--ok-bg); color: var(--ok); }
+.set-more { flex-basis: 100%; }
+.set-more > summary { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; cursor: pointer; list-style: none; color: var(--accent); font-size: 0.8125rem; font-weight: 500; }
+.set-more > summary::-webkit-details-marker { display: none; }
+.set-more > summary::after { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translateY(-2px); }
+.set-more[open] > summary::after { transform: rotate(-135deg) translateY(-1px); }
+.set-more > p { margin-top: 6px; }
+.set-check { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; font-size: 0.875rem; }
+.set-check input { margin-top: 4px; width: 16px; height: 16px; flex: none; }
+.set-earn { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; margin-top: 12px; align-items: start; }
+.set-tile { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 14px 16px; }
+.set-tile summary { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; cursor: pointer; list-style: none; }
+.set-tile summary::-webkit-details-marker { display: none; }
+.set-tile summary .hint { font-size: 0.8125rem; }
+.set-tag { display: inline-block; font-size: 12px; line-height: 20px; font-weight: 600; color: var(--ok); border: 1px solid currentColor; border-radius: 999px; padding: 0 8px; margin-bottom: 4px; }
+.set-go { margin-top: 4px; color: var(--accent); font-size: 0.8125rem; font-weight: 600; }
+.set-tile details[open] .set-go { display: none; }
+.set-danger { padding: 14px 16px; }
+.set-danger > summary { cursor: pointer; color: var(--bad); font-weight: 600; font-size: 0.875rem; min-height: 24px; }
+.settings > .card { margin-bottom: 12px; }
 /* Tutorials: the play icon next to a page title and its pop-up player. Neutral, never Blaze: the page's main action keeps that. */
 .page-title { display: flex; align-items: center; gap: 10px; }
 .tutorial-btn { position: relative; flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--foreground); cursor: pointer; }

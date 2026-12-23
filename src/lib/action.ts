@@ -2,13 +2,15 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { UserError } from "@/lib/services/types";
 
-function withParam(path: string, key: string, value: string) {
-  const [base, query = ""] = path.split("?");
+/** Adds ?ok= or ?err= to a path, keeping any #section at the end so the page opens there. */
+export function withParam(path: string, key: string, value: string) {
+  const [beforeHash, hash] = path.split("#");
+  const [base, query = ""] = beforeHash.split("?");
   const params = new URLSearchParams(query);
   params.delete("ok");
   params.delete("err");
   params.set(key, value);
-  return `${base}?${params.toString()}`;
+  return `${base}?${params.toString()}${hash ? `#${hash}` : ""}`;
 }
 
 /**

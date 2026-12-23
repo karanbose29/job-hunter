@@ -7,9 +7,16 @@ export function InviteFriends({ link, state }: { link: string; state: InviteStat
   const left = Math.max(0, state.cap - state.paid);
   const message = inviteMessage(link, state.runs);
   return (
-    <section id="invite" aria-labelledby="invite-h" className="card space-y-3 scroll-mt-4">
-      <h2 id="invite-h">Invite friends</h2>
-      <p>
+    <section id="invite" aria-labelledby="invite-h" className="set-tile scroll-mt-4">
+      <details data-hash-open>
+      <summary>
+        <span className="set-tag">{state.runs} extra runs each</span>
+        <strong id="invite-h" className="set-name">Invite friends</strong>
+        <span className="hint">{state.paid} of {state.cap} friends counted.</span>
+        <span className="set-go" aria-hidden="true">Get your link</span>
+      </summary>
+      <div className="space-y-3 mt-3">
+      <p className="text-sm">
         Share your link. When a friend signs up with it and approves their profile, you each get <strong>{state.runs} extra AI runs</strong>, kept until you use them.
         This counts for up to {state.cap} friends.
       </p>
@@ -27,10 +34,12 @@ export function InviteFriends({ link, state }: { link: string; state: InviteStat
         {state.checking > 0 && <> {state.checking} {state.checking === 1 ? "is" : "are"} being checked by Job Hunter.</>}
         {left === 0 && <> You have reached the limit; friends can still join with your link.</>}
       </p>
-      <p className="hint text-sm">
+      <p className="fine">
         Each friend must be a different person with their own CV. A profile that matches yours, or another friend&apos;s, is checked before anything is given.
         Your friends never see your details, and you see only these counts.
       </p>
+      </div>
+      </details>
     </section>
   );
 }
