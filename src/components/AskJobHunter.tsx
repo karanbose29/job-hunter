@@ -103,7 +103,7 @@ export function AskJobHunter() {
     return (
       <button ref={launcher} type="button" onClick={() => { setOpen(true); refresh(false); }}
         aria-label={count ? `Ask Job Hunter, ${count} ${count === 1 ? "thing needs" : "things need"} you` : "Ask Job Hunter"}
-        className="fixed bottom-4 right-4 z-40 grid h-14 w-14 place-items-center rounded-full bg-foreground shadow-[0_4px_16px_var(--shadow)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent print:hidden">
+        className="ask-launcher fixed bottom-4 right-4 z-40 grid h-14 w-14 place-items-center rounded-full bg-foreground shadow-[0_4px_16px_var(--shadow)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent print:hidden">
         <LogoMark size={30} />
         {count > 0 && (
           <span aria-hidden="true" className="absolute -right-1 -top-1 grid min-w-6 h-6 place-items-center rounded-full border-2 border-background bg-[var(--brand)] px-1 text-xs font-semibold text-[var(--on-brand)]">

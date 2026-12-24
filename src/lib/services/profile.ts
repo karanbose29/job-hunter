@@ -1,6 +1,7 @@
 import { addSkills, MAX_SKILL_LENGTH, MAX_SKILLS } from "@/lib/skills";
 import { missingPreferences, prefillFromCv } from "@/lib/prefill";
 import { CV_FORMATS, CV_FORMATS_LABEL, draftProfileFromText, extractCvText, inspectCv, MAX_CV_BYTES, sniffCvType } from "@/lib/cv/parse";
+import { warningsLeft } from "@/lib/cv/warnings";
 import { emptyProfile, preferencesSchema, profileDataSchema, type Preferences, type ProfileData } from "@/lib/profile";
 import { trackEvent } from "@/lib/analytics-server";
 import { listCvFiles } from "./account";
@@ -142,13 +143,13 @@ export async function storeCv(ctx: Ctx, file: File): Promise<{ id: string; text:
 }
 
 /** Upload a CV and draft a profile from its text. */
-export async function uploadCv(ctx: Ctx, file: File): Promise<UploadOutcome> {
+export async function uploadCv(ctx: Ctx, file: File, accountName = ""): Promise<UploadOutcome> {
   const cv = await storeCv(ctx, file);
   const current = await getProfileState(ctx);
   const prefs = current.approved?.preferences ?? preferencesSchema.parse({});
   if (cv.text !== null) {
     // With the rules an admin approved from learning signals, so a new one applies to this upload.
-    const draft = draftProfileFromText(cv.text, new Date(), await loadReaderRules(ctx.supabase));
+    const draft = draftProfileFromText(cv.text, new Date(), await loadReaderRules(ctx.supabase), { accountName, fileName: file.name });
     await writeDraft(ctx, draft.data, prefillFromCv(prefs, draft.data), draft.warnings, cv.id);
     return { status: "parsed", message: "We read your CV and drafted a profile. Check every field before approving." };
   }
@@ -163,11 +164,15 @@ export async function startManualDraft(ctx: Ctx) {
   return writeDraft(ctx, current.approved?.data ?? emptyProfile(), current.approved?.preferences ?? preferencesSchema.parse({}), [], null);
 }
 
-export async function saveDraft(ctx: Ctx, data: ProfileData, preferences: Preferences) {
+/**
+ * Save the draft. `checked` is the part the candidate just saved: only the CV reader's notes about
+ * that part are cleared, so the rest stay on the list until they have been looked at.
+ */
+export async function saveDraft(ctx: Ctx, data: ProfileData, preferences: Preferences, checked: string | null = null) {
   const { draft } = await getProfileState(ctx);
   if (!draft) throw new UserError("There is no draft to save. Start editing your profile again.");
   must(
-    await ctx.supabase.from("profile_versions").update({ data, preferences, warnings: [] })
+    await ctx.supabase.from("profile_versions").update({ data, preferences, warnings: warningsLeft(draft.warnings, checked) })
       .eq("id", draft.id).eq("status", "draft").select("id").single(),
     "save draft",
   );

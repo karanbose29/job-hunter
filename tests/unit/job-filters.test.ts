@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { cityCondition, exactLike, locationOptions, readQuickFilters } from "@/lib/sources/job-filters";
+import { cityCondition, exactLike, locationOptions, profilePlaces, readQuickFilters } from "@/lib/sources/job-filters";
 
 describe("Jobs quick filters", () => {
   it("offers the candidate's own cities first, merged with the usual places", () => {
     expect(locationOptions(["Bangalore", "Kochi"]).slice(0, 4)).toEqual(["Bengaluru", "Kochi", "Remote", "Hyderabad"]);
     expect(locationOptions([]).length).toBe(7);
     expect(new Set(locationOptions(["bengaluru", "Bengaluru"])).size).toBe(locationOptions(["bengaluru"]).length);
+  });
+
+  it("starts from the places on the profile, unless they take in a whole country", () => {
+    expect(profilePlaces("Remote in India, Bangalore, Gurgaon")).toEqual(["Remote", "Bengaluru", "Delhi NCR"]);
+    expect(profilePlaces("Bengaluru, Anywhere in India")).toEqual([]);
+    expect(profilePlaces("")).toEqual([]);
   });
 
   it("matches other spellings, and Remote also by work mode", () => {

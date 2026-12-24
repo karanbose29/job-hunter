@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { warningSection } from "@/lib/cv/warnings";
 import type { Fact, Preferences, ProfileData } from "@/lib/profile";
 import { cvTextOf } from "@/lib/skills";
 import { MONTHS, MonthYear } from "@/components/MonthYear";
@@ -127,11 +128,15 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
   if (!about.full_name.trim()) checks.push({ level: "block", text: "Add your name.", sec: "about", field: "full_name" });
   if (kept.length === 0 && skills.length === 0) checks.push({ level: "block", text: "Add at least one experience line or skill.", sec: "experience" });
   for (const w of warnings) {
-    checks.push({ level: "warn", text: w, sec: /years/i.test(w) ? "about" : /skill/i.test(w) ? "skills" : "experience", field: /years/i.test(w) ? "years" : undefined });
+    if (!about.full_name.trim() && /^Could not find your name/.test(w)) continue; // already asked for above
+    checks.push({ level: "warn", text: w, sec: warningSection(w), field: /years/i.test(w) ? "years" : /your name/i.test(w) ? "full_name" : undefined });
   }
   const groups = editGroups(kept.filter((l) => sectionOf(l.kind) === "experience"));
   if (groups.length > 0 && groups.some((g) => g.head.length === 0)) {
     checks.push({ level: "warn", text: "Some experience lines are not under a role. Add the role they belong to.", sec: "experience" });
+  }
+  if (fromCv && groups.length === 0 && !warnings.some((w) => warningSection(w) === "experience")) {
+    checks.push({ level: "warn", text: "No roles yet. Add the jobs you have had.", sec: "experience" });
   }
   if (kept.length > 0 && skills.length === 0 && !warnings.some((w) => /skill/i.test(w))) {
     checks.push({ level: "warn", text: "No skills yet. Add your key skills.", sec: "skills", field: "skills" });
@@ -161,7 +166,10 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
     const sec = saved?.sec ?? "about";
     let live = true;
     sendingRef.current = true;
-    quietSave(new FormData(formRef.current)).then((res) => {
+    const form = new FormData(formRef.current);
+    // Saving a section marks the CV reader's notes about it as checked; moving a role does not.
+    if (!saved?.done) form.set("checked", sec);
+    quietSave(form).then((res) => {
       if (!live) return;
       if (res.error) setSaved({ sec, text: res.error, error: true });
       else { setSaved({ sec, text: saved?.done ?? "Saved." }); setDirty(false); }
@@ -512,6 +520,9 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
         <form ref={formRef} id={FORM_ID} action={action} onSubmit={onSubmit} className="grid gap-4"
           // Enter in a one-line field would press the first button, which approves the profile.
           onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault(); }}>
+          {/* The form's default button, switched off. A phone keyboard's Go key sends a form through its first
+              button without always reporting Enter, and that would otherwise be Approve. */}
+          <button type="submit" disabled hidden aria-hidden="true" tabIndex={-1} />
           {/* What is sent: the same fields the server action has always read. */}
           <input type="hidden" name="full_name" value={about.full_name} />
           <input type="hidden" name="headline" value={about.headline} />
@@ -598,7 +609,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
                     {about.years === "" ? <span>Years of experience not set</span>
                       : yearsFlag ? <span className="profile-flag">{about.years} years, check this</span> : <span>{about.years} years</span>}
                     {about.email && <span className="break-all">{about.email}</span>}
-                    {about.phone && <span>{about.phone}</span>}
+                    {about.phone && <span>Phone: {about.phone}</span>}
                   </div>
                 </div>
                 {editButton("about", "Edit about you")}
@@ -796,7 +807,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
       )}
       <div className="checks-bar min-[960px]:hidden fixed inset-x-0 bottom-0 z-20 bg-surface border-t border-border px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] flex items-center gap-3">
         <button type="button" id="checks-toggle" className="btn-link flex-1 text-left min-h-11" aria-expanded={drawer} aria-controls="checks-drawer" onClick={() => setDrawer(!drawer)}>
-          {toCheck ? `${toCheck} ${toCheck === 1 ? "thing" : "things"} to check` : "Nothing to check"}{dirty ? ", unsaved" : ""}
+          {toCheck ? `${toCheck} ${toCheck === 1 ? "thing" : "things"} to check` : "Ready to approve"}{dirty ? ", unsaved" : ""}
         </button>
         {actions(true)}
       </div>

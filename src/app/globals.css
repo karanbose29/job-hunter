@@ -328,6 +328,10 @@ body:has(.install-bar) .toast { bottom: 96px; }
   .toast { left: 12px; right: 12px; transform: none; max-width: none; justify-content: space-between; bottom: calc(84px + env(safe-area-inset-bottom)); }
 }
 body:has(.checks-bar) .install-bar { display: none; } /* a draft profile has its own bar there */
+/* The Ask button never covers a bar at the foot of the screen: it goes where the bar holds the page's main button, and sits above the install bar. */
+@media (max-width: 959px) { body:has(.checks-bar) .ask-launcher { display: none; } }
+body:has(.bulk-bar) .ask-launcher { display: none; }
+body:has(.install-bar) .ask-launcher { bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
 
 /* Profile: choosing from a list */
 .pick:focus { outline: none; } /* focus lands here on phones; it is not a control */

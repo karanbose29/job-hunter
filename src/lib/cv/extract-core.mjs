@@ -79,7 +79,29 @@ export function rtfText(rtf) {
   return out;
 }
 
-/** @typedef {{ str: string; transform: number[]; width: number; hasEOL: boolean }} PdfItem */
+/** @typedef {{ str: string; transform: number[]; width: number; height?: number; hasEOL: boolean }} PdfItem */
+
+/**
+ * One line whose letters are set apart ("W O R K  E X P E R I E N C E"), put back into words by the
+ * width of the gaps between them, or null when the line is not set that way. pdf.js reports such gaps
+ * as spaces, inside a run of text or as runs of their own.
+ * @param {PdfItem[]} items
+ * @returns {string | null}
+ */
+function unspacedLine(items) {
+  const chars = items.map((i) => i.str).join("").trim().split(/\s+/);
+  const single = chars.filter((c) => [...c].length === 1);
+  if (single.filter((c) => /[\p{L}\p{N}]/u.test(c)).length < 4 || single.length < chars.length * 0.7) return null;
+  const runs = items.filter((i) => i.str.trim());
+  const gaps = runs.slice(1).map((r, n) => r.transform[4] - (runs[n].transform[4] + runs[n].width));
+  const spacedInside = runs.some((r) => /\S\s\S/.test(r.str));
+  // Runs that hold spaced letters are whole words; else every run is a letter, and a word starts at a wide gap.
+  const usual = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)] ?? 0;
+  return runs.map((r, n) => {
+    const wordGap = n > 0 && (spacedInside ? gaps[n - 1] > (r.height || 10) * 0.6 : gaps[n - 1] > usual * 1.6);
+    return (wordGap ? "  " : "") + r.str.trim().split(/\s{2,}/).map((w) => w.replace(/\s/g, "")).join("  ");
+  }).join("");
+}
 
 /**
  * Text of one PDF page, one line per text line (items are joined as unpdf joins them).
@@ -102,8 +124,15 @@ export function pdfPageText(items, pageWidth) {
   let cur = { text: "", start: NaN, end: NaN };
   /** @type {number[]} */
   const charWidths = [];
+  /** @type {PdfItem[]} */
+  let run = [];
+  const end = () => {
+    cur.text = unspacedLine(run) ?? cur.text;
+    run = [];
+  };
   for (const item of items) {
     cur.text += item.str;
+    run.push(item);
     if (item.str.trim()) {
       const x = item.transform[4];
       if (Number.isNaN(cur.start)) cur.start = x;
@@ -112,9 +141,9 @@ export function pdfPageText(items, pageWidth) {
     } else if (item.str) {
       cur.end = NaN; // the line ends in a space, not in a glyph
     }
-    if (item.hasEOL) { lines.push(cur); cur = { text: "", start: NaN, end: NaN }; }
+    if (item.hasEOL) { end(); lines.push(cur); cur = { text: "", start: NaN, end: NaN }; }
   }
-  if (cur.text) lines.push(cur);
+  if (cur.text) { end(); lines.push(cur); }
 
   const cell = fixedCellWidth(charWidths);
   if (cell) {
