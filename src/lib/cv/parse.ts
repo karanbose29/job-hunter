@@ -446,6 +446,33 @@ export function unspace(line: string): string {
   });
 }
 
+/** CV text as lines, cleaned and with letter-spaced text put back into words; empty lines left out. */
+export const cvLines = (text: string) => cleanText(text).split("\n").map((l) => tidyLine(unspace(l))).filter(Boolean);
+
+/** Lines as entries that each fit one fact: bullet marks off, and a line that carries on from the one above joined to it. */
+export function joinWrapped(src: string[]): string[] {
+  const out: string[] = [];
+  let buf = "";
+  const flush = () => {
+    const t = buf.trim();
+    if (t.length >= 3) out.push(...inPieces(t));
+    buf = "";
+  };
+  for (const l of src) {
+    if (BULLET.test(l)) {
+      flush();
+      buf = l.replace(BULLET, "");
+    } else if (buf && (/^[a-z(]/.test(l) || (UNFINISHED.test(buf) && !HAS_RANGE.test(l)))) {
+      buf += " " + l;
+    } else {
+      flush();
+      buf = l;
+    }
+  }
+  flush();
+  return out;
+}
+
 export type DraftResult = { data: ProfileData; warnings: string[] };
 
 /**
@@ -556,26 +583,7 @@ export function draftProfileFromText(text: string, now = new Date(), rules: Read
 
   // Facts: join wrapped bullet lines, keep each bullet or role line as one fact.
   const facts: Omit<Fact, "id">[] = [];
-  const pushLines = (src: string[], kind: Fact["kind"]) => {
-    let buf = "";
-    const flush = () => {
-      const t = buf.trim();
-      if (t.length >= 3) for (const piece of inPieces(t)) facts.push({ kind, text: piece });
-      buf = "";
-    };
-    for (const l of src) {
-      if (BULLET.test(l)) {
-        flush();
-        buf = l.replace(BULLET, "");
-      } else if (buf && (/^[a-z(]/.test(l) || (UNFINISHED.test(buf) && !HAS_RANGE.test(l)))) {
-        buf += " " + l;
-      } else {
-        flush();
-        buf = l;
-      }
-    }
-    flush();
-  };
+  const pushLines = (src: string[], kind: Fact["kind"]) => { for (const text of joinWrapped(src)) facts.push({ kind, text }); };
   pushLines(sections.summary, "summary");
   pushLines(sections.experience, "experience");
   pushLines(sections.achievements, "achievement");
