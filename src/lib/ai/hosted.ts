@@ -68,3 +68,9 @@ export async function hostedEnabled(): Promise<boolean> {
   if (process.env.HOSTED_AI_ENABLED !== "1") return false;
   return hostedKeyFor((await hostedEngine()).provider) !== null;
 }
+
+/**
+ * Whether a candidate can have Job Hunter's AI read their CV again when the rules seem to have missed jobs
+ * (src/lib/services/cv-read-again.ts). Off unless HOSTED_CV_READ_ENABLED is 1 as well as Job Hunter's AI.
+ */
+export const cvReadEnabled = async (): Promise<boolean> => process.env.HOSTED_CV_READ_ENABLED === "1" && await hostedEnabled();

@@ -22,6 +22,7 @@ import { sourcesEnabled } from "@/lib/services/sources";
 import { listSortRules } from "@/lib/services/sort-rules";
 import { SortedLower } from "@/components/profile/SortedLower";
 import { DeleteCvProfile } from "@/components/profile/DeleteCvProfile";
+import { readAgainOffer } from "@/lib/services/cv-read-again";
 import { discardDraftAction, manualDraftAction, saveDraftAction, saveDraftQuietAction, uploadCvAction } from "./actions";
 import { TutorialButton } from "@/components/TutorialButton";
 
@@ -58,7 +59,9 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
   };
 
   if (draft) {
-    const [engine, hosted, rules] = await Promise.all([currentEngine(c), hostedEnabled().then((on) => (on ? getHostedQuota(c) : null)), loadReaderRules(supabase)]);
+    const [engine, hosted, rules, offer] = await Promise.all([currentEngine(c), hostedEnabled().then((on) => (on ? getHostedQuota(c) : null)), loadReaderRules(supabase),
+      // An extra: if it cannot be worked out, the draft is shown without it.
+      readAgainOffer(c, draft).catch((e) => { console.error("[read again offer]", e instanceof Error ? e.message.slice(0, 120) : "unknown"); return null; })]);
     return (
       <section className="profile-page" aria-label="Your profile">
         <Flash ok={sp.ok} err={sp.err} />
@@ -74,6 +77,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
           replaceCv={<ReplaceCv on="draft" hasApproved={!!approved} />}
           skillAi={aiFor(engine, hosted)}
           skillRules={rules.skills}
+          readAgain={offer && { ask: !hosted?.agreed, edited: offer.edited }}
         />
         </MoreRoles>
         <div className="mt-8 border-t border-border pt-4"><DeleteCvProfile /></div>

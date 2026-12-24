@@ -34,6 +34,17 @@ The main route where it is on: the candidate presses Prepare and nothing has to 
 - **Thinking:** `MINIMAL` on `gemini-3.5-flash-lite`, on Job Hunter's key and the candidate's own, to keep the cost of a build down. It is the lowest level Google lists for this model, which has no "off" (thinking page, read 14 Dec 2026). Preparing applications still uses `MEDIUM`. The evals do not cover CV builds.
 - **Skills** are found first without the AI: those typed, plus the built-in tags in `src/lib/skills.ts` that the lines mention, except broad ones such as "Sales", which the profile page only suggests. The AI is asked only for others.
 
+### Reading a CV again (built, behind `HOSTED_CV_READ_ENABLED`)
+
+On a draft made from an upload, when the rules seem to have missed jobs (`src/lib/cv/confidence.ts`), the candidate can have Job Hunter's AI read the CV again (`src/lib/services/cv-read-again.ts`). Off unless `HOSTED_CV_READ_ENABLED=1` and Job Hunter's AI is on.
+
+- **Which AI runs:** Job Hunter's only, never the candidate's own key, with the same agreement, pause and limits (`hosted_claim_run`). The 0.25 run it claims is always handed back; the call still counts towards the 20, 100 and 1,500.
+- **What is sent:** the CV's text as numbered lines, without email addresses, phone numbers, links, the names on the draft and the account, or a name the email spells. Another name, an address or a date of birth in the text is sent as it is, and the privacy notice says so. A CV over 20,000 characters is not offered this.
+- **Checks** (`src/lib/cv/read-again.ts`): the reply gives line numbers, and the app copies those lines. A title, employer or date must be in the lines its job cites, and a skill or headline in the CV, or it is dropped. Name, email, phone and location never come from the AI. The result is used only when it has more jobs than the draft.
+- **Cost, estimated and not measured:** about 3,000 tokens in and 1,000 out for a two-page CV: US$0.0034 on `gemini-3.5-flash-lite` (US$0.30 in, US$2.50 out per million, read 24 Dec 2026), about US$0.001 on `claude-haiku-5-5` (US$0.10 and US$0.50). At most about 11,000 in and 4,000 out: US$0.013 and US$0.004. It asks for the least thinking, as Improve CV does.
+- **Recorded** as `cv_read` on /admin's AI use, with 0 run units.
+- **Tests** use a stand-in for the AI; the browser tests load `e2e/fake-gemini.mjs` into the dev server, so nothing reaches Google.
+
 ## Route A: candidate's own AI app (built)
 
 1. The candidate chooses which approved facts to share. Email and phone are never included; the name only if they tick it.
