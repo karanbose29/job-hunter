@@ -37,6 +37,16 @@ export function locationOptions(profileCities: string[]): string[] {
   return out.slice(0, 10);
 }
 
+/**
+ * The places ticked when Jobs is opened with no location chosen: the ones on the candidate's profile.
+ * None when they would also take a whole country, since the filter works by city.
+ */
+export function profilePlaces(locations: string): string[] {
+  const all = locations.split(/[,;/|\n]/).map((s) => s.trim()).filter(Boolean);
+  const names = all.map((l) => (/^remote\b/i.test(l) ? "Remote" : /^(india|anywhere\b.*)$/i.test(l) ? null : place(clean(l))?.name ?? clean(l)));
+  return names.includes(null) ? [] : [...new Set(names.filter((n): n is string => Boolean(n)))].slice(0, MAX_CITIES);
+}
+
 /** One PostgREST `or` list matching any chosen city, or null when none is chosen. */
 export function cityCondition(cities: string[]): string | null {
   const parts = new Set<string>();

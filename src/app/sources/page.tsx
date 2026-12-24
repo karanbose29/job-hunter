@@ -20,7 +20,7 @@ import { FitDetails, fitTone } from "@/components/FitDetails";
 import { CloseFilters } from "@/components/CloseFilters";
 import { FilterChip, SortChip } from "@/components/FilterChip";
 import { SORTS, homeCurrency, postingText, readSort } from "@/lib/fit/order";
-import { NEW_WITHIN, WORK_MODES, locationOptions, readQuickFilters } from "@/lib/sources/job-filters";
+import { NEW_WITHIN, WORK_MODES, locationOptions, profilePlaces, readQuickFilters } from "@/lib/sources/job-filters";
 import { addSourceAction, checkSourceAction, dismissAction, followChannelAction, removeSourceAction, saveFoundAction } from "./actions";
 import { TutorialButton } from "@/components/TutorialButton";
 
@@ -46,9 +46,7 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
   const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
   const show = (SHOW.find((s) => s.key === one("show"))?.key ?? "open") as NonNullable<FeedFilter["show"]>;
   const match = MATCHES.find((m) => m.key && m.key === one("match"))?.key || undefined;
-  const quick = readQuickFilters(sp);
   const sort = readSort(one("sort"));
-  const filter: FeedFilter = { q: one("q"), source: one("source"), show, match, sort, ...quick };
   // Jobs for you and matching are conveniences: if they cannot run (for example during account
   // deletion), the list still shows.
   const log = (what: string) => (e: unknown) => console.error(`[${what}]`, e instanceof Error ? e.message.replace(/[0-9a-f-]{36}/gi, "<id>") : "unknown");
@@ -62,6 +60,17 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
     supabase.from("catalog_companies").select("company").eq("active", true).order("company").limit(500),
     supabase.from("catalog_jobs").select("id", { count: "exact", head: true }).is("gone_at", null),
   ]);
+  // Until a location is chosen here, the list shows the places on the profile, ticked in the filter.
+  // The filter form always sends `loc`, so clearing every place shows all of them.
+  const chosen = readQuickFilters(sp);
+  const mine = profile && show === "open" && !chosen.city.length && one("loc") !== "all" ? profilePlaces(profile.preferences.locations) : [];
+  const quick = mine.length ? { ...chosen, city: mine } : chosen;
+  const filter: FeedFilter = { q: one("q"), source: one("source"), show, match, sort, ...quick };
+  const everywhere = (() => {
+    const q = new URLSearchParams({ loc: "all" });
+    for (const k of ["q", "source", "match", "sort", "mode", "days", "company"]) { const v = one(k); if (v) q.set(k, v); }
+    return `/sources?${q}`;
+  })();
   const due = profile ? deliveryDue(last, profile.id) : "fresh";
   // Only a first delivery for this profile (just approved) waits, so the list is not empty. The
   // hourly top-up and reading companies not read for a day run after the page is sent: the
@@ -85,14 +94,14 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
   const jobCount = openJobs.count ?? 0;
   const searched = profile ? rolesFor(profile.preferences, profile.data) : "";
   const needsRoles = profile !== null && !hasRoles(profile.preferences, profile.data);
-  const activeFilters = [quick.city.length > 0, quick.mode, quick.days, quick.company, filter.source, match, show !== "open"].filter(Boolean).length;
+  const activeFilters = [chosen.city.length > 0, quick.mode, quick.days, quick.company, filter.source, match, show !== "open"].filter(Boolean).length;
   const filtered = Boolean(filter.q) || activeFilters > 0;
   const cities = profile ? (profile.preferences.locations || profile.data.location).split(/[,;/|\n]/).map((x) => x.trim()).filter((x) => x && x.length <= 30 && !/^(india|remote\b.*|anywhere in .*)$/i.test(x)).slice(0, 4) : [];
   const bySource = new Map(sources.map((s) => [s.id, s]));
   const here = (() => {
     const q = new URLSearchParams();
-    for (const k of ["q", "source", "show", "match", "sort", "mode", "days", "company", "page", "page_dir"]) { const v = one(k); if (v) q.set(k, v); }
-    for (const c of quick.city) q.append("city", c);
+    for (const k of ["q", "source", "show", "match", "sort", "mode", "days", "company", "loc", "page", "page_dir"]) { const v = one(k); if (v) q.set(k, v); }
+    for (const c of chosen.city) q.append("city", c);
     const s = q.toString();
     return s ? `/sources?${s}` : "/sources";
   })();
@@ -122,6 +131,7 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
             </label>
             <button className="btn">Search</button>
           </div>
+          <input type="hidden" name="loc" value="all" />
           <CloseFilters />
           <div className="filter-chips" role="group" aria-label="Filters">
             <SortChip sort={sort} options={SORTS} />
@@ -162,6 +172,9 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
               {SHOW.map((x) => <label key={x.key} className="filter-option"><input type="radio" name="show" value={x.key} defaultChecked={show === x.key} />{x.label}</label>)}
             </FilterChip>
           </div>
+          {mine.length > 0 && (
+            <p className="text-sm text-muted">Showing {mine.join(", ")}, from your profile. <Link href={everywhere} className="link">Show all locations</Link></p>
+          )}
           {filtered && (
             <p className="flex items-center gap-3 text-sm text-muted">
               {activeFilters > 0 && <span>{activeFilters} {activeFilters === 1 ? "filter" : "filters"} on</span>}
@@ -175,6 +188,7 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
         {matching.stale > 0 && <p className="hint text-sm">{matching.stale} jobs are still being matched. Reload to see them.</p>}
         {feed.rows.length === 0 ? (
           filtered ? <p className="card hint">No jobs match this search or filter.</p>
+          : mine.length > 0 && jobCount > 0 && !needsRoles ? <p className="card">No open jobs for your roles in {mine.join(", ")} yet. <Link href={everywhere} className="link">Show all locations</Link> or <Link href="/profile#looking-for" className="link">change what you are looking for</Link>.</p>
           : profile && !needsRoles && jobCount === 0 ? <p className="card hint">The company list has not been read yet. Reload in a minute to see matched jobs.</p>
           : profile && !needsRoles ? (
             <div className="card space-y-2">

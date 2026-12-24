@@ -19,11 +19,15 @@ async function ctx() {
 }
 
 export async function uploadCvAction(formData: FormData) {
-  const c = await ctx();
+  const { supabase, user } = await requireUser();
+  const c = { supabase, userId: user.id };
+  // The name a sign-in provider gave, if any, to check the CV's against.
+  const meta = user.user_metadata as { full_name?: unknown; name?: unknown };
+  const accountName = [meta.full_name, meta.name].find((n): n is string => typeof n === "string") ?? "";
   await runAction("/profile", "We read your CV and drafted a profile. Check every field before approving.", async () => {
     const file = formData.get("cv");
     if (!(file instanceof File)) throw new UserError("Choose a CV file to upload.");
-    const outcome = await uploadCv(c, file);
+    const outcome = await uploadCv(c, file, accountName);
     if (outcome.status !== "parsed") throw new UserError(outcome.message);
   });
 }
@@ -136,7 +140,8 @@ export async function saveDraftQuietAction(formData: FormData): Promise<{ error?
   const c = await ctx();
   return changeInPlace(async () => {
     const { data, prefs } = readForm(formData);
-    await saveDraft(c, data, prefs);
+    const checked = formData.get("checked");
+    await saveDraft(c, data, prefs, typeof checked === "string" ? checked : null);
   });
 }
 

@@ -5,6 +5,7 @@ import { emptyProfile, renumberFacts, type Fact, type ProfileData } from "@/lib/
 import { isEducationLine, PROJECTS_HEADING } from "@/lib/profile-display";
 import { MAX_SKILLS, NO_SKILL_RULES, skillsFoundInCv, withoutSuppressed, type SkillRules } from "@/lib/skills";
 
+import { findName, type Who } from "./name";
 import { CV_FORMATS, DOC_MIME, DOCX_MIME, ODT_MIME, PDF_MIME, RTF_MIME, TEXT_MIME, type CvMime } from "./formats";
 export * from "./formats";
 
@@ -248,6 +249,28 @@ function headingOf(line: string, current: Section): Section | null {
     && words.some((w) => h.names.has(w)) && words.every((w) => h.names.has(w) || h.with.has(w)))?.section ?? null;
 }
 
+const HEADING_WORDS = [...new Set([...WORDED.flatMap((h) => [...h.names, ...h.with]), ...JOINERS])].sort((a, b) => b.length - a.length);
+
+/** "WORKEXPERIENCE", a letter-spaced heading whose gap between words was lost, as "work experience"; else null. */
+function splitHeading(line: string): string | null {
+  const joined = line.replace(/[:|]+$/, "").toLowerCase();
+  if (!/^[a-z&]{8,45}$/.test(joined)) return null;
+  const dead = new Set<number>(); // places already found to lead nowhere, so no input is slow
+  const from = (at: number): string[] | null => {
+    if (at === joined.length) return [];
+    if (dead.has(at)) return null;
+    for (const w of joined[at] === "&" ? ["&"] : HEADING_WORDS) {
+      if (!joined.startsWith(w, at)) continue;
+      const rest = from(at + w.length);
+      if (rest) return [w, ...rest];
+    }
+    dead.add(at);
+    return null;
+  };
+  const words = from(0);
+  return words && words.length > 1 && words.length <= 6 ? words.join(" ") : null;
+}
+
 const SKILL_HINT = /\b(technolog(y|ies|ical)|digital|technical|tools?|software|platforms?|systems?|it|methodolog(y|ies))\b/i;
 
 /** A heading in capitals with no known naming word, such as "TECHNOLOGY & DIGITAL OPERATIONS", counts as skills only when a skill list follows it. */
@@ -409,18 +432,32 @@ export function tidyLine(line: string): string {
     .replace(/\s+/g, " ");
 }
 
+/**
+ * Letters set apart for looks ("W O R K   E X P E R I E N C E", "9 1 - 9 0 0 …") put back into words.
+ * Designed CVs space out names, headings and phone numbers this way. Two or more spaces, or a tab,
+ * mark the gap between words. Lines that are not mostly single characters are left as they are.
+ */
+export function unspace(line: string): string {
+  return line.replace(/[^\t|]+/g, (part) => {
+    const chars = part.trim().split(/\s+/);
+    const single = chars.filter((c) => [...c].length === 1);
+    if (single.filter((c) => /[\p{L}\p{N}]/u.test(c)).length < 4 || single.length < chars.length * 0.7) return part;
+    return part.trim().split(/\s{2,}/).map((w) => w.replace(/\s/g, "")).join(" ");
+  });
+}
+
 export type DraftResult = { data: ProfileData; warnings: string[] };
 
 /**
  * Build a draft profile from CV text with simple, explainable rules.
  * Everything is a draft the candidate must review; unknown fields stay empty.
  */
-export function draftProfileFromText(text: string, now = new Date(), rules: ReaderRules = NO_RULES): DraftResult {
+export function draftProfileFromText(text: string, now = new Date(), rules: ReaderRules = NO_RULES, who: Who = {}): DraftResult {
   const warnings: string[] = [];
   const data = emptyProfile();
-  const lines = cleanText(text).split("\n").map(tidyLine);
+  const lines = cleanText(text).split("\n").map((l) => tidyLine(unspace(l)));
 
-  const email = text.match(EMAIL)?.[0] ?? "";
+  const email = lines.join("\n").match(EMAIL)?.[0] ?? "";
   data.email = email;
   const phoneLine = lines.find((l) => PHONE.test(l) && !RANGE.test(l));
   RANGE.lastIndex = 0;
@@ -437,7 +474,8 @@ export function draftProfileFromText(text: string, now = new Date(), rules: Read
   let contactSeen = false;
   const full = lines.filter(Boolean);
   full.forEach((line, i) => {
-    const h = headingOf(line, current) ?? approvedHeading(line, rules) ?? (current !== "header" || contactSeen ? (headsSkillList(line, full[i + 1]) ? "skills" : null) : null);
+    const split = splitHeading(line);
+    const h = headingOf(line, current) ?? (split ? headingOf(split, current) : null) ?? approvedHeading(line, rules) ?? (current !== "header" || contactSeen ? (headsSkillList(line, full[i + 1]) ? "skills" : null) : null);
     if (h) {
       cameFrom = current;
       current = h;
@@ -459,6 +497,8 @@ export function draftProfileFromText(text: string, now = new Date(), rules: Read
     if (EMAIL.test(line) || PHONE.test(line)) contactSeen = true;
     sections[current].push(line);
   });
+  const found = findName({ header: sections.header.filter((l) => !EMAIL.test(l) && !PHONE.test(l)), lines: full, email, who, dated: (l) => HAS_RANGE.test(l) });
+
   // A CV with no headings at all, often a senior one, leaves everything at the top. From the first
   // date range after the contact lines, the lines are its jobs; any lines before that are its summary,
   // and a line naming a degree with a year is its education.
@@ -470,17 +510,28 @@ export function draftProfileFromText(text: string, now = new Date(), rules: Read
       const moved = sections.header.splice(contact + 1);
       sections.summary.push(...moved.slice(0, start - contact - 1));
       for (const l of moved.slice(start - contact - 1)) (!BULLET.test(l) && isEducationLine(l) ? sections.education : sections.experience).push(l);
+    } else if (start >= 0 && contact < 0) {
+      // The contact lines are elsewhere, such as in a side column. A line just above the dates that is not the name is the job's employer or title.
+      const above = sections.header[start - 1];
+      const from = above && above !== found.line && !BULLET.test(above) && above.length <= 80 && start - 1 > sections.header.indexOf(found.line ?? "") ? start - 1 : start;
+      const moved = sections.header.splice(from);
+      const contacts = moved.filter((l) => EMAIL.test(l) || (PHONE.test(l) && !HAS_RANGE.test(l)));
+      sections.header.push(...contacts);
+      for (const l of moved) if (!contacts.includes(l)) (!BULLET.test(l) && isEducationLine(l) ? sections.education : sections.experience).push(l);
     }
   }
   for (const u of unplaced.slice(0, 3)) warnings.push(`We did not recognise the heading "${u}". Check where the lines under it went.`);
 
   // Name and headline from the top of the document.
   const header = sections.header.filter((l) => !EMAIL.test(l) && !PHONE.test(l));
-  const nameLine = header.find((l) => /^[A-Za-z][A-Za-z.'\-]*(\s+[A-Za-z][A-Za-z.'\-]*){1,3}$/.test(l));
-  if (nameLine) data.full_name = nameLine;
-  else warnings.push("Could not find your name. Please add it.");
-  const afterName = nameLine ? header.slice(header.indexOf(nameLine) + 1) : header;
-  const headline = afterName.find((l) => l.length >= 4 && l.length <= 120 && !CITIES.some((c) => l === c));
+  data.full_name = found.name;
+  if (!found.name) warnings.push("Could not find your name. Please add it.");
+  else if (!found.line) warnings.push(`We could not find your name in this CV, so we used the name on your account, ${found.name}. Check your name.`);
+  else if (!found.sure && email) warnings.push(`We read your name as ${found.name}. Check your name.`);
+  const at = found.line ? header.indexOf(found.line) : -1;
+  // A headline is what the person does: any dates on it belong to a job.
+  const headline = header.slice(at + 1).map((l) => l.replace(RANGE, "").replace(/\(\s*\)/g, "").replace(/[\s,|–—-]+$/, "").trim())
+    .find((l) => l.length >= 4 && l.length <= 120 && !CITIES.some((c) => l === c));
   if (headline) data.headline = headline;
 
   const topText = sections.header.join(" ");
