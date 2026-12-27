@@ -36,7 +36,7 @@ manifest.host_permissions = manifest.host_permissions.filter((h) => !h.startsWit
 const out = {};
 for (const path of files(SRC)) {
   const rel = relative(SRC, path);
-  if (rel === "README.md" || rel === "icons/mark.svg" || rel.startsWith(".")) continue;
+  if (rel === "README.md" || rel.startsWith(".")) continue;
   let text = null;
   if (rel === "manifest.json") text = JSON.stringify(manifest, null, 2) + "\n";
   else if (rel === "lib.js") text = readFileSync(path, "utf8").replace(`, local: "${LOCAL}"`, "");

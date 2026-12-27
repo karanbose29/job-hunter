@@ -17,7 +17,7 @@ export default async function PrivacyPage() {
   return (
     <article className="max-w-3xl space-y-4 text-sm leading-relaxed">
       <h1>Privacy notice</h1>
-      <p className="hint">Last updated 23 December 2026</p>
+      <p className="hint">Last updated 27 December 2026</p>
 
       <h2>What we keep</h2>
       <ul className="list-disc pl-5 space-y-1">
@@ -84,8 +84,9 @@ export default async function PrivacyPage() {
       <h2>If you use our Chrome extension</h2>
       <ul className="list-disc pl-5 space-y-1">
         <li>Apart from Job Hunter itself, it can see a page only after you click its icon or its right-click item there. It does not read pages in the background.</li>
-        <li>When you choose to send a page, it takes the page&apos;s address, its title, the job&apos;s title, company and location where the page lists them (on LinkedIn, from the job&apos;s heading on the screen), and the text you selected or, if you selected nothing, the job&apos;s description from that page, and opens them in Job Hunter for you to check and save. Sending is refused on ChatGPT, Claude and Gemini pages.</li>
-        <li>On a page you clicked, it compares the address with your Ready applications to pick the right one. That happens in your browser; the address is not sent to us.</li>
+        <li>When you open its panel, click its icon or press Refresh on a page that looks like a job posting, or press Check my fit on any page, it sends us that page&apos;s address, the job&apos;s title, company and location, and its description (or the text you selected). We compare them with your approved profile to show your fit, using fixed rules and no AI, and check whether the job is already on your board. We do not store them unless you save the job. Pages that do not look like a job posting are not sent by themselves.</li>
+        <li>When you choose to save a page, it takes the page&apos;s address, its title, the job&apos;s title, company and location where the page lists them (on some sites, from the job&apos;s heading on the screen), and the text you selected or, if you selected nothing, the job&apos;s description from that page, and opens them in Job Hunter for you to check and save. Sending is refused on ChatGPT, Claude and Gemini pages.</li>
+        <li>On a page you clicked, it compares the address with your Ready applications to pick the right one. That happens in your browser.</li>
         <li>It shows your approved documents and verified answers using your normal sign-in, and copies one only when you press Copy. It does not fill in or submit forms.</li>
       </ul>
 

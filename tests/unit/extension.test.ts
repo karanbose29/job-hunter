@@ -139,7 +139,9 @@ describe("the Chrome Web Store copy", () => {
     expect(built.version).toBe(manifest.version);
     expect(text("lib.js")).not.toContain("localhost");
     expect(text("sidepanel.html")).not.toContain("localhost");
-    expect(Object.keys(zip).sort()).toEqual(["background.js", "icons/icon-128.png", "icons/icon-16.png", "icons/icon-48.png", "lib.js", "manifest.json", "sidepanel.css", "sidepanel.html", "sidepanel.js"]);
+    // Every picture the panel shows is in the zip (1.0.4 left out the logo).
+    for (const [, src] of text("sidepanel.html").matchAll(/src="([^"]+)"/g)) expect(Object.keys(zip)).toContain(src);
+    expect(Object.keys(zip).sort()).toEqual(["background.js", "icons/icon-128.png", "icons/icon-16.png", "icons/icon-48.png", "icons/mark.svg", "lib.js", "manifest.json", "sidepanel.css", "sidepanel.html", "sidepanel.js"]);
     // The icon's corners and its 16 px border are transparent.
     const { data, info } = await sharp(Buffer.from(zip["icons/icon-128.png"])).raw().toBuffer({ resolveWithObject: true });
     expect([info.width, info.height]).toEqual([128, 128]);

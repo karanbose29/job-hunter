@@ -60,7 +60,7 @@ function clipNote(text) {
   $("clip-note").hidden = !text;
 }
 
-/** The card at the top: the page in front, as far as Chrome lets the panel see it. Nothing is read from the page itself. */
+/** The card at the top: the page in front, as far as Chrome lets the panel see it. Its title and address only. */
 async function showPage() {
   const tab = await activeTab();
   let title = "Open a job's page", site = "Then click the Job Hunter icon in the toolbar.", letter = "?";
@@ -96,7 +96,10 @@ async function clip() {
 
 // ---------- fit preview ----------
 
+let check = 0; // The newest fit check; an answer to an older one is for another page and is dropped.
+
 function hideFit() {
+  check++;
   $("fit").hidden = true;
   $("fit").replaceChildren();
 }
@@ -116,11 +119,18 @@ function renderFit(f) {
   $("fit").hidden = false;
 }
 
-async function checkFit() {
+/**
+ * Check the page in front. By itself (auto) when the candidate opens the panel, clicks the toolbar
+ * icon or presses Refresh: then only a page that looks like one job's posting is sent, and a page
+ * that cannot be read is left alone without a message.
+ */
+async function checkFit({ auto = false } = {}) {
   clipNote("");
   hideFit();
+  const mine = check;
   const tab = await activeTab();
-  if (!tab) return;
+  if (!tab || mine !== check) return;
+  if (auto && (!tab.url || offLimits(tab.url))) return;
   if (tab.url && offLimits(tab.url)) {
     clipNote("Open a job's page in this tab first. AI chats and Job Hunter's own pages are never read.");
     return;
@@ -129,19 +139,22 @@ async function checkFit() {
   try {
     page = await captureTab(tab);
   } catch {
-    clipNote("Chrome needs your OK for this page first: click the Job Hunter icon in the toolbar, then press this again.");
+    if (!auto && mine === check) clipNote("Chrome needs your OK for this page first: click the Job Hunter icon in the toolbar, then press this again.");
     return;
   }
-  const button = $("check-fit");
-  button.disabled = true;
+  if (mine !== check || (auto && !page.isJob)) return;
+  $("fit").replaceChildren(el("p", { className: "hint", textContent: "Checking your fit…" }));
+  $("fit").hidden = false;
   try {
     const res = await api("/api/extension/preview-fit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(previewRequest(page)) });
-    if (res.ok) renderFit(res.body);
-    else clipNote(res.status === 401 ? "Sign in to Job Hunter to check your fit." : res.body?.error ?? "Could not check your fit. Please try again.");
+    if (mine !== check) return;
+    if (res.ok) return renderFit(res.body);
+    hideFit();
+    clipNote(res.status === 401 ? "Sign in to Job Hunter to check your fit." : res.body?.error ?? "Could not check your fit. Please try again.");
   } catch {
+    if (mine !== check) return;
+    hideFit();
     clipNote(`Could not reach ${new URL(base()).host}. Check your connection and try again.`);
-  } finally {
-    button.disabled = false;
   }
 }
 
@@ -278,8 +291,8 @@ function switchSite(next) {
 }
 
 $("clip").addEventListener("click", clip);
-$("check-fit").addEventListener("click", checkFit);
-$("refresh").addEventListener("click", () => load());
+$("check-fit").addEventListener("click", () => checkFit());
+$("refresh").addEventListener("click", () => { void load(); void checkFit({ auto: true }); });
 $("settings-toggle").addEventListener("click", (e) => {
   const open = $("settings").hidden;
   $("settings").hidden = !open;
@@ -291,10 +304,12 @@ $("site").addEventListener("change", async (e) => {
 });
 
 chrome.runtime.onMessage.addListener((m) => {
-  if (m?.type === "tab-allowed") { clipNote(""); void followTab(); }
+  if (m?.type === "tab-allowed") { void followTab(); void checkFit({ auto: true }); }
 });
 chrome.tabs.onActivated.addListener(() => { clipNote(""); hideFit(); void followTab(); });
 chrome.tabs.onUpdated.addListener((_, change, tab) => {
+  // Boards such as LinkedIn change the job without loading a new page: never leave the last job's fit showing.
+  if (change.url && tab.active) hideFit();
   if (change.status !== "complete" || !tab.active) return;
   // Something may have changed on Job Hunter itself: signed in, approved a draft, moved a card.
   if (tab.url?.startsWith(`${base()}/`)) void load();
@@ -302,4 +317,6 @@ chrome.tabs.onUpdated.addListener((_, change, tab) => {
 });
 
 void showPage();
-await switchSite(await getSite());
+const ready = switchSite(await getSite());
+void checkFit({ auto: true });
+await ready;

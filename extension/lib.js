@@ -36,17 +36,31 @@ export function offLimits(url) {
  * Runs inside the page, on the candidate's click only: the address, the title, and the selected
  * text or, with nothing selected, the job's description. The description comes from the
  * page's own job listing data (schema.org JobPosting, which most job boards publish for search
- * engines) or, failing that, from the description box of a known job board. The job's title and
- * employer come from the same listing data or, on LinkedIn, from the job's heading on screen.
- * Nothing else on the page is read. Self-contained: Chrome copies this function into the page on its own.
+ * engines) or, failing that, from the description box of a known job board, or else from the part
+ * of the page that is worded like a job posting. The job's title and employer come from the same
+ * listing data or, on LinkedIn and Greenhouse, from the job's heading on screen.
+ * `isJob` says whether the page looks like one job's posting: the panel sends nothing by itself
+ * from any other page. Self-contained: Chrome copies this function into the page on its own.
  */
 export function readPage() {
   const selected = String(getSelection() ?? "").trim();
   const fromHtml = (html) => {
-    const lined = String(html).replace(/<(br|\/p|\/li|\/div|\/h[1-6]|\/ul|\/ol)\b[^>]*>/gi, "\n").replace(/<li\b[^>]*>/gi, "\n• ");
     // An inert document: nothing in it loads or runs.
-    const text = new DOMParser().parseFromString(lined, "text/html").body.textContent ?? "";
-    return text.replace(/[ \t\u00a0]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
+    const plain = (h) => new DOMParser().parseFromString(h, "text/html").body.textContent ?? "";
+    let source = String(html);
+    // Some sites publish the description with its tags escaped (&lt;p&gt;).
+    if (!/<[a-z]/i.test(source) && /&lt;(p|br|li|ul|div|h[1-6])\b/i.test(source)) source = plain(source);
+    // In HTML a line break in the source is only a space; in plain text it is a real one.
+    if (/<(br|p|li|div|h[1-6])\b/i.test(source)) source = source.replace(/\s+/g, " ");
+    const lined = source.replace(/<(br|\/p|\/li|\/div|\/h[1-6]|\/ul|\/ol|\/section|\/tr|\/dt|\/dd)\b[^>]*>/gi, "\n").replace(/<li\b[^>]*>/gi, "\n• ");
+    return plain(lined).replace(/[ \t\u00a0]+/g, " ").replace(/\n\s*\n+/g, "\n").replace(/•\s+/g, "• ").trim();
+  };
+  // An element's text as the candidate sees it, its list items marked "• " as fromHtml marks them:
+  // the fit check reads requirements from those marks.
+  const shown = (el) => {
+    const lines = (e) => String(e.innerText ?? e.textContent ?? "").split("\n").map((l) => l.trim());
+    const items = new Set([...(el.querySelectorAll ? el.querySelectorAll("li") : [])].map((li) => lines(li).find(Boolean)).filter(Boolean));
+    return lines(el).map((l) => (items.has(l) && !/^[•●▪◦‣*·–-]/.test(l) ? `• ${l}` : l)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
   };
   // The page's JobPosting listing data, if it publishes one.
   const posting = (() => {
@@ -63,7 +77,25 @@ export function readPage() {
     return null;
   })();
   const str = (v) => (typeof v === "string" ? v.trim() : "");
-  const fromData = () => (posting && posting.description ? fromHtml(posting.description) : "");
+  // The same listing data written as attributes in the page (microdata), as SmartRecruiters does.
+  const marked = (() => {
+    const root = document.querySelector("[itemtype*='schema.org/JobPosting']");
+    if (!root) return null;
+    const value = (sel) => { const e = root.querySelector(sel); return e ? str(e.getAttribute("content")) || shown(e) : ""; };
+    return {
+      role: value("[itemprop='title']"), company: value("[itemprop='hiringOrganization'] [itemprop='name']"), place: value("[itemprop='addressLocality']"),
+      text: [...root.querySelectorAll("[itemprop='description'], [itemprop='responsibilities'], [itemprop='qualifications']")]
+        .filter((e, _, all) => !all.some((o) => o !== e && o.contains(e))).map(shown).filter(Boolean).join("\n\n"),
+    };
+  })();
+  const fromData = () => (posting && posting.description ? fromHtml(posting.description) : marked ? marked.text : "");
+  // Greenhouse's own pages publish no listing data; their tab title names the job and the employer.
+  const greenhouse = (() => {
+    if (!/^https?:\/\/[^/]*\bgreenhouse\.io\//i.test(location.href)) return null;
+    const m = document.title.match(/^Job Application for (.+) at (.+)$/);
+    const where = document.querySelector(".job__location, .location");
+    return { role: m ? m[1].trim() : "", company: m ? m[2].trim() : "", place: where ? shown(where).split("\n")[0] : "" };
+  })();
   const org = posting && posting.hiringOrganization;
   // Recruiters and confidential postings often name no employer, or name the job board itself.
   const company = (() => { const n = str(typeof org === "string" ? org : org && org.name); return /^(?:confidential|naukri(?:\.com)?|linkedin)$/i.test(n) ? "" : n; })();
@@ -112,21 +144,48 @@ export function readPage() {
     const role = both ? both.role : top.role || listed.role || heading.role;
     return { role, company: both ? both.company : top.company || listed.company, shareTitle };
   })();
-  const BOXES = ["#job-details", ".jobs-description__content", ".show-more-less-html__markup", ".description__text", "[class*='dang-inner-html']", "[class*='job-desc']"];
+  const BOXES = [
+    "#job-details", ".jobs-description__content", ".show-more-less-html__markup", ".description__text", // LinkedIn
+    "[class*='dang-inner-html']", "[class*='job-desc']", // Naukri, and others that name it so
+    "#jobDescriptionText", // Indeed
+    ".job__description", // Greenhouse
+    "[data-automation-id='jobPostingDescription']", // Workday
+    ".ashby-job-posting-description", // Ashby
+  ];
   const fromBox = () => {
     for (const sel of BOXES) {
       const el = document.querySelector(sel);
-      const text = el && (el.innerText ?? el.textContent ?? "").trim();
-      if (text && text.length > 200) return text;
+      const text = el ? shown(el) : "";
+      if (text.length > 200) return text;
     }
     return "";
   };
+  // Any other careers page: the smallest part of it that holds the wording of a job posting. Not on
+  // LinkedIn, where a page holds many jobs and people's posts.
+  const fromWording = () => {
+    if (linkedin) return "";
+    const WORDS = [/\bresponsibilities\b/i, /\brequirements\b/i, /\bqualifications?\b/i, /\bwhat you(?:['’]ll| will)\b/i, /\babout the (?:role|job)\b/i, /\bjob description\b/i, /\b(?:key|required) skills\b/i, /\byears(?: of|['’])? (?:[\w-]+ )?experience\b/i];
+    const raw = (el) => String(el.innerText ?? "");
+    const count = (el) => { const t = raw(el); return t.length > 200 ? WORDS.filter((w) => w.test(t)).length : 0; };
+    let el = document.querySelector("main, [role='main']") ?? document.body;
+    if (el && count(el) < 2) el = document.body;
+    const all = el ? count(el) : 0;
+    if (all < 2) return "";
+    for (let next = el; next;) { el = next; next = [...el.children].find((c) => count(c) === all); }
+    return shown(el);
+  };
+  // Workday's listing data runs the whole description into one line; the box on screen keeps its bullets.
+  const data = fromData();
+  const known = data.includes("\n") ? data : fromBox() || data;
+  const description = known || fromWording();
+  const jobAddress = /job|career|vacanc|position|opening|requisition|hiring/i.test(location.href.split(/[?#]/)[0]);
+  const isJob = Boolean(posting || marked || known || (description && jobAddress));
   // The job's title, when the page names it apart from the tab title: its listing data, or LinkedIn's heading.
-  const role = str(posting && posting.title) || (linkedin ? linkedin.role : "");
-  const employer = company || (linkedin ? linkedin.company : "");
+  const role = str(posting && posting.title) || (marked ? marked.role : "") || (linkedin ? linkedin.role : "") || (greenhouse ? greenhouse.role : "");
+  const employer = company || (marked ? marked.company : "") || (linkedin ? linkedin.company : "") || (greenhouse ? greenhouse.company : "");
   // With nothing else naming the job, LinkedIn's share title ("Acme hiring Analyst in Pune | LinkedIn") does.
   const title = !role && linkedin && linkedin.shareTitle ? linkedin.shareTitle : document.title;
-  return { url: location.href, title, text: selected || fromData() || fromBox(), company: employer, place, role };
+  return { url: location.href, title, text: selected || description, description, company: employer, place: place || (marked ? marked.place : "") || (greenhouse ? greenhouse.place : ""), role, isJob };
 }
 
 /**
@@ -138,12 +197,16 @@ export async function captureTab(tab) {
   return result;
 }
 
-/** What the fit preview is sent about a page readPage() read: its job title, employer, place and description, line breaks kept. */
+/**
+ * What the fit preview is sent about a page readPage() read: its job title, employer, place and
+ * description, line breaks kept. A few selected words are not a posting: the description is used then.
+ */
 export function previewRequest(page) {
   const s = (v, n) => String(v ?? "").trim().slice(0, n);
+  const text = String(page.text ?? "");
   return {
     title: s(page.role || page.title, 300), company: s(page.company, 300), location: s(page.place, 300), salaryText: "",
-    descriptionText: String(page.text ?? "").replace(/\r\n?/g, "\n").slice(0, 30000), jobUrl: s(page.url, 2000),
+    descriptionText: (text.trim().length < 200 && page.description ? page.description : text).replace(/\r\n?/g, "\n").slice(0, 30000), jobUrl: s(page.url, 2000),
   };
 }
 
