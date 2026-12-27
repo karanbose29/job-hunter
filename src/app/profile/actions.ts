@@ -11,6 +11,7 @@ import { recheckChannels, sourcesEnabled } from "@/lib/services/sources";
 import { UserError } from "@/lib/services/types";
 import { applyImprovement, previewImprovement, type ImprovePreview } from "@/lib/services/cv-improve";
 import { suggestSkills, type SkillSuggestions } from "@/lib/services/skill-suggest";
+import { readCvAgain } from "@/lib/services/cv-read-again";
 import { huntFailure, setHostedAgreed } from "@/lib/services/hunt";
 
 async function ctx() {
@@ -18,12 +19,15 @@ async function ctx() {
   return { supabase, userId: user.id };
 }
 
+/** The name a sign-in provider gave, if any. */
+function accountNameOf(meta: { full_name?: unknown; name?: unknown }): string {
+  return [meta.full_name, meta.name].find((n): n is string => typeof n === "string") ?? "";
+}
+
 export async function uploadCvAction(formData: FormData) {
   const { supabase, user } = await requireUser();
   const c = { supabase, userId: user.id };
-  // The name a sign-in provider gave, if any, to check the CV's against.
-  const meta = user.user_metadata as { full_name?: unknown; name?: unknown };
-  const accountName = [meta.full_name, meta.name].find((n): n is string => typeof n === "string") ?? "";
+  const accountName = accountNameOf(user.user_metadata);
   await runAction("/profile", "We read your CV and drafted a profile. Check every field before approving.", async () => {
     const file = formData.get("cv");
     if (!(file instanceof File)) throw new UserError("Choose a CV file to upload.");
@@ -118,6 +122,21 @@ export async function suggestSkillsAction(have: string[], opts: { agree?: boolea
   try {
     if (opts?.agree === true) await setHostedAgreed(c, true);
     return { ok: true, skills: await suggestSkills(c, have) };
+  } catch (e) {
+    const { status, message } = huntFailure(e);
+    return { ok: false, status, message };
+  }
+}
+
+/** Read the draft's CV again with Job Hunter's AI. `agree`: they just agreed to it; `replaceEdits`: and to lose their changes. */
+export async function readCvAgainAction(opts: { agree?: boolean; replaceEdits?: boolean } = {}): Promise<{ ok: true; result: "read" | "same" } | { ok: false; status: number; message: string }> {
+  const { supabase, user } = await requireUser();
+  const c = { supabase, userId: user.id };
+  try {
+    if (opts?.agree === true) await setHostedAgreed(c, true);
+    const result = await readCvAgain(c, { accountName: accountNameOf(user.user_metadata), replaceEdits: opts?.replaceEdits === true });
+    if (result === "read") revalidatePath("/profile");
+    return { ok: true, result };
   } catch (e) {
     const { status, message } = huntFailure(e);
     return { ok: false, status, message };

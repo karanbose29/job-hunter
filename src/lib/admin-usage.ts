@@ -6,7 +6,7 @@ import type { AiKind } from "@/lib/ai/hosted-usage";
 
 export const WINDOWS = { today: "Today", week: "Last 7 days", month: "This month", total: "All time" } as const;
 export type WindowKey = keyof typeof WINDOWS;
-export const KINDS: Record<AiKind, string> = { prepare: "Prepare", adapt: "Adapt", cv_build: "CV build", cv_improve: "CV improve", test: "Admin test", assistant: "Ask Job Hunter" };
+export const KINDS: Record<AiKind, string> = { prepare: "Prepare", adapt: "Adapt", cv_build: "CV build", cv_improve: "CV improve", cv_read: "CV read again", test: "Admin test", assistant: "Ask Job Hunter" };
 
 export type UsageWindow = {
   key: WindowKey; counted: number; calls: number; failed: number; units: number;

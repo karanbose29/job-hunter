@@ -9,6 +9,7 @@ import { composeEducation, composeRole, describeRole, educationFields, groupEduc
 import { PREF_FIELDS, PrefInput } from "./PrefInputs";
 import { SkillPicker, type SkillAi } from "./Skills";
 import type { SkillRules } from "@/lib/skills";
+import { ReadAgain, type ReadAgainOffer } from "./ReadAgain";
 import { EducationView, RoleRow, SectionHead, SkillsView } from "./ProfileView";
 
 /**
@@ -61,7 +62,7 @@ function Icon({ level }: { level: Check["level"] }) {
   );
 }
 
-export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fromCv, hasApproved, action, quietSave, discardAction, replaceCv, skillAi = null, skillRules }: {
+export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fromCv, hasApproved, action, quietSave, discardAction, replaceCv, skillAi = null, skillRules, readAgain = null }: {
   data: ProfileData;
   prefs: Preferences;
   warnings: string[];
@@ -72,6 +73,8 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
   skillAi?: SkillAi;
   /** Skills an admin approved from learning signals, for the picker. */
   skillRules?: SkillRules;
+  /** Set when the CV reader seems to have missed jobs and the AI can read the CV again. */
+  readAgain?: ReadAgainOffer | null;
   action: (formData: FormData) => Promise<void>;
   quietSave: (formData: FormData) => Promise<{ error?: string }>;
   discardAction: () => Promise<void>;
@@ -116,6 +119,7 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
   const focusRef = useRef<string | null>(null);
   const setFocusTarget = (selector: string) => { focusRef.current = selector; };
   const [dirty, setDirty] = useState(false);
+  const [reading, setReading] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [blocked, setBlocked] = useState<string | null>(null);
   const [sending, setSending] = useState<"save" | "approve" | null>(null);
@@ -502,11 +506,11 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
 
   const actions = (bar: boolean) => (
     <>
-      <button form={FORM_ID} name="intent" value="approve" className={`btn btn-primary ${bar ? "" : "w-full justify-center py-2"}`} disabled={!!sending}>
+      <button form={FORM_ID} name="intent" value="approve" className={`btn btn-primary ${bar ? "" : "w-full justify-center py-2"}`} disabled={!!sending || reading}>
         {sending === "approve" ? "Approving…" : "Approve profile"}
       </button>
       {!bar && (
-        <button form={FORM_ID} name="intent" value="save" className="btn w-full justify-center py-2" disabled={!!sending}>
+        <button form={FORM_ID} name="intent" value="save" className="btn w-full justify-center py-2" disabled={!!sending || reading}>
           {sending === "save" ? "Saving…" : "Save draft"}
         </button>
       )}
@@ -517,7 +521,8 @@ export function ProfileEditor({ data, prefs: initialPrefs, warnings, version, fr
     <div className="grid gap-8 min-[960px]:grid-cols-[minmax(0,1fr)_280px] min-[960px]:gap-10 pb-24 min-[960px]:pb-0">
       <div className="min-w-0 grid gap-4 content-start">
         {blocked && checks.some((c) => c.level === "block") && <p id="profile-blocked" tabIndex={-1} role="alert" className="notice notice-err m-0">{blocked}</p>}
-        <form ref={formRef} id={FORM_ID} action={action} onSubmit={onSubmit} className="grid gap-4"
+        {readAgain && <ReadAgain offer={readAgain} unsaved={dirty || editing !== null} onReading={setReading} />}
+        <form ref={formRef} id={FORM_ID} action={action} onSubmit={onSubmit} className="grid gap-4" inert={reading}
           // Enter in a one-line field would press the first button, which approves the profile.
           onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault(); }}>
           {/* The form's default button, switched off. A phone keyboard's Go key sends a form through its first

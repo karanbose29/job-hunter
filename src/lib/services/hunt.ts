@@ -404,10 +404,11 @@ type Prompts = { systemPrompt: string; userPrompt: string; maxTokens?: number; n
 
 /**
  * Count a run, then do `work` with the provider. The run is handed back if any of it fails, and a
- * provider failure becomes a HuntUpstreamError that is safe to show.
+ * provider failure becomes a HuntUpstreamError that is safe to show. `free` hands it back when it
+ * works too, so it costs the candidate nothing but still counts towards the limits on calls.
  */
 export async function countedRun<T>(ctx: Ctx, engine: Engine, cost: number, deps: HuntDeps, work: (complete: (p: Prompts) => Promise<ByokCompletion>) => Promise<T>,
-  kind: AiKind = cost === FULL_RUN ? "prepare" : "adapt"): Promise<{ claim: HostedClaim; value: T }> {
+  kind: AiKind = cost === FULL_RUN ? "prepare" : "adapt", free = false): Promise<{ claim: HostedClaim; value: T }> {
   const d = withDefaults(deps);
   const hosted = engine.kind === "hosted";
   const claim: HostedClaim = hosted ? await d.claimHosted(ctx.userId, cost) : await d.claimRun(ctx.userId, cost);
@@ -422,12 +423,12 @@ export async function countedRun<T>(ctx: Ctx, engine: Engine, cost: number, deps
   // On Job Hunter's key the month can also end on its limit of calls, with part of the allowance left.
   if (!claim.ok) throw new QuotaExceededError(hosted && claim.runs + cost <= claim.cap ? claim.cap : claim.runs, claim.cap, quotaState({ monthly_agent_runs: claim.runs, quota_period_start: claim.period_start }).resetsAt, cost);
 
+  let value: T;
   try {
     // The claim names the provider it checked consent for; a switch on /admin since then does not change it.
     const as = readEngine(claim) ?? { provider: engine.provider, model: engine.model };
-    const value = await work((prompts) => (hosted ? d.completeHosted({ ...prompts, engine: as, meter: { kind, units: cost } })
+    value = await work((prompts) => (hosted ? d.completeHosted({ ...prompts, engine: as, meter: { kind, units: free ? 0 : cost } })
       : d.complete({ userId: ctx.userId, provider: engine.provider, model: engine.model, ...prompts }, { anon: deps.anon, cronSecret: deps.cronSecret })));
-    return { claim, value };
   } catch (e) {
     await (hosted ? d.releaseHosted : d.releaseRun)(ctx.userId, claim.period_start, cost);
     if (hosted && (e instanceof ByokProviderError || e instanceof ByokConfigurationError)) {
@@ -441,6 +442,8 @@ export async function countedRun<T>(ctx: Ctx, engine: Engine, cost: number, deps
     if (e instanceof ByokConfigurationError) throw new HuntUpstreamError(e.message, "configuration");
     throw e;
   }
+  if (free) await (hosted ? d.releaseHosted : d.releaseRun)(ctx.userId, claim.period_start, cost);
+  return { claim, value };
 }
 
 /** Count the run, call the provider, save its drafts for review. */

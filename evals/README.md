@@ -54,3 +54,5 @@ Add an invented case to `cases.ts` that sets the same trap. Never copy a real CV
 On 18 Dec 2026: name 100%, headline 100%, dates 64.3%, jobs found 64.3%, skills precision 96.7%, recall 93.5%, overall 86.5%. The reader finds no jobs in the CV with no headings, the European CV (MM/YYYY dates), the old Word file and the table layout, and takes the fresher's Projects heading for a job.
 
 Each night `/api/cron/cv-replay` does the same with the CVs candidates uploaded, against the profile each first approved, and keeps only totals (/admin, Learning, CV replay).
+
+`evals/cv-replay/hard-fixtures.ts` holds invented CVs the rules read badly, and ordinary ones with awkward dates. They test when a second read with the AI is offered (`tests/unit/cv-read-again.test.ts`) and do not count towards the scores above.

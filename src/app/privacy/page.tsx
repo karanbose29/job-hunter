@@ -1,12 +1,12 @@
 import Link from "next/link";
-import { hostedCopy, hostedEnabled, hostedEngine } from "@/lib/ai/hosted";
+import { cvReadEnabled, hostedCopy, hostedEnabled, hostedEngine } from "@/lib/ai/hosted";
 import { PROVIDER_INFO } from "@/lib/ai/providers";
 import { gaId, sessionRecordingEnabled } from "@/lib/analytics";
 
 export const metadata = { title: "Privacy · Job Hunter" };
 
 export default async function PrivacyPage() {
-  const [hosted, engine] = await Promise.all([hostedEnabled(), hostedEngine()]);
+  const [hosted, engine, cvRead] = await Promise.all([hostedEnabled(), hostedEngine(), cvReadEnabled()]);
   const ai = hostedCopy(engine);
   // Every company Job Hunter's AI may move to, so this notice stays true after a switch on /admin.
   const others = (["gemini", "openai", "anthropic", "openrouter"] as const)
@@ -55,6 +55,7 @@ export default async function PrivacyPage() {
             <li>If you ask us to improve your CV, we send {ai.to} your experience lines, your skills and the answers you type there, also without your name, email or phone number.</li>
             <li>If you ask us to find skills for your profile, we send {ai.to} your headline, your experience lines and the skills you have listed, also without your name, email or phone number.</li>
             <li>If you use your free CV build, we send {ai.to} the work history, results, skills and target job you type, or the profile or CV text you paste or read from a file. We take out your name, email, phone number and links first. You see and can edit that text before you press Build.</li>
+            {cvRead && <li>If our reader seems to have missed jobs in a CV you uploaded and you ask us to read it again, we send {ai.to} the text of that CV. We take out your email, phone number, links and your name where we know it. Anything else in the CV, such as an address or date of birth, is sent as it is. We do not send the file.</li>}
             <li>{ai.terms} {ai.where}</li>
             <li>
               We may move Job Hunter&apos;s AI to another of these companies. If we do, nothing is sent to the new one until you agree to it.

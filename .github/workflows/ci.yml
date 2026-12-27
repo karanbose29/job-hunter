@@ -74,6 +74,14 @@ jobs:
         env:
           HOSTED_AI_ENABLED: "1"
           HOSTED_GEMINI_API_KEY: made-up-key-for-ci
+      - name: Browser tests of reading a CV again (Google is stood in for; no provider is called)
+        run: npx playwright test e2e/cv-read-again.spec.ts
+        env:
+          HOSTED_AI_ENABLED: "1"
+          HOSTED_CV_READ_ENABLED: "1"
+          HOSTED_GEMINI_API_KEY: made-up-key-for-ci
+          CRON_SECRET: made-up-cron-secret-for-ci-0123456789
+          NODE_OPTIONS: --import ./e2e/fake-gemini.mjs
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
