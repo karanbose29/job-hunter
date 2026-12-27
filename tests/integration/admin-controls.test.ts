@@ -87,7 +87,9 @@ describe("admin controls", () => {
     expect(((await boss.client.rpc("admin_summary")).data as { paused: boolean }).paused).toBe(true);
     expect((await boss.client.rpc("admin_set_ai_paused", { p_paused: false })).data).toBe(false);
     expect(((await boss.client.rpc("admin_summary")).data as { paused: boolean }).paused).toBe(false);
-    const log = (await boss.client.rpc("admin_list_log", { p_limit: 2 })).data as { action: string; target_email: string | null }[];
+    // As above: other test files write to this log too, so keep this admin's newest two rows.
+    const all = (await boss.client.rpc("admin_list_log", { p_limit: 200 })).data as { action: string; admin_email: string; target_email: string | null }[];
+    const log = all.filter((r) => r.admin_email === boss.email).slice(0, 2);
     expect(log).toEqual([expect.objectContaining({ action: "resume", target_email: null }), expect.objectContaining({ action: "pause" })]);
   });
 });
