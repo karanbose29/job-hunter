@@ -38,6 +38,8 @@ Raise `version` in `extension/manifest.json` before every new upload. The store 
   >
   > **Save a job in one click.** On any job page, click the Job Hunter icon and press Save to board, or right-click the page and choose Send job to Job Hunter. The page's link, title and job description (or the text you select) open in Job Hunter for you to check before saving.
   >
+  > **See your fit before you save.** On a job's page, the panel compares the job description with your approved Job Hunter profile and shows your fit, the skills you have and the ones it asks for that you do not list. It uses fixed rules, not AI, and stores nothing. With too little of the description on the page, it says so instead of guessing.
+  >
   > **Track every application.** Saved jobs land on your Job Hunter board: Saved, Ready, Applied, Follow up, Interviewing and Offer. Each application gets a follow-up date, so you know whom to chase and when.
   >
   > **Apply faster, in your own words.** On an application page, the panel shows the cover note, CV highlights and answers you have already approved in Job Hunter, such as notice period and current CTC. Press Copy and paste them into the form. When you have submitted it, press Mark as applied and the job moves to Applied on your tracker.
@@ -66,18 +68,18 @@ Raise `version` in `extension/manifest.json` before every new upload. The store 
 
 **Single purpose**
 
-> Save the job posting you are viewing to your Job Hunter account, and copy the application wording and answers you approved in Job Hunter into application forms.
+> Check the job posting you are viewing against your Job Hunter profile, save it to your Job Hunter account, and copy the application wording and answers you approved in Job Hunter into application forms.
 
 **Permission justifications**
 
 | Permission | Justification |
 |---|---|
-| `activeTab` | When the user clicks the toolbar icon or the right-click item on a job page, the extension reads that one tab's address, title and job description so it can be saved to Job Hunter, and compares the address with the user's ready applications to pick the right one. No other tab is read, and nothing is read without that click. |
-| `scripting` | Used together with activeTab, only after the user's click, to read the selected text or the job description (from the page's schema.org JobPosting data or a known job board's description box) on that one tab. No script is injected into any page in advance or in the background. |
+| `activeTab` | When the user clicks the toolbar icon or the right-click item on a job page, the extension reads that one tab's address, title and job description to show how well the job fits the user's profile and so it can be saved to Job Hunter, and compares the address with the user's ready applications to pick the right one. No other tab is read, and nothing is read without that click. |
+| `scripting` | Used together with activeTab, only after the user's click, to read the selected text or the job description (from the page's schema.org JobPosting data, a known job board's description box, or the part of the page worded like a job posting) on that one tab. No script is injected into any page in advance or in the background. |
 | `sidePanel` | The extension's interface is a side panel next to the job or application page, so the user can copy approved wording while filling in the form. |
 | `contextMenus` | Adds one right-click item, "Send job to Job Hunter", as a second way to save the page the user is on. |
 | `storage` | Remembers the user's one setting (which Job Hunter site the panel connects to) in the browser. No page content or personal data is stored by the extension. |
-| Host permission `https://job-hunter.tech/*` | The panel loads the user's ready applications and verified answers from their own Job Hunter account, and records "Mark as applied", using their normal Job Hunter sign-in. It talks to no other server. |
+| Host permission `https://job-hunter.tech/*` | The panel sends the job in view to be compared with the user's profile, loads the user's ready applications and verified answers from their own Job Hunter account, and records "Mark as applied", using their normal Job Hunter sign-in. It talks to no other server. |
 
 **Remote code:** No, I am not using remote code. (All JavaScript is in the package; the panel only fetches JSON from job-hunter.tech.)
 
@@ -85,8 +87,8 @@ Raise `version` in `extension/manifest.json` before every new upload. The store 
 
 - **Personally identifiable information:** yes. The panel shows the user's own approved cover note and CV highlights, which contain their name and work history, from their Job Hunter account.
 - **Financial and payment information:** yes. Verified answers can include current and expected salary (CTC), shown to the user to copy. (No payment details.)
-- **Website content:** yes. When the user saves a job, the page's title, address and job description or selected text are sent to Job Hunter.
-- **Web history:** no. Only the address of a page the user chooses to save is sent; the address of a page the user opens the panel on is compared in the browser and not sent.
+- **Website content:** yes. When the user opens the panel or presses Refresh on a job posting, presses Check my fit, or saves a job, the page's title, address and job description or selected text are sent to Job Hunter. A fit check stores none of it.
+- **Web history:** no. Only the address of a job posting the user opens the panel on, checks or saves is sent, to see whether it is already on their board. Other pages' addresses are not sent, and no list of visited pages is kept.
 - Health, authentication information, personal communications, location, user activity: no.
 
 Certify all three: not sold or transferred to third parties outside the approved uses; not used or transferred for purposes unrelated to the item's single purpose; not used or transferred to determine creditworthiness or for lending.

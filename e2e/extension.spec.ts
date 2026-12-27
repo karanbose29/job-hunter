@@ -22,11 +22,14 @@ let id: string;
 let board: http.Server;
 // Job Hunter refuses links to local addresses, so the local page answers to these names.
 const jobUrl = "http://jobs.acme.example/jobs/product-lead";
+const careersUrl = "http://jobs.acme.example/careers/analyst";
 const otherUrl = "http://careers.other.example/jobs/1";
 
 test.beforeAll(async () => {
-  board = http.createServer((_, res) => {
+  board = http.createServer((req, res) => {
     res.setHeader("content-type", "text/html; charset=utf-8");
+    if (req.url?.startsWith("/careers/")) return void res.end(`<title>Claims Analyst | Acme Pay</title><main><h1>Claims Analyst</h1><h2>About the role</h2><p>Join the claims team in Pune and help branches settle claims faster, with clear numbers every week.</p>
+      <h2>Requirements</h2><ul><li>Build claims dashboards in Tableau for branch managers</li><li>Write SQL to answer questions from finance</li><li>Experience with Airflow pipelines and Python scripts</li></ul></main>`);
     res.end(`<title>Product Lead | Acme Pay | Careers</title><p id="about">${"Own the merchant onboarding roadmap. ".repeat(12)}</p>`);
   });
   await new Promise<void>((done) => board.listen(0, "127.0.0.1", done));
@@ -79,7 +82,7 @@ test("the side panel saves the page in front, and copies only approved wording",
   const u = await newUser();
   const client = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, opts);
   const user_id = (await client.auth.signInWithPassword(u)).data.user!.id;
-  const pv = (await admin.from("profile_versions").insert({ user_id, version: 1, status: "approved", approved_at: new Date().toISOString(), preferences: {}, data: { full_name: "Asha Example", facts: [] } }).select("id").single()).data!;
+  const pv = (await admin.from("profile_versions").insert({ user_id, version: 1, status: "approved", approved_at: new Date().toISOString(), preferences: {}, data: { full_name: "Asha Example", skills: ["SQL", "Tableau"], facts: [{ id: "F1", kind: "experience", text: "Built claims dashboards in Tableau with SQL for branch managers" }] } }).select("id").single()).data!;
   const add = async (title: string, url: string, letter: string) => {
     const r = await client.rpc("add_job", { p_title: title, p_company: "Acme Pay", p_location: null, p_source_url: url, p_compensation: null, p_description: "", p_request_id: crypto.randomUUID() });
     expect(r.error).toBeNull();
@@ -123,6 +126,26 @@ test("the side panel saves the page in front, and copies only approved wording",
     expect(text).toContain("1 draft needs your approval");
     expect(text).toContain("24 LPA");
     expect(text).not.toContain("Unchecked wording");
+  });
+
+  await test.step("on a job page not yet saved, the fit shows by itself, and goes when the page changes", async () => {
+    expect(await inPanel<boolean>("document.getElementById('fit').hidden")).toBe(true); // the page above is not worded like a posting
+    const jobs = async () => (await client.from("jobs").select("id", { count: "exact", head: true })).count;
+    const before = await jobs();
+    const careers = await context.newPage();
+    await careers.goto(careersUrl);
+    await clickIcon(careersUrl);
+    const fit = () => inPanel<string>("document.getElementById('fit').hidden ? '' : document.getElementById('fit').innerText");
+    await expect.poll(fit).toMatch(/Fit: \d+%/);
+    expect(await fit()).toMatch(/Your skills it asks for:[\s\S]*SQL[\s\S]*your profile does not list:[\s\S]*Airflow/);
+    await careers.evaluate(() => history.pushState({}, "", "/careers/analyst?tab=2")); // another job without a new page
+    await expect.poll(fit).toBe("");
+    await inPanel("document.getElementById('refresh').click()");
+    await expect.poll(fit).toMatch(/Fit: \d+%/);
+    expect(await jobs()).toBe(before); // nothing is saved by a check
+    await careers.close();
+    await page.bringToFront();
+    await expect.poll(fit).toBe("");
   });
 
   await test.step("Save to board opens the share page with the title, link and selection", async () => {

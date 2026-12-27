@@ -60,6 +60,7 @@ export default function ExtensionPage() {
         <h2 className="text-base">What it does and does not do</h2>
         <ul className="list-disc pl-5 space-y-1">
           <li>It reads a page only after you click its icon or its right-click item there. Nothing runs in the background.</li>
+          <li>On a job&apos;s page it shows your fit before you save: the same score as Jobs and Hunt, with no AI and nothing stored.</li>
           <li>It never fills in or submits a form, and never applies for you.</li>
           <li>Only wording you approved, and answers you verified, can be copied.</li>
           <li>It never reads ChatGPT, Claude or Gemini pages.</li>

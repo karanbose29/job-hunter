@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
+import { addDays, shortDate, todayInIndia } from "../src/lib/dates";
 import { env, newUser, signIn } from "./helpers";
 
 const india = (days = 0) => {
@@ -7,6 +8,8 @@ const india = (days = 0) => {
   return new Date(Date.parse(`${d}T12:00:00Z`) + days * 864e5);
 };
 const short = (days: number) => india(days).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+/** As the job page writes a date: with its year when that is not this year (late December). */
+const onJobPage = (days: number) => shortDate(addDays(todayInIndia(), days));
 
 async function setUp(titles: string[]) {
   const u = await newUser();
@@ -74,11 +77,11 @@ test("candidates drag a card into Follow up, pick its date, and see every date t
   await page.getByRole("link", { name: "Activity" }).click();
   const all = page.getByRole("list", { name: "All follow-up dates" });
   await expect(all.getByRole("listitem")).toHaveCount(5);
-  await expect(all.getByRole("listitem").first()).toContainText(`${short(7)}Upcoming, your date`);
+  await expect(all.getByRole("listitem").first()).toContainText(`${onJobPage(7)}Upcoming, your date`);
   await page.getByRole("button", { name: /^Tomorrow/ }).click();
   await expect(page.getByText("Follow-up date saved.")).toBeVisible();
   await expect(all.getByRole("listitem")).toHaveCount(6);
-  await expect(page.getByText(`Next: ${short(1)} (your date)`)).toBeVisible();
+  await expect(page.getByText(`Next: ${onJobPage(1)} (your date)`)).toBeVisible();
 });
 
 test("on a phone, the ⋯ menu moves a card into Follow up with a quick date", async ({ page }) => {

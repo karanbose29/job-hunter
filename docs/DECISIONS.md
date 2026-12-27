@@ -205,6 +205,9 @@
 - /admin → Sources shows open catalog jobs with no description, or under 200 characters, by board.
 - Saving a found job whose full description moves its fit % by 15 points or more, or between scored and open to check, sends `match_score_drift` to PostHog with the points and the kind of board only. The privacy notice says so.
 - The extension's **Check my fit** sends the page's title, company, place and description to `POST /api/extension/preview-fit`, which scores it with no AI and stores nothing. Extension 1.0.4; the store copy updates when it is uploaded.
+- Extension 1.0.5 (27 Dec 2026) checks by itself when the candidate opens the panel, clicks the icon or presses Refresh, but only sends a page that looks like one job's posting: listing data, a known board's description box, or job wording at an address that names jobs or careers. Moving to another job or tab clears the result; it never checks again without a click.
+- 1.0.4 read nothing on Greenhouse and SmartRecruiters pages (no JSON-LD), and got Workday's description as one line. 1.0.5 reads SmartRecruiters' microdata, Greenhouse's and Workday's own description boxes, and, on other careers pages, the smallest part of the page worded like a posting (never on LinkedIn).
+- Pay is not sent: the fit score does not use it, and as text it could count as a requirement. Remote work goes in the location, which the score does read.
 
 ## Test accounts and clean numbers (21 Dec 2026)
 - Why: the Chrome Web Store showed 68 installs, PostHog 36 active users and /admin 7 accounts, of which 6 were test accounts. Installs count install events (synced profiles, reinstalls, reviews), PostHog counts browsers (mostly anonymous visitors), and /admin counts accounts; only /admin counts sign-ups. Non-admin test accounts were counted in the funnel and in PostHog.
